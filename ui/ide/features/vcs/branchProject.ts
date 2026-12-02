@@ -35,6 +35,12 @@ export function chooseBranchProject(root: string, defaultRepo: string | null): v
   useBranchProject.setState({ root, against: defaultRepo });
 }
 
+/** Clears any manual project override so the header widget follows the newly active terminal or file. */
+export function clearBranchProject(): void {
+  const { root, against } = useBranchProject.getState();
+  if (root !== null || against !== null) useBranchProject.setState({ root: null, against: null });
+}
+
 export function setBranchProjectsCollapsed(collapsed: boolean): void {
   useBranchProject.setState({ collapsed });
   try {

@@ -1,5 +1,6 @@
 import type { ProfileQuota } from './quotaStore'
 
+import { DANGER_POLL_MS } from './profileCensus'
 import { pressure, windowOf } from './quotaPolicy'
 import { getQuotaState, terminalConfig } from './quotaStore'
 import { guardInterval, heldInterval, nextInterval } from './smartInterval'
@@ -27,14 +28,17 @@ export function intervalForProfile(
   const reading = profile.lastGood
   const session = windowOf(reading, 'session')
   const sessionLimit = Math.min(...configs.map((config) => config.limits.session), 100)
-  return nextInterval({
+  const hasSubAgents = terminals.some((terminal) => terminal.subAgentCount > 0)
+  const danger = profile.risk === 'danger' || hasSubAgents
+  const interval = nextInterval({
     history: profile.history,
     pressure: Math.max(0, ...configs.map((config) => pressure(reading, config))),
     headroom: sessionLimit - (session?.usedPct ?? 0),
-    // Sessions outside the panes may be spending the quota (profileCensus.ts): read at the busy pace.
-    busy: profile.risk === 'danger' || terminals.some((terminal) => busy[terminal.sessionId]),
+    // Sessions outside the panes or active sub-agents may be spending the quota: read at the busy pace.
+    busy: danger || terminals.some((terminal) => busy[terminal.sessionId]),
     errorStreak: profile.errorStreak,
     now,
     random,
   })
+  return danger && profile.errorStreak === 0 ? Math.min(interval, DANGER_POLL_MS) : interval
 }

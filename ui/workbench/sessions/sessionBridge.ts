@@ -14,6 +14,8 @@ export interface SessionInfo {
   /** A foreground process is running (local shells only; undefined when unknown). */
   busy: boolean | undefined
   cwd: string | null
+  /** Where the pane's AI agent started, if one is running (even if it later spawns subshells). */
+  launchCwd?: string | null
   /** The shell was started with a command (a script run), not as an interactive shell. */
   hasCommand: boolean
   /** Whether the session can be popped out into its own window, or is out and can come back. */

@@ -86,6 +86,7 @@ describe('the Clean Up tool window', () => {
     fireEvent.click(screen.getByTestId('rust-cleanup-scan'))
     await waitFor(() => expect(screen.getAllByTestId('rust-cleanup-row')).toHaveLength(2))
     expect(invokeMock).toHaveBeenCalledWith('rust_cleanup_scan', { extraRoots: ['D:/extra'] })
+    expect(screen.getAllByTestId('rust-cleanup-row')[0].textContent).toContain('D:/code/app/target')
 
     // `lib` has no cache: selected alone, Delete Cache has nothing to free.
     fireEvent.click(screen.getByLabelText('Select lib'))

@@ -30,6 +30,8 @@ pub struct ProfileCensus {
     /// Of those, the ones started with `-p`/`--print`: they render no status line, so the status
     /// line bridge never sees what they spend.
     pub headless: usize,
+    /// Active sub-agent Claude processes spawned under main sessions of this profile.
+    pub subagents: usize,
 }
 
 fn has_arg(row: &ProcRow, wanted: &[&str]) -> bool {
@@ -91,8 +93,16 @@ pub fn claude_census(
     unreadable: &HashSet<u32>,
     home: Option<&str>,
 ) -> Vec<ProfileCensus> {
+    let mains = claude_mains(rows);
+    let main_set: HashSet<usize> = mains.iter().copied().collect();
+    let by_pid: HashMap<u32, usize> = rows
+        .iter()
+        .enumerate()
+        .map(|(index, row)| (row.pid, index))
+        .collect();
+    let mut main_keys: HashMap<u32, Option<String>> = HashMap::new();
     let mut profiles: BTreeMap<Option<String>, ProfileCensus> = BTreeMap::new();
-    for index in claude_mains(rows) {
+    for &index in &mains {
         let row = &rows[index];
         if is_usage_read(row) {
             continue;
@@ -102,17 +112,40 @@ pub fn claude_census(
         } else {
             profile_dir(AgentKind::Claude, row, home)
         };
-        let entry = profiles
-            .entry(dir.as_deref().map(dir_key))
-            .or_insert_with(|| ProfileCensus {
-                agent: AgentKind::Claude,
-                profile_dir: dir,
-                sessions: 0,
-                headless: 0,
-            });
+        let key = dir.as_deref().map(dir_key);
+        main_keys.insert(row.pid, key.clone());
+        let entry = profiles.entry(key).or_insert_with(|| ProfileCensus {
+            agent: AgentKind::Claude,
+            profile_dir: dir,
+            sessions: 0,
+            headless: 0,
+            subagents: 0,
+        });
         entry.sessions += 1;
         if is_headless(row) {
             entry.headless += 1;
+        }
+    }
+    for (index, row) in rows.iter().enumerate() {
+        if main_set.contains(&index)
+            || classify(row) != Some(AgentKind::Claude)
+            || is_usage_read(row)
+        {
+            continue;
+        }
+        let mut seen = HashSet::from([row.pid]);
+        let mut parent = row.parent;
+        while let Some(&ancestor) = by_pid.get(&parent) {
+            if !seen.insert(parent) {
+                break;
+            }
+            if let Some(key) = main_keys.get(&parent) {
+                if let Some(entry) = profiles.get_mut(key) {
+                    entry.subagents += 1;
+                }
+                break;
+            }
+            parent = rows[ancestor].parent;
         }
     }
     profiles.into_values().collect()

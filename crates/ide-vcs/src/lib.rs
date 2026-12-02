@@ -45,6 +45,9 @@ pub struct BranchInfo {
     pub behind: u32,
     /// Merge / rebase / cherry-pick in progress.
     pub operation: Option<String>,
+    /// True when this checkout is a linked worktree (`git worktree add`).
+    #[serde(default)]
+    pub linked_worktree: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]

@@ -10,6 +10,7 @@ export interface ExternalRepo {
   headCommit: string | null
   ahead: number
   behind: number
+  linkedWorktree: boolean
 }
 
 /** A folder's repository outside the project (`null`: it holds none); absent until looked up. */
@@ -30,7 +31,14 @@ export async function lookupExternalRepo(dir: string, refresh = false): Promise<
   try {
     const root = await call(commands.vcsOpenExternalLog(key))
     const info = await call(commands.vcsBranchInfo(root))
-    found = { root: normalizeDir(root), head: info.head, headCommit: info.headCommit, ahead: info.ahead, behind: info.behind }
+    found = {
+      root: normalizeDir(root),
+      head: info.head,
+      headCommit: info.headCommit,
+      ahead: info.ahead,
+      behind: info.behind,
+      linkedWorktree: Boolean(info.linkedWorktree),
+    }
   } catch {
     found = null
   } finally {

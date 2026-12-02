@@ -53,7 +53,7 @@
       "icons/icon.png"
     ],
     "resources": [
-      "builtinThemes/*",
+      "builtinThemes/**/*",
       "builtin-plugins/**/*"
     ],
     "windows": {

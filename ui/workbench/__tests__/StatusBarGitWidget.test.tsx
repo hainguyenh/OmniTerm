@@ -13,16 +13,22 @@ import { registerStatusBarWidgets } from '../registerStatusBarWidgets'
 
 describe('StatusBarGitWidget', () => {
   beforeEach(() => {
-    h.git = { root: 'D:/p', repo: 'p', head: 'main', headCommit: null, ahead: 2, behind: 0, inProject: true }
+    h.git = { root: 'D:/p', repo: 'p', head: 'main', headCommit: null, ahead: 2, behind: 0, linkedWorktree: false, inProject: true }
     h.focus.mockClear()
     h.popup.mockClear()
   })
   afterEach(cleanup)
 
-  it('shows the branch with its outgoing count', () => {
+  it('shows the branch with its outgoing count and local/worktree checkout kind', () => {
     render(<StatusBarGitWidget />)
     expect(screen.getByTestId('status-bar-git-widget').textContent).toContain('main')
     expect(screen.getByTestId('status-bar-git-widget').textContent).toContain('↑2')
+    expect(screen.getByTestId('status-bar-git-kind').textContent).toBe('local')
+
+    cleanup()
+    h.git = { ...h.git, linkedWorktree: true }
+    render(<StatusBarGitWidget />)
+    expect(screen.getByTestId('status-bar-git-kind').textContent).toBe('worktree')
   })
 
   it('renders nothing without a repository', () => {

@@ -44,7 +44,7 @@ function setup(rows: SessionAgent[] = [agent()]) {
     await engine.tick()
     await engine.settle()
   }
-  return { api, run, report: (reading: QuotaSnapshot | null) => { bridge = reading } }
+  return { api, engine, run, report: (reading: QuotaSnapshot | null) => { bridge = reading } }
 }
 
 const profile = () => getQuotaState().profiles[KEY]
@@ -138,6 +138,17 @@ describe('QuotaEngine following the status line bridge', () => {
     await run(later)
     await run(later + BRIDGE_POLL_MS)
     expect(profile()?.lastGood?.windows[0].usedPct).toBe(70)
+  })
+
+  it('never drops a manual reading even right after a bridge report', async () => {
+    const { engine, run, report } = setup()
+    report(snapshot(45, T0, 'statusline'))
+    await run(T0)
+    expect(profile()?.lastGood?.windows[0].usedPct).toBe(45)
+
+    engine.recordReading(KEY, snapshot(78, T0 + 1_000, 'cli'))
+    await engine.settle()
+    expect(profile()?.lastGood?.windows[0].usedPct).toBe(78)
   })
 
   it('never looks for a bridge of a Codex profile', async () => {

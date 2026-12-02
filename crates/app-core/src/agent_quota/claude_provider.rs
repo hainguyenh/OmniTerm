@@ -21,7 +21,7 @@ use super::types::{
     AgentKind, QuotaCredits, QuotaError, QuotaSnapshot, QuotaSource, QuotaWindow, WindowKind,
 };
 
-const USAGE_TIMEOUT: Duration = Duration::from_secs(8);
+const USAGE_TIMEOUT: Duration = Duration::from_secs(20);
 const CONFIG_TAIL: u64 = 1_000_000;
 const BRIDGE_TAIL: u64 = 64 * 1024;
 

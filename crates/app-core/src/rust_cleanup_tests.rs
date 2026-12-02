@@ -122,3 +122,16 @@ fn refuses_a_folder_that_is_not_a_cargo_build_folder() {
     assert!(results[0].error.is_some());
     assert!(precious.join("thesis.docx").is_file());
 }
+
+#[test]
+fn refuses_a_project_root_even_if_it_contains_cargo_markers() {
+    let root = tempfile::tempdir().expect("temp root");
+    let dir = root.path().join("alpha");
+    project(&dir);
+    write(&dir.join("CACHEDIR.TAG"), 5);
+
+    let results = clean_with(vec![dir.clone()], RustCleanMode::All, &silent());
+    assert_eq!(results[0].freed_bytes, 0);
+    assert!(results[0].error.is_some());
+    assert!(dir.join("Cargo.toml").is_file());
+}

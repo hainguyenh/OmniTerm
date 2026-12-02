@@ -20,6 +20,19 @@ export function footerContextPath(context: FooterContext): string | null {
   return context.editorPath ?? context.defaultFolder
 }
 
+/**
+ * Whether `path` lies under a linked-worktree folder inside `projectRoot` (such as
+ * `.claude/worktrees/<name>`), so Git resolution discovers the worktree instead of the parent repo.
+ */
+export function isNestedWorktreePath(path: string, projectRoot: string | null): boolean {
+  if (!projectRoot) return false
+  const target = normalizeDir(path).toLowerCase()
+  const root = normalizeDir(projectRoot).toLowerCase()
+  if (target === root) return false
+  const relative = target.startsWith(`${root}/`) ? target.slice(root.length) : target
+  return /\/(?:\.claude\/)?worktrees(?:\/|$)/i.test(relative)
+}
+
 /** The innermost of `roots` holding `path`; Windows paths compare case-insensitively. */
 export function rootContaining(path: string, roots: readonly string[]): string | null {
   const target = normalizeDir(path).toLowerCase()

@@ -1,5 +1,5 @@
 /** Branch context menu shared by the Branches popup and the Git Log Branches pane (IDEA's Git.Branch actions). */
-import type { Branch } from "@/bindings";
+import type { Branch, Worktree } from "@/bindings";
 import { executeAction } from "@/platform/actions";
 import type { MenuItem } from "@/ui";
 import { isFavoriteBranch } from "./branches";
@@ -153,6 +153,43 @@ export function tagMenu(tag: string, done: () => void = () => {}): MenuItem[] {
     { kind: "separator" },
     { label: "Delete", danger: true, icon: "trash", run: run(() => deleteTag(tag)) },
   ];
+}
+
+/** Linked worktree entries of the Branches popup: open in a new window, or act on its branch. */
+export function worktreeMenu(
+  w: Worktree,
+  branch: Branch | null,
+  current: string | null,
+  done: () => void = () => {},
+): MenuItem[] {
+  const run = (fn: () => unknown) => () => {
+    done();
+    void fn();
+  };
+  const name = branch?.name ?? w.branch;
+  const cur = current ?? "HEAD";
+  const items: MenuItem[] = [
+    {
+      label: "Open in New Window",
+      icon: "worktree",
+      run: run(() => executeAction("file.openProjectPath", w.path)),
+    },
+  ];
+  if (!name) return items;
+  items.push(
+    { kind: "separator" },
+    { label: tx`New Branch from '${name}'…`, icon: "branch", run: run(() => newBranch(name)) },
+    { label: tx`Compare with '${cur}'`, icon: "diff", run: run(() => showCompareBranches(name)) },
+    { label: "Show Diff with Working Tree", run: run(() => showDiffWithWorkingTree(name)) },
+    historyMenuItem(name, run),
+    { kind: "separator" },
+    { label: tx`Rebase '${cur}' onto '${name}'`, run: run(() => rebaseOnto(name, branchRef(name, false))) },
+    { label: tx`Merge '${name}' into '${cur}'`, run: run(() => mergeIntoCurrent(name, undefined, branchRef(name, false))) },
+    { kind: "separator" },
+    ...(branch ? [{ label: "Rename…", run: run(() => renameBranch(branch)) }, favoriteMenuItem(branch, run)] : []),
+    { label: "Delete", danger: true, icon: "trash", run: run(() => deleteBranch(name)) },
+  );
+  return items;
 }
 
 /**

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { footerContextPath, normalizeDir, rootContaining } from '../footerGitModel'
+import { footerContextPath, isNestedWorktreePath, normalizeDir, rootContaining } from '../footerGitModel'
 
 describe('footerContextPath', () => {
   const base = { editorPath: 'D:/p/a.ts', session: null, defaultFolder: 'D:/default' }
@@ -34,5 +34,15 @@ describe('rootContaining', () => {
 
   it('normalises trailing slashes', () => {
     expect(normalizeDir(['D:', 'a', 'b', ''].join(String.fromCharCode(92)))).toBe('D:/a/b')
+  })
+})
+
+describe('isNestedWorktreePath', () => {
+  it('recognises nested worktree paths under a project root', () => {
+    expect(isNestedWorktreePath('D:/ws/OmniTerm/.claude/worktrees/agent-1', 'D:/ws/OmniTerm')).toBe(true)
+    expect(isNestedWorktreePath('D:/ws/OmniTerm/worktrees/feat', 'D:/ws/OmniTerm')).toBe(true)
+    expect(isNestedWorktreePath('D:/ws/OmniTerm/ui', 'D:/ws/OmniTerm')).toBe(false)
+    expect(isNestedWorktreePath('D:/ws/OmniTerm', 'D:/ws/OmniTerm')).toBe(false)
+    expect(isNestedWorktreePath('D:/ws/.claude/worktrees/agent-1/ui', 'D:/ws/.claude/worktrees/agent-1')).toBe(false)
   })
 })

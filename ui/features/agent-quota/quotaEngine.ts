@@ -12,7 +12,7 @@ import { PassiveSources } from './passiveSources'
 import { CensusWatcher, IDLE_RECHECK_MS } from './profileCensus'
 import { instanceKeyOf, profileKeyOf } from './profileKey'
 import { isHeld } from './quotaGuard'
-import { applyReading, type ReadingContext } from './quotaReading'
+import { applyReading, mergeDetectedProfile, type ApplyReadingOptions, type ReadingContext } from './quotaReading'
 import { getQuotaState, patchProfile, setQuotaNow, terminalConfig, updateQuota } from './quotaStore'
 
 /**
@@ -187,7 +187,7 @@ export class QuotaEngine {
     now: () => this.deps.now(),
     record: (key, snapshot) => {
       patchProfile(key, () => ({ fetching: true }))
-      void this.track(this.record(key, snapshot))
+      void this.track(this.record(key, snapshot, { force: true }))
     },
   }
 
@@ -253,24 +253,8 @@ export class QuotaEngine {
       const keep = <T>(map: Record<string, T>) => Object.fromEntries(Object.entries(map).filter(([key]) => live.has(key)))
       const profiles: Record<string, ProfileQuota> = {}
       for (const terminal of Object.values(terminals)) {
-        const profile = profiles[terminal.profileKey] ?? state.profiles[terminal.profileKey] ?? {
-          key: terminal.profileKey,
-          agent: terminal.agent,
-          profileName: terminal.profileName,
-          profileDir: terminal.profileDir,
-          launcher: terminal.launcher,
-          history: [],
-          errorStreak: 0,
-          nextFetchAt: now,
-          fetching: false,
-          wake: {},
-          waking: false,
-        }
-        // Terminals sharing a profile directory share its row; the launcher, when any of them ran
-        // one, names the profile and runs its reads.
-        profiles[terminal.profileKey] = profile.launcher || !terminal.launcher
-          ? profile
-          : { ...profile, launcher: terminal.launcher, profileName: terminal.launcher }
+        const currentProfile = profiles[terminal.profileKey] ?? state.profiles[terminal.profileKey]
+        profiles[terminal.profileKey] = mergeDetectedProfile(currentProfile, terminal, now)
       }
       return {
         ...state,
@@ -320,7 +304,7 @@ export class QuotaEngine {
       return
     }
     patchProfile(key, () => ({ fetching: true }))
-    await this.record(key, snapshot)
+    await this.record(key, snapshot, { force: true })
   }
 
   private terminalsOf(profileKey: string): TerminalAgent[] {
@@ -349,15 +333,16 @@ export class QuotaEngine {
   private async fetchProfile(key: string): Promise<void> {
     const profile = getQuotaState().profiles[key]
     if (!profile || !this.configsForProfile(key).some((config) => config.enabled)) return
-    const { risk, activity, read, request } = this.census.plan(profile, this.terminalsOf(key), this.inputs.busy, this.deps.now())
-    if (!read) return patchProfile(key, () => ({ risk, activity, nextFetchAt: this.deps.now() + IDLE_RECHECK_MS }))
+    const now = this.deps.now()
+    const { risk, activity, read, request } = this.census.plan(profile, this.terminalsOf(key), this.inputs.busy, now)
+    if (!read) return patchProfile(key, () => ({ risk, activity, nextFetchAt: now + IDLE_RECHECK_MS }))
     patchProfile(key, () => ({ fetching: true, risk, activity }))
-    await this.record(key, await this.deps.api.fetchUsage({ ...this.requestFor(profile), ...request }))
+    await this.record(key, await this.deps.api.fetchUsage({ ...this.requestFor(profile), ...request }), { fetchStartedAt: now })
   }
 
   /** Apply one reading — from the `-p` read or the inline probe — then schedule the next read. */
-  private record(key: string, snapshot: QuotaSnapshot): Promise<void> {
-    return applyReading(this.reading, key, snapshot)
+  private record(key: string, snapshot: QuotaSnapshot, options?: ApplyReadingOptions): Promise<void> {
+    return applyReading(this.reading, key, snapshot, options)
   }
 
   /** Manual wake for one terminal's profile, or every active profile. */

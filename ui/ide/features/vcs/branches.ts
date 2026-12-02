@@ -1,7 +1,8 @@
 /** Branches popup model: grouping, ordering and filtering (pure). */
-import type { Branch } from "@/bindings";
+import type { Branch, Worktree } from "@/bindings";
 import { tx } from "@/platform/i18n";
 import { fuzzyMatch } from "@/ui/match";
+import { isCurrentWorktree } from "./worktrees";
 
 export interface PopupAction {
   id: string;
@@ -17,12 +18,26 @@ export interface PopupAction {
 
 export type BranchGroup = "recent" | "local" | "remote";
 
+export interface WorktreeEntry {
+  worktree: Worktree;
+  /** Folder name of the linked worktree. */
+  name: string;
+  /** Local branch checked out in this worktree, when present. */
+  branch: Branch | null;
+}
+
+export interface MatchedWorktree {
+  entry: WorktreeEntry;
+  matches: number[] | null;
+  branchMatches: number[] | null;
+}
+
 export type BranchRow =
   /** Section header; an empty label draws a separator. */
   | { type: "section"; key: string; label: string }
   | { type: "action"; key: string; action: PopupAction; matches: number[] | null }
-  /** Collapsible node: Recent / Local / Remote / Tags (depth 0) or a prefix folder (`feat`). */
-  | { type: "group"; key: string; label: string; expanded: boolean; depth: number }
+  /** Collapsible node: Recent / Local / Remote / Tags (depth 0), a prefix folder, or Worktrees inside Local. */
+  | { type: "group"; key: string; label: string; expanded: boolean; depth: number; icon?: string; count?: number }
   | {
       type: "branch";
       key: string;
@@ -34,6 +49,16 @@ export type BranchRow =
       matches: number[] | null;
       favorite: boolean;
     }
+  | {
+      type: "worktree";
+      key: string;
+      worktree: Worktree;
+      name: string;
+      branch: Branch | null;
+      depth: number;
+      matches: number[] | null;
+      branchMatches: number[] | null;
+    }
   | { type: "tag"; key: string; tag: string; depth: number; matches: number[] | null };
 
 /** Branches popup options (the popup's gear menu). */
@@ -44,6 +69,10 @@ export interface BranchTreeOptions {
   groupByPrefix?: boolean;
   showRecent?: boolean;
   showTags?: boolean;
+  /** Linked worktrees of the repository, grouped under Local › Worktrees. */
+  worktrees?: readonly Worktree[];
+  /** Repository root of the shown branches, so the current checkout stays in Local. */
+  repoRoot?: string | null;
 }
 
 /** Copy of `expanded` with `key` set to `open`. */
@@ -191,14 +220,65 @@ export function recentLocal(local: readonly Branch[], recent: readonly string[])
 export const sortTags = (tags: readonly string[]) =>
   [...tags].sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
 
+/** The last segment of a worktree's folder. */
+export function worktreeFolderName(path: string): string {
+  return path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path;
+}
+
+/**
+ * Separates plain local repository branches from branches checked out in other linked worktrees,
+ * so Local lists repo branches and Worktrees groups each linked worktree with its branch.
+ */
+export function partitionLocalWorktrees(
+  local: readonly Branch[],
+  worktrees: readonly Worktree[],
+  repoRoot: string | null = null,
+): { localBranches: Branch[]; worktreeEntries: WorktreeEntry[] } {
+  const linked = worktrees.filter((w) => !w.main && !isCurrentWorktree(w.path, repoRoot));
+  if (!linked.length) return { localBranches: [...local], worktreeEntries: [] };
+  const byName = new Map(local.map((b) => [b.name, b]));
+  const claimed = new Set<string>();
+  const worktreeEntries: WorktreeEntry[] = linked.map((worktree) => {
+    const branch = worktree.branch ? (byName.get(worktree.branch) ?? null) : null;
+    if (worktree.branch && !branch?.current) claimed.add(worktree.branch);
+    return {
+      worktree,
+      name: worktreeFolderName(worktree.path),
+      branch,
+    };
+  });
+  return {
+    localBranches: local.filter((b) => b.current || !claimed.has(b.name)),
+    worktreeEntries,
+  };
+}
+
+/** Filters worktree entries against a query, matching either folder name or branch name. */
+export function filterWorktreeEntries(
+  entries: readonly WorktreeEntry[],
+  match: (text: string) => number[] | null | false,
+): MatchedWorktree[] {
+  return entries.flatMap((entry): MatchedWorktree[] => {
+    const refText = entry.branch?.name ?? entry.worktree.branch ?? (entry.worktree.head ? entry.worktree.head.slice(0, 8) : "");
+    const nameMatch = match(entry.name);
+    const branchMatch = refText ? match(refText) : false;
+    if (nameMatch === false && branchMatch === false) return [];
+    return [
+      {
+        entry,
+        matches: nameMatch === false ? null : nameMatch,
+        branchMatches: branchMatch === false ? null : branchMatch,
+      },
+    ];
+  });
+}
+
 /**
  * Rows for the Branches popup: actions (separated by group), then the collapsible
- * Recent (recently checked-out local branches other than the current one), Local,
+ * Recent (recently checked-out local branches other than the current one), Local
+ * (including a nested collapsible Worktrees group holding linked worktrees and their branches),
  * Remote and Tags groups. Recent is open by default, Local only without Recent,
- * Remote and Tags closed; `options.expanded` holds the user's choices. Names are
- * grouped by prefix into folders unless `groupByPrefix` is off. With a query:
- * matching actions, branches and tags with every group open; the Recent group is
- * dropped so each branch appears once. Favorites (★) come right after the current branch.
+ * Worktrees / Remote / Tags closed by default; `options.expanded` holds the user's choices.
  */
 export function buildBranchRows(
   branches: readonly Branch[],
@@ -209,7 +289,14 @@ export function buildBranchRows(
   tags: readonly string[] = [],
   options: BranchTreeOptions = {},
 ): BranchRow[] {
-  const { expanded = new Map<string, boolean>(), groupByPrefix = true, showRecent = true, showTags = true } = options;
+  const {
+    expanded = new Map<string, boolean>(),
+    groupByPrefix = true,
+    showRecent = true,
+    showTags = true,
+    worktrees = [],
+    repoRoot = null,
+  } = options;
   const q = query.trim();
   const match = (text: string): number[] | null | false => {
     if (!q) return null;
@@ -219,21 +306,29 @@ export function buildBranchRows(
   const rows: BranchRow[] = actionRows(actions, match, !q);
 
   const tree: BranchRow[] = [];
-  const pushGroup = (group: BranchGroup, label: string, list: readonly Branch[], byDefault: boolean) => {
+  const pushGroup = (
+    group: BranchGroup,
+    label: string,
+    list: readonly Branch[],
+    byDefault: boolean,
+    extra: readonly MatchedWorktree[] = [],
+    splitWorktrees = false,
+  ) => {
     const items = list.flatMap((b): PrefixItem<Branch>[] => {
       const m = match(b.name);
       return m === false
         ? []
         : [{ item: b, name: b.name, matches: m, pinned: b.current || isFavoriteBranch(b, favorites) }];
     });
-    if (!items.length) return;
+    if (!items.length && !extra.length) return;
     const key = `group:${group}`;
     const expandedNow = open(key, byDefault);
     tree.push({ type: "group", key, label, expanded: expandedNow, depth: 0 });
     if (!expandedNow) return;
+    const branchDepth = splitWorktrees ? 2 : 1;
     const children = prefixTreeRows(items, {
       keyPrefix: `folder:${group}:`,
-      depth: 1,
+      depth: branchDepth,
       grouped: groupByPrefix,
       isOpen: (k, path, inner) =>
         open(
@@ -245,27 +340,73 @@ export function buildBranchRows(
           ),
         ),
     });
-    for (const r of children)
-      tree.push(
-        r.type === "folder"
-          ? { type: "group", key: r.key, label: r.label, expanded: r.expanded, depth: r.depth }
-          : {
-              type: "branch",
-              key: `${group}:${r.item.name}`,
-              branch: r.item,
-              group,
-              label: r.label,
-              depth: r.depth,
-              matches: r.matches,
-              favorite: isFavoriteBranch(r.item, favorites),
-            },
-      );
+    const branchNodes: BranchRow[] = children.map((r) =>
+      r.type === "folder"
+        ? { type: "group", key: r.key, label: r.label, expanded: r.expanded, depth: r.depth }
+        : {
+            type: "branch",
+            key: `${group}:${r.item.name}`,
+            branch: r.item,
+            group,
+            label: r.label,
+            depth: r.depth,
+            matches: r.matches,
+            favorite: isFavoriteBranch(r.item, favorites),
+          },
+    );
+    if (splitWorktrees) {
+      if (items.length) {
+        const branchesKey = `group:${group}:branches`;
+        const branchesOpen = open(branchesKey, true);
+        tree.push({
+          type: "group",
+          key: branchesKey,
+          label: "Branches",
+          expanded: branchesOpen,
+          depth: 1,
+          icon: "branch",
+          count: items.length,
+        });
+        if (branchesOpen) tree.push(...branchNodes);
+      }
+    } else {
+      tree.push(...branchNodes);
+    }
+    if (extra.length) {
+      const wtKey = `group:${group}:worktrees`;
+      const wtOpen = open(wtKey, false);
+      tree.push({
+        type: "group",
+        key: wtKey,
+        label: "Worktrees",
+        expanded: wtOpen,
+        depth: 1,
+        icon: "worktree",
+        count: extra.length,
+      });
+      if (wtOpen) {
+        for (const { entry, matches, branchMatches } of extra) {
+          tree.push({
+            type: "worktree",
+            key: `worktree:${entry.worktree.path}`,
+            worktree: entry.worktree,
+            name: entry.name,
+            branch: entry.branch,
+            depth: 2,
+            matches,
+            branchMatches,
+          });
+        }
+      }
+    }
   };
 
-  const local = sortLocal(branches, favorites);
-  const rec = q || !showRecent ? [] : recentLocal(local, recent);
+  const { localBranches, worktreeEntries } = partitionLocalWorktrees(sortLocal(branches, favorites), worktrees, repoRoot);
+  const matchedWorktrees = filterWorktreeEntries(worktreeEntries, match);
+  const hasWorktrees = worktreeEntries.length > 0;
+  const rec = q || !showRecent ? [] : recentLocal(localBranches, recent);
   pushGroup("recent", "Recent", rec, true);
-  pushGroup("local", "Local", local, !rec.length);
+  pushGroup("local", hasWorktrees ? "Local Branches/Worktrees" : "Local", localBranches, !rec.length, matchedWorktrees, hasWorktrees);
   pushGroup("remote", "Remote", sortRemote(branches, favorites), false);
   if (showTags) {
     const tagRows = sortTags(tags).flatMap((t): BranchRow[] => {

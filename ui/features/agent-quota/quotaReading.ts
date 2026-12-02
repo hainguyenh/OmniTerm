@@ -1,9 +1,10 @@
 import type { QuotaSnapshot } from './usage/types'
 import type { AgentQuotaAPI } from './agentQuotaAPI'
 import type { AgentConfig } from './quotaConfig'
-import type { ProfileQuota } from './quotaStore'
+import type { ProfileQuota, TerminalAgent } from './quotaStore'
 
 import { runGuards } from './guardRunner'
+import { DANGER_POLL_MS, DANGER_RECORD_MS } from './profileCensus'
 import { intervalForProfile } from './profileInterval'
 import { FRESH_MS, isOlderReading, windowOf } from './quotaPolicy'
 import { getQuotaState, patchProfile } from './quotaStore'
@@ -41,17 +42,31 @@ export function isNewBridgeRecord(snapshot: QuotaSnapshot, profile: ProfileQuota
   return held?.fetchedAt === at && !sameWindows(held, snapshot)
 }
 
+export interface ApplyReadingOptions {
+  /** True for a live statusline bridge update pushed by BridgeFollower. */
+  live?: boolean
+  /** True for a direct user/inline screen read that must not be suppressed by a quiet bridge. */
+  force?: boolean
+  /** Timestamp when a background CLI fetch started, to ignore fetches older than a newer bridge write. */
+  fetchStartedAt?: number
+}
+
 /**
  * Whether a reading replaces the one held. A live one — the agent just handed its status line
- * bridge a new record — always does. Any other (the `-p /usage` read, the inline probe) does not
- * while the bridge reported within `FRESH_MS`: the bridge is the agent's own reading, and a CLI run
- * that started before the agent reported must not roll the profile back to what the CLI saw.
+ * bridge a new record — always does. A forced (manual/inline) read replaces unless the bridge
+ * reported a newer record. A background CLI read replaces once the bridge has been silent past the
+ * profile's freshness window (`DANGER_RECORD_MS` under danger/sub-agents, else `FRESH_MS`), provided
+ * no bridge write arrived while the CLI fetch was in flight.
  */
-function replacesHeld(snapshot: QuotaSnapshot, profile: ProfileQuota, live: boolean, now: number): boolean {
+function replacesHeld(snapshot: QuotaSnapshot, profile: ProfileQuota, options: ApplyReadingOptions, now: number): boolean {
+  const { live = false, force = false, fetchStartedAt } = options
   if (live) return true
   if (isOlderReading(snapshot, profile.lastGood)) return false
   if (snapshot.source === 'statusline' && !snapshot.error) return isNewBridgeRecord(snapshot, profile)
-  return profile.bridgeAt === undefined || now - profile.bridgeAt > FRESH_MS
+  if (force) return profile.bridgeAt === undefined || snapshot.fetchedAt >= profile.bridgeAt
+  if (fetchStartedAt !== undefined && profile.bridgeAt !== undefined && fetchStartedAt < profile.bridgeAt) return false
+  const bridgeWindow = profile.risk === 'danger' ? DANGER_RECORD_MS : FRESH_MS
+  return profile.bridgeAt === undefined || now - profile.bridgeAt > bridgeWindow
 }
 
 /**
@@ -59,7 +74,14 @@ function replacesHeld(snapshot: QuotaSnapshot, profile: ProfileQuota, live: bool
  * schedule the next background read. A live bridge reading leaves a background read in flight
  * alone (`fetching`); it only pushes the next one back.
  */
-export async function applyReading(context: ReadingContext, key: string, snapshot: QuotaSnapshot, live = false): Promise<void> {
+export async function applyReading(
+  context: ReadingContext,
+  key: string,
+  snapshot: QuotaSnapshot,
+  options: ApplyReadingOptions | boolean = {},
+): Promise<void> {
+  const resolved: ApplyReadingOptions = typeof options === 'boolean' ? { live: options } : options
+  const live = !!resolved.live
   const profile = getQuotaState().profiles[key]
   if (!profile) return
   const now = context.now()
@@ -67,7 +89,7 @@ export async function applyReading(context: ReadingContext, key: string, snapsho
   const global = getQuotaState().config.agents[profile.agent]
   const wakeDelays = context.configsForProfile(key).map((config) => config.wake.delayMinutes)
   const wakeDelay = wakeDelays.length > 0 ? Math.max(...wakeDelays) : global.wake.delayMinutes
-  if (replacesHeld(snapshot, profile, live, now)) {
+  if (replacesHeld(snapshot, profile, resolved, now)) {
     patchProfile(key, (current) => ({
       snapshot,
       lastGood: snapshot.error ? current.lastGood : snapshot,
@@ -82,4 +104,34 @@ export async function applyReading(context: ReadingContext, key: string, snapsho
     ...(live ? {} : { fetching: false }),
     nextFetchAt: now + intervalForProfile(current, context.busy(), context.random, now),
   }))
+}
+
+/** Merge a detected terminal into its profile row, escalating schedule immediately while sub-agents run. */
+export function mergeDetectedProfile(
+  existing: ProfileQuota | undefined,
+  terminal: TerminalAgent,
+  now: number,
+): ProfileQuota {
+  const profile: ProfileQuota = existing ?? {
+    key: terminal.profileKey,
+    agent: terminal.agent,
+    profileName: terminal.profileName,
+    profileDir: terminal.profileDir,
+    launcher: terminal.launcher,
+    history: [],
+    errorStreak: 0,
+    nextFetchAt: now,
+    fetching: false,
+    wake: {},
+    waking: false,
+  }
+  const merged = profile.launcher || !terminal.launcher
+    ? profile
+    : { ...profile, launcher: terminal.launcher, profileName: terminal.launcher }
+  if (terminal.subAgentCount > 0 && !merged.fetching) {
+    const staleBridge = merged.bridgeAt !== undefined && now - merged.bridgeAt > DANGER_RECORD_MS
+    const targetAt = staleBridge ? now : Math.min(merged.nextFetchAt, now + DANGER_POLL_MS)
+    return { ...merged, risk: 'danger', nextFetchAt: targetAt }
+  }
+  return merged
 }

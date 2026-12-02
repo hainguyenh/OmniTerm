@@ -39,17 +39,22 @@ export interface ProfileCensus {
   sessions: number
   /** Of those, the ones started with `-p`/`--print`. */
   headless: number
+  /** Active sub-agent Claude processes spawned under main sessions of this profile. */
+  subagents?: number
 }
 
 export interface ProfileActivity {
   sessions: number
   headless: number
+  subagents?: number
 }
 
 /** How long the sessions a census saw outside the panes are trusted to still be there. */
 export const CENSUS_TTL_MS = 15 * 60_000
 /** While a profile is in danger, its bridge record may be this old before the CLI is asked. */
-export const DANGER_RECORD_MS = 2 * 60_000
+export const DANGER_RECORD_MS = 45_000
+/** While a profile is in danger or running sub-agents, poll at least this often. */
+export const DANGER_POLL_MS = 20_000
 /** An idle profile's plan is made again this soon; making it reads nothing. */
 export const IDLE_RECHECK_MS = 30_000
 
@@ -60,10 +65,15 @@ export function parseProfileCensus(value: unknown): ProfileCensus[] {
   if (!Array.isArray(value)) return []
   return value.flatMap((row): ProfileCensus[] => {
     if (row === null || typeof row !== 'object' || Array.isArray(row)) return []
-    const { agent, profileDir, sessions, headless } = row as Record<string, unknown>
+    const { agent, profileDir, sessions, headless, subagents } = row as Record<string, unknown>
     if (agent !== 'claude' || !isCount(sessions) || !isCount(headless) || headless > sessions) return []
     if (profileDir !== null && typeof profileDir !== 'string') return []
-    return [{ profileDir, sessions, headless }]
+    return [{
+      profileDir,
+      sessions,
+      headless,
+      ...(isCount(subagents) && subagents > 0 ? { subagents } : {}),
+    }]
   })
 }
 
@@ -85,10 +95,16 @@ export function activityOf(profile: Pick<ProfileQuota, 'profileDir'>, census: Ce
   const dir = normalizeDir(profile.profileDir)
   const row = census.rows.find((entry) => entry.profileDir !== null && normalizeDir(entry.profileDir) === dir)
   const outside = Math.max(0, (row?.sessions ?? 0) - (census.panesAt[dir] ?? 0))
-  return { sessions: outside + panes, headless: row?.headless ?? 0 }
+  const subagents = row?.subagents ?? 0
+  return {
+    sessions: outside + panes,
+    headless: row?.headless ?? 0,
+    ...(subagents > 0 ? { subagents } : {}),
+  }
 }
 
-export function usageRisk(activity: ProfileActivity | null, working: boolean): UsageRisk {
+export function usageRisk(activity: ProfileActivity | null, working: boolean, hasSubAgents = false): UsageRisk {
+  if (hasSubAgents || (activity?.subagents ?? 0) > 0) return 'danger'
   if (!activity) return 'unknown'
   if (activity.headless > 0 || activity.sessions >= 2) return 'danger'
   return working ? 'active' : 'idle'
@@ -103,14 +119,14 @@ export interface UsagePlan {
 }
 
 /** Whether to read the profile's quota now, and how young its bridge record must be. */
-export function planUsageRead(profile: Pick<ProfileQuota, 'lastGood'>, activity: ProfileActivity | null, working: boolean): UsagePlan {
-  const risk = usageRisk(activity, working)
+export function planUsageRead(profile: Pick<ProfileQuota, 'lastGood'>, activity: ProfileActivity | null, working: boolean, hasSubAgents = false): UsagePlan {
+  const risk = usageRisk(activity, working, hasSubAgents)
   switch (risk) {
     // Without any reading yet, one read is taken: the record at any age, or the CLI once.
     case 'idle': return { risk, activity, read: !profile.lastGood, request: {} }
     case 'active': return { risk, activity, read: true, request: { maxRecordAgeMs: FRESH_MS } }
     case 'danger': return { risk, activity, read: true, request: { maxRecordAgeMs: DANGER_RECORD_MS } }
-    default: return { risk, activity, read: true, request: {} }
+    default: return { risk, activity, read: true, request: working ? { maxRecordAgeMs: FRESH_MS } : {} }
   }
 }
 
@@ -124,23 +140,35 @@ function panesByDir(terminals: readonly TerminalAgent[]): Record<string, number>
   return counts
 }
 
-/** Takes the census when Claude agents start in panes, and plans each profile's reads from it. */
+/** Takes the census when Claude agents start in panes, when sub-agents appear or when TTL expires. */
 export class CensusWatcher {
   private view: CensusView | null = null
   /** The Claude pane agents (`instanceKey`) already counted. */
   private seen = new Set<string>()
+  /** Claude pane agents currently running sub-agent child processes. */
+  private withSubAgents = new Set<string>()
   private reading = false
   /** Agents that started while a census was under way: one more is taken once it answers. */
   private queued: { now: number; terminals: readonly TerminalAgent[] } | null = null
 
   constructor(private readonly api: AgentQuotaAPI) {}
 
-  /** Called with every pane agent after each detection: takes the census once a Claude agent is new. */
+  /**
+   * Called with every pane agent after each detection: refreshes the census when a Claude agent is
+   * new, when sub-agents spawn or finish, or once `CENSUS_TTL_MS` has elapsed while Claude panes stay open.
+   */
   noteAgents(now: number, terminals: readonly TerminalAgent[], track: (work: Promise<void>) => void): void {
-    const claude = terminals.filter((terminal) => terminal.agent === 'claude').map((terminal) => terminal.instanceKey)
+    const claudeTerminals = terminals.filter((terminal) => terminal.agent === 'claude')
+    const claude = claudeTerminals.map((terminal) => terminal.instanceKey)
+    const activeSubs = claudeTerminals.filter((terminal) => terminal.subAgentCount > 0).map((terminal) => terminal.instanceKey)
+    const activeSubSet = new Set(activeSubs)
     const started = claude.some((key) => !this.seen.has(key))
+    const subSpawned = activeSubs.some((key) => !this.withSubAgents.has(key))
+    const subEnded = claude.length > 0 && [...this.withSubAgents].some((key) => !activeSubSet.has(key))
+    const expired = claude.length > 0 && (!this.view || now - this.view.at >= CENSUS_TTL_MS)
     this.seen = new Set(claude)
-    if (started) this.take(now, terminals, track)
+    this.withSubAgents = activeSubSet
+    if (started || subSpawned || subEnded || expired) this.take(now, terminals, track)
   }
 
   private take(now: number, terminals: readonly TerminalAgent[], track: (work: Promise<void>) => void): void {
@@ -163,11 +191,12 @@ export class CensusWatcher {
     }))
   }
 
-  /** A guarded or busy pane counts as working; Codex and Antigravity are read as before. */
+  /** A guarded, busy, or sub-agent-spawning pane counts as working; Codex and Antigravity are read as before. */
   plan(profile: ProfileQuota, terminals: readonly TerminalAgent[], busy: Readonly<Record<string, boolean>>, now: number): UsagePlan {
     if (profile.agent !== 'claude') return { risk: 'unknown', activity: null, read: true, request: {} }
     const guards = getQuotaState().guards
-    const working = terminals.some((terminal) => busy[terminal.sessionId] || guards[terminal.instanceKey] !== undefined)
-    return planUsageRead(profile, activityOf(profile, this.view, terminals.length, now), working)
+    const hasSubAgents = terminals.some((terminal) => terminal.subAgentCount > 0)
+    const working = hasSubAgents || terminals.some((terminal) => busy[terminal.sessionId] || guards[terminal.instanceKey] !== undefined)
+    return planUsageRead(profile, activityOf(profile, this.view, terminals.length, now), working, hasSubAgents)
   }
 }

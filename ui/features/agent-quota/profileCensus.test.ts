@@ -77,9 +77,12 @@ describe('how closely a profile is read', () => {
   it('is in danger with more than one session or any headless run, even while its pane is idle', () => {
     expect(usageRisk({ sessions: 2, headless: 0 }, false)).toBe('danger')
     expect(usageRisk({ sessions: 1, headless: 1 }, false)).toBe('danger')
+    expect(usageRisk({ sessions: 1, headless: 0, subagents: 1 }, false)).toBe('danger')
+    expect(usageRisk({ sessions: 1, headless: 0 }, false, true)).toBe('danger')
     expect(usageRisk({ sessions: 1, headless: 0 }, true)).toBe('active')
     expect(usageRisk({ sessions: 1, headless: 0 }, false)).toBe('idle')
     expect(usageRisk(null, true)).toBe('unknown')
+    expect(usageRisk(null, true, true)).toBe('danger')
   })
 
   it('reads nothing for one idle session once there is a reading, and asks for younger records the riskier it gets', () => {
@@ -133,5 +136,23 @@ describe('CensusWatcher', () => {
     watcher.noteAgents(1, [terminal('s3')], (job) => work.push(job))
     await Promise.all(work)
     expect(watcher.plan(profile(reading), [terminal('s3')], {}, 1).risk).toBe('unknown')
+
+    // Refreshes automatically once CENSUS_TTL_MS has elapsed or when sub-agents spawn/finish.
+    watcher.noteAgents(1 + CENSUS_TTL_MS, [terminal('s3')], (job) => work.push(job))
+    await Promise.all(work)
+    expect(watcher.plan(profile(reading), [terminal('s3')], {}, 1 + CENSUS_TTL_MS).risk).toBe('idle')
+    expect(watcher.plan(profile(reading), [{ ...terminal('s3'), subAgentCount: 2 }], {}, 1 + CENSUS_TTL_MS).risk).toBe('danger')
+
+    const callsBeforeSub = census.mock.calls.length
+    census.mockResolvedValueOnce([{ profileDir: WORK, sessions: 1, headless: 0, subagents: 2 }])
+    watcher.noteAgents(2 + CENSUS_TTL_MS, [{ ...terminal('s3'), subAgentCount: 2 }], (job) => work.push(job))
+    await Promise.all(work)
+    expect(census).toHaveBeenCalledTimes(callsBeforeSub + 1)
+
+    census.mockResolvedValueOnce([{ profileDir: WORK, sessions: 1, headless: 0, subagents: 0 }])
+    watcher.noteAgents(3 + CENSUS_TTL_MS, [terminal('s3')], (job) => work.push(job))
+    await Promise.all(work)
+    expect(census).toHaveBeenCalledTimes(callsBeforeSub + 2)
+    expect(watcher.plan(profile(reading), [terminal('s3')], {}, 3 + CENSUS_TTL_MS).risk).toBe('idle')
   })
 })

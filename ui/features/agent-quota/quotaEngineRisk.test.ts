@@ -4,7 +4,7 @@ import type { FetchUsageRequest, QuotaSnapshot } from './usage/types'
 import type { AgentQuotaAPI, SessionAgent } from './agentQuotaAPI'
 import type { ProfileCensus } from './profileCensus'
 
-import { DANGER_RECORD_MS, IDLE_RECHECK_MS } from './profileCensus'
+import { DANGER_POLL_MS, DANGER_RECORD_MS, IDLE_RECHECK_MS } from './profileCensus'
 import { DEFAULT_QUOTA_CONFIG } from './quotaConfig'
 import { QuotaEngine } from './quotaEngine'
 import { FRESH_MS } from './quotaPolicy'
@@ -92,5 +92,43 @@ describe('QuotaEngine reading by how many sessions spend the profile', () => {
       expect(api.fetchUsage).toHaveBeenLastCalledWith(expect.objectContaining({ maxRecordAgeMs: DANGER_RECORD_MS }))
       expect(profile()).toMatchObject({ risk: 'danger', activity: { sessions, headless } })
     }
+  })
+
+  it('treats active sub-agents as danger, polls within DANGER_POLL_MS, and lets CLI fallback replace stale bridge data', async () => {
+    resetQuotaStore()
+    let now = T0
+    let subAgentCount = 0
+    const api = {
+      info: vi.fn(async () => true),
+      detect: vi.fn(async (): Promise<SessionAgent[]> => [{ ...agent, subAgentCount }]),
+      suspend: vi.fn(async () => ({ frozen: [], newlyFrozen: 0, errors: [] as string[] })),
+      resume: vi.fn(async () => 1),
+      resumeAll: vi.fn(async () => 0),
+      terminate: vi.fn(async () => 1),
+      fetchUsage: vi.fn(async (request: FetchUsageRequest): Promise<QuotaSnapshot> => ({
+        windows: [{ kind: 'session', label: '5-hour limit', usedPct: request.maxRecordAgeMs === DANGER_RECORD_MS ? 85 : 20 }],
+        fetchedAt: now,
+        source: request.maxRecordAgeMs === DANGER_RECORD_MS ? 'cli' : 'statusline',
+      })),
+      census: vi.fn(async (): Promise<ProfileCensus[]> => [{ profileDir: 'c:/p/work', sessions: 1, headless: 0, subagents: subAgentCount }]),
+      wake: vi.fn(async () => ({ ok: true })),
+    } satisfies AgentQuotaAPI
+    const engine = new QuotaEngine({ api, now: () => now, random: () => 0, setTimer: () => 0, clearTimer: vi.fn() })
+    updateQuota((state) => ({ ...state, config: DEFAULT_QUOTA_CONFIG }))
+    engine.setInputs({ sessionIds: ['s1'], busy: { s1: false } })
+
+    await engine.tick()
+    await engine.settle()
+    expect(profile()?.lastGood?.windows[0].usedPct).toBe(20)
+    expect(profile()?.risk).toBe('idle')
+
+    // Sub-agents spawn while bridge stays quiet past DANGER_RECORD_MS.
+    subAgentCount = 2
+    now = T0 + DANGER_RECORD_MS + 1_000
+    await engine.tick()
+    await engine.settle()
+    expect(profile()?.risk).toBe('danger')
+    expect(profile()?.lastGood?.windows[0].usedPct).toBe(85)
+    expect((profile()?.nextFetchAt ?? Infinity) - now).toBeLessThanOrEqual(DANGER_POLL_MS)
   })
 })

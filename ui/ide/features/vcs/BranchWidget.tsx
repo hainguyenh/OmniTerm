@@ -7,7 +7,6 @@ import type { Branch, BranchInfo, Worktree } from "@/bindings";
 import { executeAction } from "@/platform/actions";
 import { call, commands } from "@/platform/ipc";
 import { bindingsFor, normalizeBinding, registerKeyClaim, shortcutLabel, strokeOf } from "@/platform/keymap";
-import { useEditorRegistry } from "@/editor/api";
 import {
   BarButton,
   HighlightedText,
@@ -26,7 +25,7 @@ import {
 import type { PopupAnchor } from "@/ui/Popup";
 import { buildBranchRows, withExpanded, type BranchRow, type PopupAction } from "./branches";
 import { branchPresentation, extensionPopupActions, useBranchWidgetExtensions } from "./branchWidgetExtensions";
-import { branchMenu, commonBranchMenu, inRepo, tagMenu } from "./branchMenu";
+import { branchMenu, commonBranchMenu, inRepo, tagMenu, worktreeMenu } from "./branchMenu";
 import { loadFavoriteBranches, recentBranches, toggleFavoriteBranch, useFavoriteBranches } from "./branchOps";
 import { inProgress, operationTitle, type InProgress } from "./operations";
 import {
@@ -39,11 +38,13 @@ import {
 import { currentRepo, focusRepo, loadBranches, repoName, selectRepo, useVcs } from "./store";
 import { useWorkspaceStore } from "../../../platform/workspaceStore";
 import { decodeWorkspaceSelection } from "../../../utils/workspaceSelection";
+import { useActiveGitContext } from "../../../workbench/activeGitContext";
+import { type ExternalRepo } from "../../../workbench/externalRepos";
 import { rootContaining } from "../../../workbench/footerGitModel";
 import { BranchSync } from "./BranchSync";
 import { showSyncCommits } from "./SyncCommitsPopup";
 import type { SyncDirection } from "./syncCommits";
-import { chooseBranchProject, setBranchProjectsCollapsed, useBranchProject, useChosenBranchProject } from "./branchProject";
+import { chooseBranchProject, clearBranchProject, setBranchProjectsCollapsed, useBranchProject, useChosenBranchProject } from "./branchProject";
 import { ProjectRadioList } from "./ProjectRadioList";
 import { groupRootProjects, syncScope, worktreesByRoot } from "./rootProjects";
 import type { RepoWorktrees } from "./worktrees";
@@ -63,15 +64,33 @@ export function headLabel(branch: { head: string | null; headCommit: string | nu
 }
 
 /**
- * The current repository: the project chosen in the Branches popup's project list, else
- * `currentRepoFor` (the active file's, else the default project's). The widget and the popup show
- * the same one.
+ * The current repository: the project chosen in the Branches popup's project list, else the
+ * repository of the active terminal (or active editor, or default project). Switching to a
+ * different tab clears any earlier manual override so the widget follows the active terminal.
  */
-function useCurrentRepo(): { current: string | null; chosen: boolean } {
-  const path = useEditorRegistry((s) => s.active?.ctx.path ?? null);
-  const { defaultRepo, chosen } = useShownProjectRepo();
-  const following = useVcs((s) => currentRepoFor(path, s.roots, defaultRepo ?? s.repo));
-  return { current: chosen ?? following, chosen: chosen !== null };
+function useCurrentRepo(): { current: string | null; chosen: boolean; externalRepo: ExternalRepo | null } {
+  const activeGit = useActiveGitContext();
+  const defaultRepo = useDefaultProjectRepo();
+  const chosen = useChosenBranchProject(defaultRepo);
+  const prevTabRef = useRef<string | null>(activeGit.activeTabKey);
+  useEffect(() => {
+    if (prevTabRef.current !== activeGit.activeTabKey) {
+      prevTabRef.current = activeGit.activeTabKey;
+      clearBranchProject();
+    }
+  }, [activeGit.activeTabKey]);
+  const following = useVcs(
+    (s) => activeGit.projectRoot ?? currentRepoFor(activeGit.contextPath, s.roots, defaultRepo ?? s.repo),
+  );
+  const shown = chosen ?? following;
+  useEffect(() => {
+    if (shown) void selectRepo(shown);
+  }, [shown]);
+  return {
+    current: shown,
+    chosen: chosen !== null,
+    externalRepo: chosen ? null : activeGit.externalRepo,
+  };
 }
 
 /** The repository of the default (selected) project. */
@@ -110,44 +129,65 @@ function useRootProjects(current: string | null): { scope: string[]; projects: n
   );
 }
 
-/**
- * The default project's repository and the project chosen in the popup (`null`: none). The shown
- * one (the chosen, else the default) is selected, so the title and the branch operations follow
- * it instead of staying on the first repository.
- */
-function useShownProjectRepo(): { defaultRepo: string | null; chosen: string | null } {
-  const defaultRepo = useDefaultProjectRepo();
-  const chosen = useChosenBranchProject(defaultRepo);
-  const shown = chosen ?? defaultRepo;
-  useEffect(() => {
-    if (shown) void selectRepo(shown);
-  }, [shown]);
-  return { defaultRepo, chosen };
-}
-
 export function BranchWidget() {
   const available = useVcs((s) => s.available);
   const selected = useVcs((s) => s.branch);
+  const heads = useVcs((s) => s.heads);
   const count = useVcs((s) => s.roots.length);
-  const { current, chosen } = useCurrentRepo();
+  const { current, chosen, externalRepo } = useCurrentRepo();
   const { scope, projects } = useRootProjects(current);
   // Several repositories of one root project on different branches, or several root projects
   // (independent, so their branches differ as a rule): the widget names the current one.
   const diverged = useVcs((s) => widgetShowsRepo(scope.map((r) => ({ head: s.heads[r]?.head ?? null }))));
   const named = diverged || projects > 1;
-  // The current repository is not the selected one: its HEAD from the last scan (no upstream).
-  const other = useVcs((s) => (named && current && current !== s.repo ? (s.heads[current] ?? null) : null));
-  const otherOp = useVcs((s) => (current ? (s.operations[current] ?? null) : null));
+  // The current repository is not the selected one (or `s.branch` has not refreshed yet for `current`): its HEAD from the last scan (no upstream).
+  const other = useVcs((s) =>
+    !externalRepo && current && (current !== s.repo || (s.heads[current] && s.heads[current].head !== s.branch?.head))
+      ? (s.heads[current] ?? null)
+      : null,
+  );
+  const otherOp = useVcs((s) => (!externalRepo && current ? (s.operations[current] ?? null) : null));
   const open = useBranchesPopup((s) => s.open);
   const extensions = useBranchWidgetExtensions((s) => s.extensions);
-  if (!available || !selected) return null;
+  if ((!available || !selected) && !externalRepo) return null;
   // Another feature presents the current branch (the GitHub pull request on it).
-  const presented = other ? null : branchPresentation(extensions);
-  // A project chosen in the popup is named too, so the widget says which one it shows.
-  const repo = (named || (chosen && count > 1)) && current ? repoName(current) : null;
-  const branch: BranchInfo = other
-    ? { head: other.head, headCommit: other.headCommit, upstream: null, ahead: 0, behind: 0, operation: otherOp }
-    : selected;
+  const presented = externalRepo || other ? null : branchPresentation(extensions);
+  // A project chosen in the popup, or an external repo/worktree, is named too.
+  const repo = externalRepo
+    ? repoName(externalRepo.root)
+    : (named || (chosen && count > 1)) && current
+      ? repoName(current)
+      : null;
+  const branch: BranchInfo = externalRepo
+    ? {
+        head: externalRepo.head,
+        headCommit: externalRepo.headCommit,
+        upstream: null,
+        ahead: externalRepo.ahead,
+        behind: externalRepo.behind,
+        operation: null,
+        linkedWorktree: externalRepo.linkedWorktree,
+      }
+    : other
+      ? {
+          head: other.head,
+          headCommit: other.headCommit,
+          upstream: null,
+          ahead: 0,
+          behind: 0,
+          operation: otherOp,
+          linkedWorktree: Boolean(other.linkedWorktree),
+        }
+      : selected!;
+  const isWorktree = externalRepo
+    ? externalRepo.linkedWorktree
+    : Boolean(current ? (heads[current]?.linkedWorktree ?? branch.linkedWorktree) : branch.linkedWorktree);
+  const checkoutKind = isWorktree ? "worktree" : branch.head ? "local" : "detached";
+  const checkoutDesc = isWorktree
+    ? tx("Checkout: Linked worktree")
+    : branch.head
+      ? tx("Checkout: Local branch")
+      : tx("Checkout: Detached HEAD");
   const head = branch.operation ? `${headLabel(branch)} (${branch.operation})` : headLabel(branch);
   const sync =
     branch.behind > 0 && branch.ahead > 0
@@ -160,8 +200,10 @@ export function BranchWidget() {
   const tooltip = [
     presented?.tooltip ?? "",
     repo ? tx`Repository: ${repo}` : "",
+    checkoutDesc,
     tx`Git branch: ${head}`,
     branch.upstream ? tx`Tracking ${branch.upstream}` : "",
+    externalRepo ? tx("Outside the project") : "",
     scope.length > 1 && !repo ? tx`In all ${scope.length} repositories` : "",
     sync,
   ]
@@ -169,6 +211,7 @@ export function BranchWidget() {
     .join("\n");
   // A count lists its commits; the rest of the widget keeps opening the branches popup.
   const openSync = (direction: SyncDirection) => (e: MouseEvent) => {
+    if (externalRepo) return;
     e.stopPropagation();
     useBranchesPopup.setState({ open: false });
     showSyncCommits({
@@ -188,8 +231,15 @@ export function BranchWidget() {
         aria-expanded={open}
         onClick={() => useBranchesPopup.setState({ open: !open, fromStatus: false })}
       >
-        <Icon name={presented?.icon ?? (branch.head ? "branch" : "commit")} size={16} className={styles.icon} />
+        <Icon
+          name={presented?.icon ?? (isWorktree ? "worktree" : branch.head ? "branch" : "commit")}
+          size={16}
+          className={styles.icon}
+        />
         {repo && <span className={styles.repo}>{repo}</span>}
+        <span className={styles.checkoutKind} data-testid="branch-checkout-kind">
+          {tx(checkoutKind)}
+        </span>
         <span className={styles.name}>
           {inProgress(branch.operation)
             ? operationTitle(inProgress(branch.operation)!, branch.head)
@@ -433,6 +483,7 @@ function BranchesPanel({ onClose, actions: baseActions }: { onClose: () => void;
   const listRef = useRef<HTMLDivElement>(null);
   const favorites = useFavoriteBranches((s) => s.names);
   const [tags, setTags] = useState<string[]>([]);
+  const [worktrees, setWorktrees] = useState<Worktree[]>([]);
   useEffect(() => {
     void loadBranches().catch(() => undefined);
     loadFavoriteBranches();
@@ -442,6 +493,10 @@ function BranchesPanel({ onClose, actions: baseActions }: { onClose: () => void;
     call(commands.vcsTags(currentRepo())).then(
       (t) => live && setTags(t),
       () => live && setTags([]),
+    );
+    call(commands.vcsWorktrees(currentRepo())).then(
+      (w) => live && setWorktrees(w),
+      () => live && setWorktrees([]),
     );
     return () => {
       live = false;
@@ -454,8 +509,14 @@ function BranchesPanel({ onClose, actions: baseActions }: { onClose: () => void;
   const options = usePopupOptions();
   const [expanded, setOpen] = useExpanded("single");
   const rows = useMemo(
-    () => buildBranchRows(branches, recent, query, actions, favorites, tags, { ...options, expanded }),
-    [branches, recent, query, actions, favorites, tags, options, expanded],
+    () =>
+      buildBranchRows(branches, recent, query, actions, favorites, tags, {
+        ...options,
+        expanded,
+        worktrees,
+        repoRoot: selected,
+      }),
+    [branches, recent, query, actions, favorites, tags, options, expanded, worktrees, selected],
   );
   const isSection = (r: BranchRow) => r.type === "section";
   const activeIndex = rows[active] && !isSection(rows[active]!) ? active : firstSelectable(rows, isSection);
@@ -465,13 +526,19 @@ function BranchesPanel({ onClose, actions: baseActions }: { onClose: () => void;
   };
   const openMenu = (i: number) => {
     const row = rows[i];
-    if (row?.type !== "branch" && row?.type !== "tag") return;
+    if (row?.type !== "branch" && row?.type !== "tag" && row?.type !== "worktree") return;
     const el = rowElement(listRef.current, row.key);
     if (!el) return;
     setMenuFor(
       row.type === "branch"
         ? { items: branchMenu(row.branch, current, closeAll), label: tx`Branch ${row.branch.name}`, el }
-        : { items: tagMenu(row.tag, closeAll), label: tx`Tag ${row.tag}`, el },
+        : row.type === "tag"
+          ? { items: tagMenu(row.tag, closeAll), label: tx`Tag ${row.tag}`, el }
+          : {
+              items: worktreeMenu(row.worktree, row.branch, current, closeAll),
+              label: tx`Worktree ${row.name}`,
+              el,
+            },
     );
   };
 
@@ -486,7 +553,7 @@ function BranchesPanel({ onClose, actions: baseActions }: { onClose: () => void;
       run(row.action.id, row.action.arg);
     } else if (row.type === "group") {
       if (!query.trim()) setOpen(row.key, !row.expanded);
-    } else if (row.type === "branch" || row.type === "tag") {
+    } else if (row.type === "branch" || row.type === "tag" || row.type === "worktree") {
       openMenu(i);
     }
   };
@@ -503,7 +570,10 @@ function BranchesPanel({ onClose, actions: baseActions }: { onClose: () => void;
       return;
     }
     const row = rows[activeIndex];
-    if (e.key === "ArrowRight" && (row?.type === "branch" || row?.type === "tag" || row?.type === "group")) {
+    if (
+      e.key === "ArrowRight" &&
+      (row?.type === "branch" || row?.type === "tag" || row?.type === "worktree" || row?.type === "group")
+    ) {
       if (caretAt(e, "end")) {
         e.preventDefault();
         if (row.type !== "group") openMenu(activeIndex);
@@ -694,6 +764,7 @@ function MultiRepoPanel({ onClose, actions: popupActions }: { onClose: () => voi
         ...options,
         repos,
         branches: all,
+        worktrees,
         query,
         actions,
         expanded,
@@ -704,7 +775,7 @@ function MultiRepoPanel({ onClose, actions: popupActions }: { onClose: () => voi
         sync,
         scope,
       }),
-    [repos, all, query, actions, expanded, favorites, current, recent, tags, options, sync, scope],
+    [repos, all, worktrees, query, actions, expanded, favorites, current, recent, tags, options, sync, scope],
   );
   const isSection = (r: RepoRow) => r.type === "section" || r.type === "notice";
   const activeIndex = rows[active] && !isSection(rows[active]!) ? active : firstSelectable(rows, isSection);
@@ -730,6 +801,9 @@ function MultiRepoPanel({ onClose, actions: popupActions }: { onClose: () => voi
     } else if (row.type === "branch") {
       const items = inRepo(row.repo.root, branchMenu(row.branch, row.repo.head, closeAll));
       setMenuFor({ items, label: tx`Branch ${row.branch.name} of ${row.repo.name}`, el });
+    } else if (row.type === "worktree") {
+      const items = inRepo(row.repo.root, worktreeMenu(row.worktree, row.branch, row.repo.head, closeAll));
+      setMenuFor({ items, label: tx`Worktree ${row.name} of ${row.repo.name}`, el });
     } else if (row.type === "tag") {
       setMenuFor({ items: inRepo(row.repo.root, tagMenu(row.tag, closeAll)), label: tx`Tag ${row.tag}`, el });
     }
@@ -812,11 +886,6 @@ function MultiRepoPanel({ onClose, actions: popupActions }: { onClose: () => voi
             name="branches-project"
             label={tx("Project the branch widget shows")}
             branchTestId="branches-project-branch"
-            worktrees={worktrees}
-            onOpenWorktree={(path) => {
-              onClose();
-              void executeAction("file.openProjectPath", path);
-            }}
           />
         </div>
       )}
@@ -864,6 +933,7 @@ function RepoRowView({ row }: { row: RepoRow }) {
   switch (row.type) {
     case "action":
     case "branch":
+    case "worktree":
     case "tag":
       return <BranchRowView row={row} />;
     case "group":
@@ -895,23 +965,37 @@ function RepoRowView({ row }: { row: RepoRow }) {
   }
 }
 
-/** A collapsible group (Recent / Local / Remote / Tags) or a prefix folder. Folder names are not translated. */
-function GroupRowView({ row }: { row: { key: string; label: string; expanded: boolean; depth: number } }) {
+/** A collapsible group (Recent / Local / Remote / Tags), Worktrees inside Local, or a prefix folder. */
+function GroupRowView({
+  row,
+}: {
+  row: { key: string; label: string; expanded: boolean; depth: number; icon?: string; count?: number };
+}) {
   return (
     <span
       className={clsx(styles.row, row.depth === 0 && styles.groupRow)}
       data-row-key={row.key}
+      data-testid={
+        row.icon === "worktree"
+          ? "branch-worktrees-group"
+          : row.icon === "branch"
+            ? "branch-local-group"
+            : undefined
+      }
       style={row.depth ? { paddingLeft: row.depth * INDENT } : undefined}
       aria-expanded={row.expanded}
     >
       <Icon name={row.expanded ? "chevron-down" : "chevron-right"} size={12} className={styles.rowIcon} />
-      {row.depth > 0 && <Icon name="folder" size={14} className={styles.rowIcon} />}
-      <span className={styles.label}>{row.depth > 0 ? row.label : tx(row.label)}</span>
+      {(row.icon || row.depth > 0) && (
+        <Icon name={row.icon ?? "folder"} size={14} className={styles.rowIcon} />
+      )}
+      <span className={styles.label}>{row.icon || row.depth === 0 ? tx(row.label) : row.label}</span>
+      {row.count !== undefined && <span className={styles.groupCount}>{row.count}</span>}
     </span>
   );
 }
 
-function BranchRowView({ row }: { row: BranchRow | Extract<RepoRow, { type: "action" | "branch" | "tag" }> }) {
+function BranchRowView({ row }: { row: BranchRow | Extract<RepoRow, { type: "action" | "branch" | "worktree" | "tag" }> }) {
   const indent = "depth" in row && row.depth ? { paddingLeft: row.depth * INDENT } : undefined;
   if (row.type === "action") {
     const keys = shortcutLabel(row.action.id);
@@ -928,6 +1012,37 @@ function BranchRowView({ row }: { row: BranchRow | Extract<RepoRow, { type: "act
         )}
         <HighlightedText className={styles.label} text={tx(row.action.label)} indices={row.matches} tone="accent" />
         {keys && <span className={styles.keys}>{keys}</span>}
+      </span>
+    );
+  }
+  if (row.type === "worktree") {
+    const refLabel =
+      row.branch?.name ?? row.worktree.branch ?? (row.worktree.head ? row.worktree.head.slice(0, 8) : tx("(bare)"));
+    return (
+      <span
+        className={styles.row}
+        data-row-key={row.key}
+        data-testid="branch-worktree"
+        style={indent}
+        title={row.worktree.path}
+      >
+        <Icon name="worktree" size={14} className={styles.rowIcon} />
+        <HighlightedText
+          className={clsx(styles.label, styles.worktreeName)}
+          text={row.name}
+          indices={row.matches}
+          tone="accent"
+        />
+        <span className={styles.worktreeBranch}>
+          <Icon name="branch" size={12} />
+          <HighlightedText
+            className={clsx(styles.branchName, styles.worktreeBranchName)}
+            text={refLabel}
+            indices={row.branchMatches}
+            tone="accent"
+          />
+        </span>
+        <Icon name="chevron-right" size={10} className={styles.chevron} />
       </span>
     );
   }

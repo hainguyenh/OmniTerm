@@ -102,6 +102,18 @@ fn a_user_theme_replaces_the_built_in_that_shares_its_id() {
 }
 
 #[test]
+fn embedded_builtins_cover_every_shipped_theme_id() {
+    let mut ids: Vec<String> = embedded_builtins()
+        .iter()
+        .filter_map(|theme| theme_id(theme).map(str::to_owned))
+        .collect();
+    ids.sort();
+    let mut expected: Vec<&str> = BUILTIN_THEME_IDS.to_vec();
+    expected.sort_unstable();
+    assert_eq!(ids, expected);
+}
+
+#[test]
 fn listing_themes_reads_the_user_root_and_tolerates_a_missing_builtin_root() {
     let _guard = crate::test_support::lock();
     let app = crate::test_support::mock_app();

@@ -310,6 +310,14 @@ jobs:
           }
           $nsis = @(Get-ChildItem -LiteralPath $bundle -Filter *.exe -File)
           if ($nsis.Count -lt 1) { throw "Tauri NSIS artifact was not produced in $bundle." }
+          if (Get-Command 7z -ErrorAction SilentlyContinue) {
+            foreach ($installer in $nsis) {
+              $listing = & 7z l $installer.FullName
+              if (-not ($listing -match 'builtinThemes')) {
+                throw "NSIS installer $($installer.Name) is missing builtinThemes resource files."
+              }
+            }
+          }
           $nsis | Select-Object FullName, Length
 
       - name: Package portable app

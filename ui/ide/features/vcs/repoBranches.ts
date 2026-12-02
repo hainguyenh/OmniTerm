@@ -1,12 +1,15 @@
 /** Branches popup model for a project with several repositories (pure). */
-import type { Branch } from "@/bindings";
+import type { Branch, Worktree } from "@/bindings";
 import { tx } from "@/platform/i18n";
 import { fuzzyMatch } from "@/ui/match";
 import { rootOf } from "./model";
+import { pathKey } from "./worktrees";
 import {
   actionRows,
   defaultFolderOpen,
+  filterWorktreeEntries,
   isFavoriteBranch,
+  partitionLocalWorktrees,
   prefixTreeRows,
   recentLocal,
   sortLocal,
@@ -97,8 +100,8 @@ export type RepoRow =
   /** A warning above the branches (not selectable): the repositories are on different branches. */
   | { type: "notice"; key: string; label: string; detail: string }
   | { type: "action"; key: string; action: PopupAction; matches: number[] | null }
-  /** Collapsible group (common branches, or one of the current repository's lists) or prefix / remote folder. */
-  | { type: "group"; key: string; label: string; expanded: boolean; depth: number }
+  /** Collapsible group (common branches, or one of the current repository's lists), prefix / remote folder, or Worktrees. */
+  | { type: "group"; key: string; label: string; expanded: boolean; depth: number; icon?: string; count?: number }
   | {
       type: "common";
       key: string;
@@ -120,12 +123,25 @@ export type RepoRow =
       matches: number[] | null;
       favorite: boolean;
     }
+  | {
+      type: "worktree";
+      key: string;
+      repo: RepoEntry;
+      worktree: Worktree;
+      name: string;
+      branch: Branch | null;
+      depth: number;
+      matches: number[] | null;
+      branchMatches: number[] | null;
+    }
   | { type: "tag"; key: string; repo: RepoEntry; tag: string; depth: number; matches: number[] | null };
 
-export interface MultiRepoInput extends Omit<BranchTreeOptions, "expanded"> {
+export interface MultiRepoInput extends Omit<BranchTreeOptions, "expanded" | "worktrees" | "repoRoot"> {
   repos: readonly RepoEntry[];
   /** Root → its branches (missing while loading). */
   branches: Readonly<Record<string, readonly Branch[]>>;
+  /** Root → its linked worktrees (missing when none). */
+  worktrees?: Readonly<Record<string, readonly Worktree[]>>;
   query: string;
   actions: readonly PopupAction[];
   /** Groups / folders the user expanded or collapsed (`common:local`, `repo:remote`, `repo:folder:local:feat`…). */
@@ -158,6 +174,7 @@ export interface MultiRepoInput extends Omit<BranchTreeOptions, "expanded"> {
 export function buildMultiRepoRows({
   repos,
   branches,
+  worktrees = {},
   query,
   actions,
   expanded,
@@ -235,14 +252,14 @@ export function buildMultiRepoRows({
           },
     );
   };
-  const commonRows = (list: readonly CommonBranch[], kind: "local" | "remote"): RepoRow[] => {
+  const commonRows = (list: readonly CommonBranch[], kind: "local" | "remote", depth = 1): RepoRow[] => {
     const items = list.flatMap((b): PrefixItem<CommonBranch>[] => {
       const m = match(b.name);
       return m === false ? [] : [{ item: b, name: b.name, matches: m, pinned: b.current || b.favorite }];
     });
     return prefixTreeRows(items, {
       keyPrefix: `common:folder:${kind}:`,
-      depth: 1,
+      depth,
       grouped: groupByPrefix,
       isOpen: (k, path, inner) =>
         open(
@@ -267,6 +284,60 @@ export function buildMultiRepoRows({
     );
   };
 
+  const branchesSubgroup = (groupKey: string, rows: RepoRow[], count: number): RepoRow[] => {
+    if (!rows.length) return [];
+    const expandedNow = open(groupKey, true);
+    return [
+      {
+        type: "group",
+        key: groupKey,
+        label: tx("Branches"),
+        expanded: expandedNow,
+        depth: 1,
+        icon: "branch",
+        count,
+      },
+      ...(expandedNow ? rows : []),
+    ];
+  };
+
+  const worktreeGroupRows = (
+    items: ReadonlyArray<{ repo: RepoEntry; entries: ReturnType<typeof filterWorktreeEntries> }>,
+    groupKey: string,
+    depth: number,
+  ): RepoRow[] => {
+    const flat = items.flatMap(({ repo, entries }) => entries.map((m) => ({ repo, ...m })));
+    if (!flat.length) return [];
+    const expandedNow = open(groupKey, false);
+    const out: RepoRow[] = [
+      {
+        type: "group",
+        key: groupKey,
+        label: tx("Worktrees"),
+        expanded: expandedNow,
+        depth,
+        icon: "worktree",
+        count: flat.length,
+      },
+    ];
+    if (expandedNow) {
+      for (const item of flat) {
+        out.push({
+          type: "worktree",
+          key: `worktree:${item.repo.root}:${item.entry.worktree.path}`,
+          repo: item.repo,
+          worktree: item.entry.worktree,
+          name: item.entry.name,
+          branch: item.entry.branch,
+          depth: depth + 1,
+          matches: item.matches,
+          branchMatches: item.branchMatches,
+        });
+      }
+    }
+    return out;
+  };
+
   const groups: RepoRow[] = [];
   if (sync && widgetShowsRepo(synced))
     groups.push({
@@ -286,20 +357,61 @@ export function buildMultiRepoRows({
         )
       : { local: [], remote: [] };
     shown = new Set([...common.local, ...common.remote].map((b) => `${b.remote}:${b.name}`));
-    group(groups, "common:local", tx("Common Local Branches"), commonRows(common.local, "local"), true);
+    const seenWorktrees = new Set<string>();
+    let hasWorktrees = false;
+    const syncedWorktrees = synced.flatMap((repo) => {
+      const local = sortLocal(branches[repo.root] ?? [], favorites);
+      const { worktreeEntries } = partitionLocalWorktrees(local, worktrees[repo.root] ?? [], repo.root);
+      const unique = worktreeEntries.filter((e) => {
+        const key = pathKey(e.worktree.path);
+        if (seenWorktrees.has(key)) return false;
+        seenWorktrees.add(key);
+        return true;
+      });
+      if (unique.length) hasWorktrees = true;
+      return [{ repo, entries: filterWorktreeEntries(unique, match) }];
+    });
+    const matchedCommon = common.local.filter((b) => match(b.name) !== false).length;
+    const localChildren = hasWorktrees
+      ? [
+          ...branchesSubgroup("common:local:branches", commonRows(common.local, "local", 2), matchedCommon),
+          ...worktreeGroupRows(syncedWorktrees, "common:local:worktrees", 1),
+        ]
+      : commonRows(common.local, "local", 1);
+    group(
+      groups,
+      "common:local",
+      hasWorktrees ? tx("Common Local Branches/Worktrees") : tx("Common Local Branches"),
+      localChildren,
+      true,
+    );
     group(groups, "common:remote", tx("Common Remote Branches"), commonRows(common.remote, "remote"), false);
   } else if (currentRepo) {
     const list = branches[currentRepo.root] ?? [];
-    const local = sortLocal(list, favorites);
-    const recentList = q || !showRecent ? [] : recentLocal(local, recent);
+    const { localBranches, worktreeEntries } = partitionLocalWorktrees(
+      sortLocal(list, favorites),
+      worktrees[currentRepo.root] ?? [],
+      currentRepo.root,
+    );
+    const hasWorktrees = worktreeEntries.length > 0;
+    const matchedWorktrees = filterWorktreeEntries(worktreeEntries, match);
+    const recentList = q || !showRecent ? [] : recentLocal(localBranches, recent);
     const name = currentRepo.name;
     const recentRows = branchRows(currentRepo, recentList, "recent", 1);
+    const matchedLocal = localBranches.filter((b) => match(b.name) !== false).length;
+    const localRows = branchRows(currentRepo, localBranches, "local", hasWorktrees ? 2 : 1);
+    const localChildren = hasWorktrees
+      ? [
+          ...branchesSubgroup("repo:local:branches", localRows, matchedLocal),
+          ...worktreeGroupRows([{ repo: currentRepo, entries: matchedWorktrees }], "repo:local:worktrees", 1),
+        ]
+      : localRows;
     group(groups, "repo:recent", tx`Recent Branches in ${name}`, recentRows, true);
     group(
       groups,
       "repo:local",
-      tx`Local Branches in ${name}`,
-      branchRows(currentRepo, local, "local", 1),
+      hasWorktrees ? tx`Local Branches/Worktrees in ${name}` : tx`Local Branches in ${name}`,
+      localChildren,
       !recentRows.length,
     );
     group(
@@ -326,8 +438,27 @@ export function buildMultiRepoRows({
       if (!sync && repo === currentRepo) continue;
       const list = branches[repo.root] ?? [];
       const own = (l: Branch[]) => l.filter((b) => !shown.has(`${b.remote}:${b.name}`));
+      const { localBranches, worktreeEntries } = partitionLocalWorktrees(
+        own(sortLocal(list, favorites)),
+        worktrees[repo.root] ?? [],
+        repo.root,
+      );
+      const wtRows = filterWorktreeEntries(worktreeEntries, match).map(
+        ({ entry, matches, branchMatches }): RepoRow => ({
+          type: "worktree",
+          key: `worktree:${repo.root}:${entry.worktree.path}`,
+          repo,
+          worktree: entry.worktree,
+          name: entry.name,
+          branch: entry.branch,
+          depth: 0,
+          matches,
+          branchMatches,
+        }),
+      );
       const rows = [
-        ...branchRows(repo, own(sortLocal(list, favorites)), "local", 0, false),
+        ...branchRows(repo, localBranches, "local", 0, false),
+        ...wtRows,
         ...branchRows(repo, own(sortRemote(list, favorites)), "remote", 0, false),
       ];
       if (rows.length) blocks.push([{ type: "section", key: `section:${repo.root}`, label: repo.name }, ...rows]);

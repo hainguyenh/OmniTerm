@@ -19,6 +19,7 @@ pub(crate) fn branch_info(r: &Repo) -> IdeResult<BranchInfo> {
         ahead: 0,
         behind: 0,
         operation: operation(&repo),
+        linked_worktree: r.is_linked_worktree(),
     };
     if let Some(name) = head_ref.as_ref()
         && let Some((upstream_name, upstream_id)) = upstream_of(&repo, name.as_ref())

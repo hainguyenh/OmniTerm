@@ -77,6 +77,11 @@ fn counts_the_sessions_of_each_profile_across_the_machine() {
         (1, 0),
         "the sub-agent belongs to its session"
     );
+    let default_profile = found
+        .iter()
+        .find(|profile| profile.profile_dir.as_deref() == Some(default_dir().as_str()))
+        .expect("default profile");
+    assert_eq!(default_profile.subagents, 1);
 }
 
 #[test]

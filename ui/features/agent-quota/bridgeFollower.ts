@@ -10,7 +10,7 @@ import { getQuotaState } from './quotaStore'
  * Antigravity CLI rewrite it whenever they render their status line (Claude at most every 300 ms),
  * and a look is one small file read, never a CLI run.
  */
-export const BRIDGE_POLL_MS = 2_000
+export const BRIDGE_POLL_MS = 1_000
 
 /**
  * Follows the status line bridges (crates/app-core/src/agent_quota/claude_bridge.rs, agy_bridge.rs)

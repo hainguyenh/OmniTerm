@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import type { MainLayoutModel } from '../../components/useMainLayoutController'
 import { useTabs } from '../../ide/editor/core/controller'
 import { shellLabel } from '../../shellOptions'
+import { useAllPanePresence, type PanePresence } from '../../utils/agentPresenceStore'
 import { agentRelaunchCommand } from '../../utils/agentRelaunch'
 import { workspaceForConnection } from '../../utils/workspaceIdentity'
 
@@ -11,7 +12,7 @@ import { useSessionBridge, type SessionBridgeApi, type SessionInfo } from './ses
 import { syncSessionColors } from './sessionColors'
 import { useSessionLive } from './sessionLive'
 
-function sessionInfos(model: MainLayoutModel): SessionInfo[] {
+function sessionInfos(model: MainLayoutModel, presence: Readonly<Record<string, PanePresence>>): SessionInfo[] {
   const workspaces = model.workspaces ?? []
   return model.activeTabs
     .filter((tab) => !model.editorTabs[tab.id])
@@ -29,6 +30,7 @@ function sessionInfos(model: MainLayoutModel): SessionInfo[] {
         status: model.statuses[tab.id] ?? 'connecting',
         busy: model.activity[tab.id],
         cwd: model.sessionCwds?.[tab.id] ?? conn?.localCwd ?? null,
+        launchCwd: presence[tab.id]?.launchCwd ?? null,
         hasCommand: !!conn?.localCommand?.trim(),
         detach: model.detachControl?.stateOf(tab.id) ?? null,
         location: conn ? (conn.type === 'LOCAL' ? model.sessionCwds?.[tab.id] ?? conn.localCwd ?? null : `${conn.user}@${conn.host}:${conn.port}`) : null,
@@ -95,8 +97,9 @@ export function usePublishSessionBridge(model: MainLayoutModel, enabled: boolean
     [],
   )
 
+  const presence = useAllPanePresence()
   const restoreRequested = useSessionBridge((state) => state.restoreRequested)
-  const sessions = enabled ? sessionInfos(model) : null
+  const sessions = enabled ? sessionInfos(model, presence) : null
   const serialized = sessions ? JSON.stringify(sessions) : null
   useEffect(() => {
     if (!enabled || serialized === null) return undefined

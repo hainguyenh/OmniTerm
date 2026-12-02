@@ -53,7 +53,7 @@ function TargetRow({ target, now, checked, disabled, onToggle }: {
           <span className="ml-auto shrink-0 tabular-nums">{formatBytes(target.bytes)}</span>
         </div>
         <div className="truncate text-[11px] text-[var(--fg-muted)]" title={target.target}>
-          {`${days === 0 ? 'Built today' : `Built ${days}d ago`} · cache ${formatBytes(target.incrementalBytes)} · ${target.project}`}
+          {`${days === 0 ? 'Built today' : `Built ${days}d ago`} · cache ${formatBytes(target.incrementalBytes)} · ${target.target}`}
         </div>
       </div>
     </li>
@@ -148,7 +148,7 @@ export function RustCleanupPanel() {
       </div>
       {confirming ? (
         <ConfirmBar
-          message={`Delete ${MODE_TEXT[confirming].what} ${plural(chosen.length, 'project')} (${formatBytes(freeable(chosen, chosenKeys, confirming))})? ${MODE_TEXT[confirming].effect}`}
+          message={`Delete ${MODE_TEXT[confirming].what} ${plural(chosen.length, 'project')} (${formatBytes(freeable(chosen, chosenKeys, confirming))})? Source files are kept. ${MODE_TEXT[confirming].effect}`}
           confirmLabel="Delete Permanently"
           onConfirm={() => run(confirming)}
           onBack={() => setConfirming(null)}

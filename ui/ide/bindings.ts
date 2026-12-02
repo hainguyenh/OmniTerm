@@ -2289,6 +2289,8 @@ export type BranchInfo = {
 	behind: number,
 	/**  Merge / rebase / cherry-pick in progress. */
 	operation: string | null,
+	/**  True when this checkout is a linked worktree (`git worktree add`). */
+	linkedWorktree?: boolean,
 };
 
 /**  Editor › General › Breadcrumbs. */

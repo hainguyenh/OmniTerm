@@ -76,6 +76,16 @@ pub fn is_cargo_target(dir: &Path) -> bool {
     real_dir && (dir.join("CACHEDIR.TAG").is_file() || dir.join(".rustc_info.json").is_file())
 }
 
+/// Extra guard for deletion: `dir` must be named `target`, have a sibling `Cargo.toml`, and carry
+/// Cargo's own build markers so a project root can never be deleted.
+fn is_cleanable_target(dir: &Path) -> bool {
+    dir.file_name().is_some_and(|name| name == "target")
+        && dir
+            .parent()
+            .is_some_and(|parent| parent.join("Cargo.toml").is_file())
+        && is_cargo_target(dir)
+}
+
 /// Project folders under `roots` that have a Cargo build folder, each once, in walk order.
 pub fn find_projects(roots: &[PathBuf], progress: &Progress<'_>) -> Vec<PathBuf> {
     let mut found = Vec::new();
@@ -215,7 +225,7 @@ pub fn clean_with(
     let tally = Tally::default();
     par_map(targets, |target| {
         let shown = target.to_string_lossy().into_owned();
-        if !is_cargo_target(&target) {
+        if !is_cleanable_target(&target) {
             tally.finish(0, total, progress);
             return RustCleanResult {
                 target: shown,

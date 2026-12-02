@@ -14,7 +14,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: () => Promise.resolve([]) }))
 
 const A = 'D:/ws/a'
 const B = 'D:/ws/b'
-const branch = { head: 'main', headCommit: '1', upstream: null, ahead: 0, behind: 0, operation: null }
+const branch = { head: 'main', headCommit: '1', upstream: null, ahead: 0, behind: 0, operation: null, linkedWorktree: false }
 
 beforeEach(() => {
   localStorage.clear()
