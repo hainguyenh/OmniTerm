@@ -1975,10 +1975,14 @@ async fn replacing_progress_keeps_cancellation_reports_and_indexing_on_the_new_t
     let refs = h.mgr.references(doc, Pos::new(0, 1), true, false, Default::default()).await.unwrap();
     assert_eq!(refs.incomplete, Some(ReferencesIncomplete::Indexing));
 
-    for _ in 0..2 {
-        peer.notify("$/progress", json!({ "token": 7, "value": { "kind": "end" } })).unwrap();
-    }
-    // A later task is a barrier for both end notifications.
+    peer.notify("$/progress", json!({ "token": 7, "value": { "kind": "end" } })).unwrap();
+    h.wait_status("mock", ServerStatus::Ready).await;
+    let refs = tokio::time::timeout(Duration::from_secs(5), search).await.unwrap().unwrap().unwrap();
+    assert_eq!(refs.incomplete, None);
+    assert!(!ide_core::task::cancel(new));
+
+    // A second end on the same token (e.g. from the replaced task) must be a no-op; a later task flushes it.
+    peer.notify("$/progress", json!({ "token": 7, "value": { "kind": "end" } })).unwrap();
     peer.notify("$/progress", json!({ "token": "barrier", "value": { "kind": "begin", "title": "Barrier" } })).unwrap();
     peer.notify("$/progress", json!({ "token": "barrier", "value": { "kind": "end" } })).unwrap();
     eventually(|| {
@@ -1986,9 +1990,6 @@ async fn replacing_progress_keeps_cancellation_reports_and_indexing_on_the_new_t
     })
     .await;
     h.wait_status("mock", ServerStatus::Ready).await;
-    let refs = tokio::time::timeout(Duration::from_secs(5), search).await.unwrap().unwrap().unwrap();
-    assert_eq!(refs.incomplete, None);
-    assert!(!ide_core::task::cancel(new));
     let events = h.events.lock();
     for id in [old, new] {
         assert_eq!(
