@@ -54,7 +54,7 @@ function launcherFor(found: { launcher?: string; profileName?: string; agent: st
 }
 
 function presenceOf(
-  found: { agent: DetectedPaneAgent['agent']; profileName: string; launcher?: string; pid: number; startTime: number },
+  found: { agent: DetectedPaneAgent['agent']; profileName: string; launcher?: string; pid: number; startTime: number; profileDir?: string },
   sessionId?: string,
   modelInfo?: PanePresence['modelInfo'],
   launchCwd?: string,
@@ -63,6 +63,7 @@ function presenceOf(
     agent: found.agent,
     profileName: found.profileName,
     ...(found.launcher ? { launcher: found.launcher } : {}),
+    ...(found.profileDir ? { profileDir: found.profileDir } : {}),
     pid: found.pid,
     startTime: found.startTime,
     ...(sessionId ? { claudeSessionId: sessionId, agentSessionId: sessionId } : {}),
@@ -313,11 +314,6 @@ export function useSessionPersistence({
           // The agent belongs to the folder it started in, not wherever the shell has `cd`-ed since.
           const launchCwd = (sameProcess ? previous?.launchCwd : undefined) ?? liveCwd
           const cwd = launchCwd
-          if (window.omnitermAPI?.agentSessions?.resolveModel) {
-            modelInfo = (await window.omnitermAPI.agentSessions.resolveModel(found.agent, found.profileDir, cwd)) ?? modelInfo
-            if (cancelled) return
-          }
-          nextPresence[tab.id] = presenceOf(found, priorSessionId, modelInfo, launchCwd)
           let sessionId = priorSessionId
           if (found.agent === 'claude') {
             const resolved = await resolveClaudeSessionId(found, cwd)
@@ -328,8 +324,15 @@ export function useSessionPersistence({
           } else if (!sessionId) {
             sessionId = 'latest'
           }
-          if (!sessionId) continue
+          if (window.omnitermAPI?.agentSessions?.resolveModel) {
+            // The Claude session id lets the backend read the model and effort the session really runs
+            // from its transcript, rather than the alias in settings.
+            const transcriptSession = found.agent === 'claude' ? sessionId : undefined
+            modelInfo = (await window.omnitermAPI.agentSessions.resolveModel(found.agent, found.profileDir, cwd, transcriptSession)) ?? modelInfo
+            if (cancelled) return
+          }
           nextPresence[tab.id] = presenceOf(found, sessionId, modelInfo, launchCwd)
+          if (!sessionId) continue
           const title = extractAgentWorkItem(tab.name)
           bindActiveSession({
             id: `${found.agent}:${sessionId === 'latest' ? `${found.agent}-${tab.id}` : sessionId}`,

@@ -50,13 +50,14 @@ fn only_shipped_built_in_themes_are_listed() {
         serde_json::json!({ "id": "tokyo-night", "name": "Tokyo Night" }),
         serde_json::json!({ "id": "volt-agent", "name": "VoltAgent" }),
         serde_json::json!({ "id": "tokyo-hot", "name": "Tokyo Hot" }),
+        serde_json::json!({ "id": "terminal-paper", "name": "TLR" }),
         serde_json::json!({ "name": "No id" }),
     ];
     let ids: Vec<_> = shipped_builtins(found)
         .iter()
         .filter_map(|theme| theme_id(theme).map(str::to_owned))
         .collect();
-    assert_eq!(ids, ["claude", "tokyo-night", "tokyo-hot"]);
+    assert_eq!(ids, ["claude", "tokyo-night", "tokyo-hot", "terminal-paper"]);
 }
 
 /// Every theme file the app ships is one `BUILTIN_THEME_IDS` names, and the other way round.
@@ -99,6 +100,17 @@ fn a_user_theme_replaces_the_built_in_that_shares_its_id() {
             serde_json::json!({ "name": "Anonymous" }),
         ]
     );
+}
+
+/// TLR ships as a built-in under its stable id and display name.
+#[test]
+fn the_tlr_theme_is_an_embedded_built_in() {
+    let tlr = embedded_builtins()
+        .into_iter()
+        .find(|theme| theme_id(theme) == Some("terminal-paper"))
+        .expect("terminal-paper must be embedded in the binary");
+    assert_eq!(tlr["name"], "TLR");
+    assert!(tlr["terminal"]["dark"].is_object() && tlr["terminal"]["light"].is_object());
 }
 
 #[test]

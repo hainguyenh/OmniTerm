@@ -229,13 +229,16 @@ describe('TerminalView full lifecycle', () => {
     expect(term.keyHandler?.({ type: 'keyup' } as KeyboardEvent)).toBe(true)
     expect(term.keyHandler?.(key('KeyA'))).toBe(true)
 
-    fireEvent.wheel(element, { ctrlKey: true, deltaY: -1 })
+    // Ctrl+wheel resizes the focused terminal, one step per 100px of wheel travel.
+    element.tabIndex = -1
+    element.focus()
+    fireEvent.wheel(element, { ctrlKey: true, deltaY: -100 })
     expect(onFontSizeChange).toHaveBeenCalledWith(15)
     term.options.fontSize = 48
-    fireEvent.wheel(element, { metaKey: true, deltaY: -1 })
+    fireEvent.wheel(element, { metaKey: true, deltaY: -100 })
     expect(onFontSizeChange).toHaveBeenCalledTimes(1)
     term.options.fontSize = 8
-    fireEvent.wheel(element, { ctrlKey: true, deltaY: 1 })
+    fireEvent.wheel(element, { ctrlKey: true, deltaY: 100 })
     expect(onFontSizeChange).toHaveBeenCalledTimes(1)
 
     act(() => handlers.localActivity?.(true))

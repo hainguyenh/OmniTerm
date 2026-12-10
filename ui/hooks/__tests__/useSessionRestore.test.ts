@@ -8,6 +8,8 @@ import type { Connection } from '../../domain'
 import { useSessionRestore } from '../useSessionRestore'
 import { SNAPSHOT_VERSION, type SessionSnapshot } from '../../utils/sessionStore'
 import { clearStoredSessions, upsertSession, type StoredAgentSession } from '../../utils/agentSessionStorage'
+import { chatViewLink, resetChatViewLinksForTests, setChatViewLink } from '../../workbench/sessions/chatViewLinks'
+import { setAgentViewMode } from '../../workbench/sessions/chatViewMode'
 
 const registeredConn = (over: Partial<Connection> = {}): Connection => ({
   id: 'adhoc-fresh-99',
@@ -172,6 +174,51 @@ describe('useSessionRestore', () => {
       'powershell', null, undefined, 'F:/repo',
       'claude-th --resume 11111111-1111-4111-8111-111111111111',
     )
+  })
+
+  describe('a Claude pane that showed its chat', () => {
+    const SESSION = '11111111-1111-4111-8111-111111111111'
+
+    beforeEach(() => {
+      localStorage.removeItem('omniterm.agentViewMode')
+      resetChatViewLinksForTests()
+      upsertSession({
+        id: `claude:${SESSION}`, tabId: 'old-tab-1', agent: 'claude', launcher: 'claude-th', profileName: 'work',
+        sessionId: SESSION, cwd: 'F:/repo', state: 'interrupted', updatedAt: Date.now(),
+      })
+      setChatViewLink('old-tab-1', { taskId: 'task1', sessionId: SESSION, profileDir: 'C:/p', launcher: 'claude-th', showing: 'chat' })
+    })
+
+    afterEach(() => {
+      setAgentViewMode('claude', 'terminal')
+      localStorage.removeItem('omniterm.agentChatLinks')
+      resetChatViewLinksForTests()
+    })
+
+    it('restores a Claude pane in chat mode when the remembered mode is chat', async () => {
+      setAgentViewMode('claude', 'chat')
+      mockOpen.mockResolvedValue(registeredConn())
+      const s = setters()
+
+      renderHook(() => useSessionRestore({ initialSnapshot: snapshot(), ...s }))
+      await vi.waitFor(() => expect(s.setActiveTabs).toHaveBeenCalled())
+
+      // A plain shell: the chat task holds the session, so the CLI must not resume it too.
+      expect(mockOpen).toHaveBeenCalledWith('powershell', null, undefined, 'F:/repo', null)
+      expect(chatViewLink('old-tab-1')?.showing).toBe('chat')
+    })
+
+    it('resumes the CLI as before when the remembered mode is the terminal', async () => {
+      mockOpen.mockResolvedValue(registeredConn())
+      const s = setters()
+
+      renderHook(() => useSessionRestore({ initialSnapshot: snapshot(), ...s }))
+      await vi.waitFor(() => expect(s.setActiveTabs).toHaveBeenCalled())
+
+      expect(mockOpen).toHaveBeenCalledWith('powershell', null, undefined, 'F:/repo', `claude-th --resume ${SESSION}`)
+      // The pane shows its terminal again: its chat is no longer the one driving the session.
+      expect(chatViewLink('old-tab-1')?.showing).toBe('terminal')
+    })
   })
 
   it('resumes each remembered session in one pane only when several panes share a project folder', async () => {

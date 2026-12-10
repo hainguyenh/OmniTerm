@@ -5,7 +5,7 @@ import { imagePasteModeFor } from '../utils/agentRegistry'
 import { DEFAULT_ENTER_MODES, enterSequenceFor, type EnterModes } from '../utils/enterKeys'
 import { matchShortcut } from '../utils/keyboard'
 import { canPasteAsPowerShellScript, clipboardActionFor } from '../utils/paste'
-import { FALLBACK_SHORTCUTS, matchesChromeShortcut, resolveShortcuts } from '../utils/shortcuts'
+import { FALLBACK_SHORTCUTS, isNewPaneShortcut, matchesChromeShortcut, resolveShortcuts } from '../utils/shortcuts'
 import type { TerminalClipboard } from '../utils/terminalClipboard'
 
 import { onCtrlC } from './ctrlCGuard'
@@ -95,7 +95,9 @@ export const createTerminalKeyHandler = ({
         window.dispatchEvent(new CustomEvent('omniterm:close-tab', { detail: { id: sessionId } }))
         return false
       }
-      if (ctrlCSettings().showHint) onInterruptHint?.()
+      // The hint promises that a second press closes the session, so it only shows when one does.
+      const { showHint, doublePress } = ctrlCSettings()
+      if (showHint && doublePress === 'close') onInterruptHint?.()
       return true
     }
 
@@ -106,6 +108,9 @@ export const createTerminalKeyHandler = ({
       term.input(seq)
       return false
     }
+
+    // Fixed, so not in the bindings table: let it bubble to the window handler instead of the PTY.
+    if (isNewPaneShortcut(e)) return false
 
     const s = resolveShortcuts(shortcuts)
     if (matchesChromeShortcut(e, s, { inTerminal: true })) {

@@ -13,13 +13,18 @@ describe('ctrlCSettings', () => {
       .toEqual(DEFAULT_CTRL_C)
   })
 
+  it('defaults a double press to interrupting again rather than closing the session', () => {
+    expect(DEFAULT_CTRL_C.doublePress).toBe('none')
+    expect(parseCtrlCSettings({ doublePress: 'close' }).doublePress).toBe('close')
+  })
+
   it('keeps valid values and clamps numbers to their range', () => {
     expect(parseCtrlCSettings({ withSelection: 'interrupt', doublePress: 'none', windowMs: 50, keepTabSeconds: 99.4, showHint: false }))
       .toEqual({ withSelection: 'interrupt', doublePress: 'none', windowMs: 200, keepTabSeconds: 30, showHint: false })
   })
 
   it('drives the double-press and keep-tab windows of the guard', () => {
-    setCtrlCSettings({ windowMs: 1000, keepTabSeconds: 10 })
+    setCtrlCSettings({ doublePress: 'close', windowMs: 1000, keepTabSeconds: 10 })
     onCtrlC('s', 0)
     expect(onCtrlC('s', 900)).toBe('kill')
     onCtrlC('t', 0)

@@ -14,6 +14,7 @@ import { reportSessionStartFailure, workspaceHolding } from './sessionStart'
 import { useWorkspaceCatalog } from './useWorkspaceCatalog'
 import { OPEN_ALWAYS_AWAKE_EVENT, publishAwakeIndicator } from '../workbench/awake/awakeIndicatorStore'
 import { loadSavedConnections } from '../workbench/connections/loadSavedConnections'
+import { openPaneQuickStartForFolders } from '../workbench/sessions/paneQuickStartStore'
 export function useMainLayoutBase({
   appSettings, setAppSettings, currentTheme, layoutMode, setLayoutMode, themes = [currentTheme], zoomFactor,
   onZoomReset, resolveAppearance, onActiveTerminalChange, onFontSizeChange, onThemeApply,
@@ -289,6 +290,8 @@ export function useMainLayoutBase({
       // `cwd` opens the terminal at an exact folder, e.g. a worktree the Git panel just created.
       const handleNewSession = (e: Event) => {
           const detail = (e as CustomEvent<{ shell?: string; cwd?: string } | null>).detail;
+          // A bare request (the pane's "+", Ctrl+N, the palette) in a multi-folder workspace asks the folder first.
+          if (!detail && openPaneQuickStartForFolders()) return;
           requestNewSession(detail?.shell, undefined, detail?.cwd ?? null);
       };
       const handleToggleSidebar = () => {

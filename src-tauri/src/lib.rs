@@ -5,6 +5,7 @@ mod agent_session_cleanup;
 #[path = "always_awake/always_awake.rs"]
 pub mod always_awake;
 mod app_utils;
+mod claude_session_commands;
 mod cleanup_progress;
 mod cleanup_roots;
 mod rust_cleanup_ipc;

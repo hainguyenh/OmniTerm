@@ -172,6 +172,17 @@ pub fn run_import_configs(
     ide_host::ops::run::run_import_configs(&state.host, window.label(), source, existing)
 }
 
+/// The runnable `.vscode/launch.json` configurations of the project and of `roots`, per folder.
+#[tauri::command]
+#[specta::specta]
+pub fn run_launch_profiles(
+    window: Window,
+    state: State<'_, AppState>,
+    roots: Vec<String>,
+) -> IdeResult<Vec<ide_run::import::LaunchProfiles>> {
+    ide_host::ops::run::run_launch_profiles(&state.host, window.label(), roots)
+}
+
 /// The environment runs inherit when "Include system environment variables" is on.
 #[tauri::command]
 #[specta::specta]

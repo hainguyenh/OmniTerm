@@ -1,9 +1,20 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { forgetCtrlC, onCtrlC, recentlyInterrupted } from '../ctrlCGuard'
+import { setCtrlCSettings } from '../ctrlCSettings'
 
 describe('ctrlCGuard', () => {
-  beforeEach(() => forgetCtrlC('a'))
+  beforeEach(() => {
+    forgetCtrlC('a')
+    setCtrlCSettings({ doublePress: 'close' })
+  })
+  afterEach(() => setCtrlCSettings(undefined))
+
+  it('only interrupts on a quick second press by default, so the pane stays open', () => {
+    setCtrlCSettings(undefined)
+    onCtrlC('a', 1000)
+    expect(onCtrlC('a', 1400)).toBe('interrupt')
+  })
 
   it('interrupts on the first press', () => {
     expect(onCtrlC('a', 1000)).toBe('interrupt')

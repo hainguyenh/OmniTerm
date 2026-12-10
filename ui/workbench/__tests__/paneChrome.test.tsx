@@ -18,6 +18,8 @@ vi.mock('../../ide/workbench/contributions', async (importOriginal) => ({
 const invoke = vi.hoisted(() => vi.fn(async (..._args: unknown[]): Promise<unknown> => null))
 vi.mock('@tauri-apps/api/core', () => ({ invoke }))
 
+import { useTabs } from '../../ide/editor/core/controller'
+import { initialTabsState, openTab } from '../../ide/editor/core/model/tabs'
 import { getAction } from '../../ide/platform/actions'
 import { evaluateWhen, getContext } from '../../ide/platform/context'
 import { useWorkbenchSlots } from '../../ide/workbench/contributions'
@@ -27,7 +29,7 @@ import { resetPanePresenceForTests, setPanePresence } from '../../utils/agentPre
 import { glyphGrid } from '../layout/layoutGlyphs'
 import { LayoutPresetPicker } from '../layout/LayoutPresetPicker'
 import { applyEditorPreset, maximizeActivePane, restoreMaximized } from '../layout/layoutPresetStore'
-import { PANE_MAXIMIZED, registerPaneTitleActions, TOGGLE_MAXIMIZE_PANE } from '../layout/paneTitleActions'
+import { ACTIVE_TAB_IS_SESSION, NEW_TERMINAL_IN_NEXT_PANE, PANE_MAXIMIZED, registerPaneTitleActions, TOGGLE_MAXIMIZE_PANE } from '../layout/paneTitleActions'
 import { resetQuotaStore, updateQuota } from '../../features/agent-quota/quotaStore'
 import { clearStoredSessions, upsertSession } from '../../utils/agentSessionStorage'
 import { clearPaneConsole, registerPaneConsole } from '../../utils/paneConsoles'
@@ -36,6 +38,7 @@ import { useSessionBridge } from '../sessions/sessionBridge'
 import { EmptyPaneLauncher } from '../sessions/EmptyPaneLauncher'
 import { NEW_SESSION_IN_PANE } from '../sessions/paneQuickStartStore'
 import { paintOnGroup } from '../sessions/sessionIcons'
+import { sessionInput } from '../sessions/sessionInput'
 
 afterEach(() => {
   cleanup()
@@ -48,6 +51,7 @@ describe('pane title actions', () => {
   it('adds Maximize to the editor actions, New Session to every pane tab strip, the session launcher to the empty pane, and removes them again', () => {
     const dispose = registerPaneTitleActions()
     expect(slots.items).toEqual([
+      expect.objectContaining({ slot: 'editor.title', action: NEW_TERMINAL_IN_NEXT_PANE, icon: 'split', when: ACTIVE_TAB_IS_SESSION, label: expect.stringContaining('Ctrl+Alt+N') }),
       expect.objectContaining({ slot: 'editor.title', action: TOGGLE_MAXIMIZE_PANE, icon: 'fullscreen', when: `!${PANE_MAXIMIZED}` }),
       expect.objectContaining({ slot: 'editor.title', action: TOGGLE_MAXIMIZE_PANE, icon: 'fullscreen-exit', when: PANE_MAXIMIZED }),
       expect.objectContaining({ slot: 'editor.pane', action: omnitermActionId('newSession'), icon: 'plus' }),
@@ -55,9 +59,27 @@ describe('pane title actions', () => {
     expect(getAction(NEW_SESSION_IN_PANE)).toBeDefined()
     expect(useWorkbenchSlots.getState().emptyPane).toBe(EmptyPaneLauncher)
     dispose()
-    expect(slots.disposed).toBe(3)
+    expect(slots.disposed).toBe(4)
     expect(getAction(NEW_SESSION_IN_PANE)).toBeUndefined()
     expect(useWorkbenchSlots.getState().emptyPane).toBeUndefined()
+  })
+})
+
+describe('the new terminal in next pane button', () => {
+  it('shows only while the active tab is a session, and goes just before Maximize', () => {
+    useTabs.setState(initialTabsState(), true)
+    slots.items.length = 0
+    const dispose = registerPaneTitleActions()
+    expect(slots.items.map((item) => item.action).slice(0, 2)).toEqual([NEW_TERMINAL_IN_NEXT_PANE, TOGGLE_MAXIMIZE_PANE])
+    expect(getContext()[ACTIVE_TAB_IS_SESSION]).toBe(false)
+    expect(evaluateWhen(ACTIVE_TAB_IS_SESSION)).toBe(false)
+    act(() => {
+      const { state } = openTab(useTabs.getState(), useTabs.getState().activePane, sessionInput('s1'), { preview: false })
+      useTabs.setState(state, true)
+    })
+    expect(getContext()[ACTIVE_TAB_IS_SESSION]).toBe(true)
+    dispose()
+    expect(getContext()[ACTIVE_TAB_IS_SESSION]).toBeUndefined()
   })
 })
 
@@ -100,7 +122,7 @@ describe('layout preset picker', () => {
     expect(button.getAttribute('aria-expanded')).toBe('false')
     fireEvent.click(button)
     const options = await screen.findAllByRole('menuitemradio')
-    expect(options.map((option) => option.textContent)).toEqual(['1 pane', '2 columns', '1 + 2', '2 × 2', '3 × 2', '4 × 2', '2 rows'])
+    expect(options.map((option) => option.textContent)).toEqual(['1 pane', '2 columns', '1 + 2', '2 × 2', '3 × 2', '4 × 2', '2 rows', 'All columns', 'All rows'])
     expect(options.filter((option) => option.getAttribute('aria-checked') === 'true').map((option) => option.textContent)).toEqual(['2 columns'])
     expect(screen.getByRole('menuitemradio', { name: '2 × 2' }).getAttribute('aria-keyshortcuts')).toBe('Control+4')
     act(() => {

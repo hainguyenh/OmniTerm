@@ -19,6 +19,7 @@ import { registerSessionKind } from './sessions/registerSessionKind'
 import { registerShellToolWindows } from './registerShellToolWindows'
 import { registerStatusBarWidgets } from './registerStatusBarWidgets'
 import { registerAgentReferenceSink } from './sessions/sendToAgentSession'
+import { registerChatViewActions } from './sessions/chatViewActions'
 import { registerTerminalToolWindow } from './terminalDock/registerTerminalToolWindow'
 import { registerTitleControls } from './titleControls'
 
@@ -62,6 +63,8 @@ export const WORKBENCH_STEPS: ReadonlyArray<readonly [string, Activate]> = [
   ['status-bar-widgets', registerStatusBarWidgets],
   // "Send to Agent" types into the agent's terminal session instead of the chat composer.
   ['agent-references', registerAgentReferenceSink],
+  // After `agents`: a Claude pane can show its session as that feature's chat.
+  ['agent-chat-view', registerChatViewActions],
   // Last: features install capture-phase key handlers that must run before the global dispatcher.
   ['keyboard', () => installKeyboardDispatcher()],
 ]

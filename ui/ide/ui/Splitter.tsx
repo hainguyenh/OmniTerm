@@ -2,9 +2,18 @@
  * Thin wrappers over react-resizable-panels with IDE styling: 1px hairline
  * separators with a wider invisible hit area and an accent hover state.
  */
-import { Group, Panel, Separator, type GroupProps, type PanelProps, type SeparatorProps } from "react-resizable-panels";
+import {
+  Group,
+  Panel,
+  Separator,
+  useGroupRef,
+  type GroupProps,
+  type Layout,
+  type PanelProps,
+  type SeparatorProps,
+} from "react-resizable-panels";
 import clsx from "clsx";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import styles from "./Splitter.module.css";
 
 export function SplitGroup({
@@ -66,4 +75,21 @@ export interface SplitHandleProps extends SeparatorProps {
 
 export function SplitHandle({ className, hairline = true, ...rest }: SplitHandleProps) {
   return <Separator className={clsx(styles.handle, !hairline && styles.invisible, className)} {...rest} />;
+}
+
+/**
+ * A group's imperative handle plus a `reset` that restores `layout` and forgets the stored one;
+ * wire `reset` to a splitter's double-click so it snaps back to the default sizes.
+ */
+export function useSplitReset(storageKey: string, layout: Layout) {
+  const groupRef = useGroupRef();
+  const reset = useCallback(() => {
+    try {
+      localStorage.removeItem(storageKey);
+    } catch {
+      /* Storage may be unavailable. */
+    }
+    groupRef.current?.setLayout(layout);
+  }, [groupRef, storageKey, layout]);
+  return { groupRef, reset };
 }

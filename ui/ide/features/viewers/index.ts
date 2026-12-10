@@ -1,5 +1,6 @@
 /**
- * Non-text editors and the Markdown preview: images open in an image viewer,
+ * Non-text editors and the Markdown preview: images open in an image viewer, video and audio
+ * in a player,
  * binary and very large files in a read-only hex view (both through file
  * editor providers consulted by `openFile`), and Markdown files get IDEA's
  * Editor / Editor and Preview / Preview layouts around the text editor.
@@ -20,14 +21,18 @@ import {
 import {
   BINARY_KIND,
   IMAGE_KIND,
+  MEDIA_KIND,
   binaryInput,
   imageInput,
   isImagePath,
+  isMediaPath,
+  mediaInput,
   isMarkdownPath,
   wantsHexView,
 } from "./fileKinds";
 import { ImageViewer, toggleChessboard, useImageViewers } from "./ImageViewer";
 import { HexViewer } from "./HexViewer";
+import { MediaViewer } from "./MediaViewer";
 import { registerMarkdownLiveSource } from "./markdown/live";
 import { setMarkdownMode, type MarkdownMode } from "./markdown/modes";
 import { MarkdownLayoutActions } from "./markdown/MarkdownLayoutActions";
@@ -84,6 +89,12 @@ export function activate(): () => void {
   const disposers = [
     registerEditorKind({ kind: IMAGE_KIND, component: ImageViewer, title: titleOf, icon: iconOf }),
     registerEditorKind({ kind: BINARY_KIND, component: HexViewer, title: titleOf, icon: iconOf }),
+    registerEditorKind({ kind: MEDIA_KIND, component: MediaViewer, title: titleOf, icon: iconOf }),
+    registerFileEditorProvider({
+      id: "viewers.media",
+      order: 10,
+      resolve: (path) => (isMediaPath(path) ? mediaInput(path) : null),
+    }),
     registerFileEditorProvider({
       id: "viewers.image",
       order: 10,

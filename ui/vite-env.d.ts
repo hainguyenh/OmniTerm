@@ -391,10 +391,10 @@ interface Window {
     agentSessions?: {
       detect: () => Promise<Array<{ sessionId: string; agent: 'claude' | 'codex' | 'agy'; pid: number; startTime: number; profileDir?: string; profileName: string; launcher?: string; subAgentCount: number }>>
       resolveClaudeSession: (profileDir: string, cwd: string, sinceEpochSecs?: number) => Promise<string | null>
-      resolveModel?: (agent: string, profileDir?: string, cwd?: string) => Promise<{ model: string; effort?: string; display: string } | null>
+      resolveModel?: (agent: string, profileDir?: string, cwd?: string, sessionId?: string) => Promise<{ model: string; effort?: string; display: string } | null>
       exportClaudeTranscript?: (profileDir: string, sessionId: string) => Promise<string | null>
       loadStore?: () => Promise<unknown>
       saveStore?: (document: Record<string, unknown>) => Promise<void>
-    }
+    } & import('./utils/claudeSessionStats').ClaudeSessionReaders
   }
 }

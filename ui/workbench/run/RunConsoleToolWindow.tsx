@@ -9,6 +9,8 @@ import {
 import { executeAction } from '../../ide/platform/actions'
 import { Button, Icon } from '../../ide/ui'
 
+import { LaunchProfilePicker } from './LaunchProfilePicker'
+
 export interface RunConsoleToolWindowProps {
   id?: string
 }
@@ -60,6 +62,7 @@ export function RunConsoleToolWindow(_props: RunConsoleToolWindowProps = {}) {
           <Button variant="secondary" icon="settings" onClick={handleEditConfigs}>
             Edit Configurations…
           </Button>
+          <LaunchProfilePicker />
         </div>
         <p className="max-w-md text-xs leading-relaxed text-[var(--fg-muted)]">
           Run configurations or tests with Shift+F10 or select a configuration from the title bar

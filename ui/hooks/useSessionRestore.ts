@@ -13,6 +13,7 @@ import { findSessionByTabId, loadStoredSessions, upsertSession, type StoredAgent
 import { whenAgentSessionsHydrated } from '../utils/agentSessionDurable'
 import { markRestoredPane } from '../utils/agentPresenceStore'
 import { agentLaunchedBy, noteAgentLaunch } from '../utils/agentLaunchSignal'
+import { restoresAsChat } from '../workbench/sessions/chatViewRestore'
 import { markSessionRestoreSettled, setLegacyLayout } from '../workbench/sessions/sessionBridge'
 
 interface SessionRestoreInput {
@@ -170,7 +171,9 @@ export function useSessionRestore(input: SessionRestoreInput): void {
         if ((savedConn?.type ?? conn?.type) === 'LOCAL' && savedConn) {
           try {
             const stored = claimStoredSession(tab, reserved, claimed)
-            const resumeCommand = resumeCommandForTab(tab, savedConn, stored)
+            // A pane restored as its chat gets a plain shell: only one side may drive the session.
+            const asChat = restoresAsChat(tab.id, stored?.agent ?? tab.recovery.agent)
+            const resumeCommand = asChat ? null : resumeCommandForTab(tab, savedConn, stored)
             const opened = await window.omnitermAPI.shells.open(
               savedConn.shell ?? tab.recovery.shell,
               savedConn.workspaceId ?? null,

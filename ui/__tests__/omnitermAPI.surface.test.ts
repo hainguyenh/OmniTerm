@@ -259,4 +259,30 @@ describe('omnitermAPI surface', () => {
     await agentSessions.saveStore({ a: 1 })
     expect(state.invoke).toHaveBeenCalledWith('agent_sessions_save', { document: { a: 1 } })
   })
+
+  it('validates Claude session statistics and sub-agent transcripts at the boundary', async () => {
+    const { agentSessions } = api()
+    const context = { tokens: 10, window: 200_000, autoCompactThreshold: 167_000 }
+    const stats = { sessionId: 's', modelId: null, modelLabel: null, effort: null, display: null, context, cache: { lastTurn: null, session: null }, subAgents: [] }
+    state.invoke.mockResolvedValueOnce(stats)
+    await expect(agentSessions.claudeSessionStats('p', 's')).resolves.toEqual(stats)
+    expect(state.invoke).toHaveBeenLastCalledWith('claude_session_stats', { profileDir: 'p', sessionId: 's' })
+    state.invoke.mockResolvedValueOnce({ ...stats, context: 'wrong' })
+    await expect(agentSessions.claudeSessionStats('p', 's')).resolves.toBeNull()
+    state.invoke.mockRejectedValueOnce(new Error('x'))
+    await expect(agentSessions.claudeSessionStats('p', 's')).resolves.toBeNull()
+
+    const chunk = { text: 't', nextOffset: 1, speaker: null, more: false, reset: false }
+    state.invoke.mockResolvedValueOnce(chunk)
+    await expect(agentSessions.claudeSubAgentTranscript('p', 's', 'a1', 7, 'user')).resolves.toEqual(chunk)
+    expect(state.invoke).toHaveBeenLastCalledWith('claude_subagent_transcript', { profileDir: 'p', sessionId: 's', agentId: 'a1', offset: 7, speaker: 'user' })
+    state.invoke.mockResolvedValueOnce({ text: 5 })
+    await expect(agentSessions.claudeSubAgentTranscript('p', 's', 'a1', 0, null)).resolves.toBeNull()
+    state.invoke.mockRejectedValueOnce(new Error('x'))
+    await expect(agentSessions.claudeSubAgentTranscript('p', 's', 'a1', 0, null)).resolves.toBeNull()
+
+    state.invoke.mockResolvedValueOnce(null)
+    await agentSessions.resolveModel('claude', 'p', 'c', 'sid')
+    expect(state.invoke).toHaveBeenLastCalledWith('resolve_agent_model', { agent: 'claude', profileDir: 'p', cwd: 'c', sessionId: 'sid' })
+  })
 })

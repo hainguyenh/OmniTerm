@@ -17,7 +17,7 @@ import { registerPaneTitleActions } from '../layout/paneTitleActions'
 import { usePaneQuickStart } from '../sessions/paneQuickStartStore'
 import { useShellPanels } from '../shellPanelsStore'
 
-vi.mock('../../features/agent-quota/agentQuotaAPI', () => ({ listAgentProfiles: () => Promise.resolve([]) }))
+vi.mock('../../features/agent-quota/agentQuotaAPI', () => ({ listAgentProfiles: () => Promise.resolve([]), scanAgentProfiles: () => Promise.resolve([]) }))
 
 const workspace = { id: 'w1', name: 'Work', folders: [{ id: 'f1', name: 'app', path: 'D:/app' }] }
 

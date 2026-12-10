@@ -43,7 +43,8 @@ export function requestDockedTerminal(shell?: unknown, folder?: string): void {
   expectDockedSession()
   const cwd = folder ?? terminalStartFolder()
   const chosen = typeof shell === 'string' && shell ? shell : undefined
-  const detail = cwd || chosen ? { ...(cwd ? { cwd } : {}), ...(chosen ? { shell: chosen } : {}) } : null
+  // Never null: a bare request asks the folder first in a multi-folder workspace (see useMainLayoutBase).
+  const detail = { ...(cwd ? { cwd } : {}), ...(chosen ? { shell: chosen } : {}) }
   window.dispatchEvent(new CustomEvent('omniterm:new-session', { detail }))
   toolWindowService().show(TERMINAL_WINDOW)
 }

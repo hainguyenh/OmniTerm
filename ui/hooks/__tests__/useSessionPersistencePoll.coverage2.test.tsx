@@ -149,14 +149,23 @@ describe('useSessionPersistence agent poll with a detected process', () => {
     resolveClaudeMock.mockResolvedValue('sid-1')
     renderPoll([{ id: 't1', connId: 'c', name: '✳ Refactor parser' }], [conn()], { t1: 'C:/repo' })
     await waitFor(() => expect(bindMock).toHaveBeenCalled())
-    expect(resolveModel).toHaveBeenCalledWith('claude', 'C:/p', 'C:/repo')
+    expect(resolveModel).toHaveBeenCalledWith('claude', 'C:/p', 'C:/repo', 'sid-1')
     expect(bound()[0]).toMatchObject({
       id: 'claude:sid-1', agent: 'claude', launcher: 'claude-work', profileName: 'work', sessionId: 'sid-1', title: 'Refactor parser',
     })
     expect(lastPresence()?.t1).toEqual({
-      agent: 'claude', profileName: 'work', launcher: 'claude-work', pid: 10, startTime: 100,
+      agent: 'claude', profileName: 'work', launcher: 'claude-work', profileDir: 'C:/p', pid: 10, startTime: 100,
       claudeSessionId: 'sid-1', agentSessionId: 'sid-1', modelInfo: { model: 'opus', display: 'Opus' }, launchCwd: 'C:/repo',
     })
+  })
+
+  it('hands only a Claude session id to the model lookup', async () => {
+    const resolveModel = vi.fn(async () => null)
+    setResolveModel(resolveModel)
+    detectMock.mockResolvedValue([agent({ profileDir: 'C:/c' })])
+    renderPoll([{ id: 't1', connId: 'c', name: 'pwsh' }], [conn()], { t1: 'C:/repo' })
+    await waitFor(() => expect(resolveModel).toHaveBeenCalled())
+    expect(resolveModel).toHaveBeenCalledWith('codex', 'C:/c', 'C:/repo', undefined)
   })
 
   it('keeps its own Claude session when the newest file in the folder belongs to another pane', async () => {

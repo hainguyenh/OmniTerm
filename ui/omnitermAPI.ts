@@ -18,6 +18,7 @@ import { homeDir } from '@tauri-apps/api/path'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { attachSession } from './tauriSessions'
 import { diag } from './diag'
+import { parseClaudeSessionStats, parseSubAgentChunk } from './utils/claudeSessionStats'
 import { createAgentQuotaAPI } from './features/agent-quota/agentQuotaAPI'
 import { createAlwaysAwakeAPI } from './features/always-awake/alwaysAwakeAPI'
 import { createUpdateAPI } from './updateChecker'
@@ -344,8 +345,15 @@ function createTauriAPI(): any {
         .catch(() => []),
       resolveClaudeSession: (profileDir: string, cwd: string, sinceEpochSecs?: number) =>
         invoke<string | null>('resolve_claude_session', { profileDir, cwd, sinceEpochSecs }).catch(() => null),
-      resolveModel: (agent: string, profileDir?: string, cwd?: string) =>
-        invoke<{ model: string; effort?: string; display: string } | null>('resolve_agent_model', { agent, profileDir, cwd }).catch(() => null),
+      // `sessionId` (Claude only) lets the backend report the model and effort the session really runs.
+      resolveModel: (agent: string, profileDir?: string, cwd?: string, sessionId?: string) =>
+        invoke<{ model: string; effort?: string; display: string } | null>('resolve_agent_model', { agent, profileDir, cwd, sessionId }).catch(() => null),
+      // Read-only views of one Claude session's transcript files (the status bar's details popover):
+      // numbers from the transcript tail, and one sub-agent's conversation after a byte offset.
+      claudeSessionStats: (profileDir: string, sessionId: string) =>
+        invoke<unknown>('claude_session_stats', { profileDir, sessionId }).then(parseClaudeSessionStats).catch(() => null),
+      claudeSubAgentTranscript: (profileDir: string, sessionId: string, agentId: string, offset: number, speaker: string | null) =>
+        invoke<unknown>('claude_subagent_transcript', { profileDir, sessionId, agentId, offset, speaker }).then(parseSubAgentChunk).catch(() => null),
       // Only on an explicit Save: the rendered conversation goes to the file the user picks.
       exportClaudeTranscript: (profileDir: string, sessionId: string) =>
         invoke<string>('export_claude_transcript', { profileDir, sessionId }).catch(() => null),

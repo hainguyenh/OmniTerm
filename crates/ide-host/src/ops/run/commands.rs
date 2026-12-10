@@ -125,6 +125,20 @@ pub fn run_import_configs(
     ide_run::import_configs(&root, source, &existing)
 }
 
+/// The runnable `.vscode/launch.json` configurations of the window's project and of `roots`
+/// (the workspace's other project folders), one group per folder that has any.
+pub fn run_launch_profiles(
+    host: &Host,
+    window: &str,
+    roots: Vec<String>,
+) -> IdeResult<Vec<ide_run::import::LaunchProfiles>> {
+    host.require_trust(window)?;
+    let project = host.project(window)?.root.clone();
+    let folders: Vec<std::path::PathBuf> =
+        std::iter::once(project).chain(roots.into_iter().map(std::path::PathBuf::from)).collect();
+    Ok(ide_run::launch_profiles(&folders))
+}
+
 /// The environment runs inherit when "Include system environment variables" is on.
 pub fn run_system_env(_host: &Host, _window: &str) -> std::collections::BTreeMap<String, String> {
     ide_run::system_env()
@@ -342,6 +356,7 @@ pub(crate) fn register(d: &mut Dispatcher) {
     d.add("run_import_configs", |c| async move {
         run_import_configs(&c.host, &c.window, c.arg("source")?, c.arg("existing")?)
     });
+    d.add("run_launch_profiles", |c| async move { run_launch_profiles(&c.host, &c.window, c.arg("roots")?) });
     d.add("run_system_env", |c| async move { Ok(run_system_env(&c.host, &c.window)) });
     d.add("run_env_files", |c| async move { run_env_files(&c.host, &c.window, c.arg("files")?) });
     d.add("run_gradle_jvm_args_script", |c| async move {

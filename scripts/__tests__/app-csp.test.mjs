@@ -21,3 +21,9 @@ for (const key of ['csp', 'devCsp']) {
     assert.deepEqual(csp.get('object-src'), ["'none'"])
   })
 }
+
+for (const key of ['csp', 'devCsp']) {
+  test(`${key} plays media only from the app and from blobs it made (the editor's media player)`, () => {
+    assert.deepEqual(directives(security[key]).get('media-src'), ["'self'", 'blob:'])
+  })
+}

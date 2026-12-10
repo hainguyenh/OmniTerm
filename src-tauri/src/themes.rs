@@ -67,14 +67,15 @@ fn merge_theme_roots(
 }
 
 /// The ids of the built-in themes the app ships (`src-tauri/builtinThemes/*.json`).
-const BUILTIN_THEME_IDS: [&str; 3] = ["claude", "tokyo-night", "tokyo-hot"];
+const BUILTIN_THEME_IDS: [&str; 4] = ["claude", "tokyo-night", "tokyo-hot", "terminal-paper"];
 
 /// Built-in themes compiled directly into the binary so installers, single-file executables and
 /// dev runs always ship them even when `resource_dir()/builtinThemes` is absent.
-const EMBEDDED_BUILTIN_THEMES: [&str; 3] = [
+const EMBEDDED_BUILTIN_THEMES: [&str; 4] = [
     include_str!("../builtinThemes/claude.json"),
     include_str!("../builtinThemes/tokyoNight.json"),
     include_str!("../builtinThemes/tokyoHot.json"),
+    include_str!("../builtinThemes/terminalPaper.json"),
 ];
 
 fn embedded_builtins() -> Vec<serde_json::Value> {

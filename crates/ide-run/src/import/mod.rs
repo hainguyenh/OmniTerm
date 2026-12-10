@@ -4,7 +4,10 @@
 //! (so importing again adds nothing twice) and resolves compound members by name.
 
 mod jetbrains;
+mod profiles;
 mod vscode;
+
+pub use profiles::{LaunchProfiles, launch_profiles};
 
 use crate::RunConfig;
 use ide_core::{IdeError, IdeResult};

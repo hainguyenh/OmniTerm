@@ -4,7 +4,7 @@ import { stepFontZoomAt } from '../ide/editor/core/view/EditorZoom'
 import { toggleThemeMode } from '../platform/theme/unifiedTheme'
 import { openSettingsWindow } from '../workbench/settings/openSettingsWindow'
 import { matchShortcut } from '../utils/keyboard'
-import { resolveShortcuts, survivesTerminalFocus } from '../utils/shortcuts'
+import { isNewPaneShortcut, resolveShortcuts, survivesTerminalFocus } from '../utils/shortcuts'
 
 const LAYOUT_KEYS = ['layout1', 'layout2', 'layout3', 'layout4', 'layout5', 'layout6', 'layout7', 'layout8'] as const
 
@@ -132,9 +132,10 @@ export function useAppShortcuts({
         return
       }
 
-      // This pane action has a fixed shortcut by design. It must keep working even if the user
-      // customizes the unrelated New Folder binding in Settings.
-      if (inPane && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'n') {
+      // This pane action has fixed shortcuts by design (Ctrl+Shift+N and Ctrl+Alt+N). They must keep
+      // working even if the user customizes the unrelated New Folder binding in Settings. Outside a
+      // pane Ctrl+Alt+N stays the code editor's (Inline / New Branch in the IntelliJ keymap).
+      if (inPane && isNewPaneShortcut(e)) {
         e.preventDefault()
         window.dispatchEvent(new CustomEvent('omniterm:new-pane-current-directory'))
         return

@@ -12,6 +12,9 @@ export const GLYPH_AREAS: Readonly<Record<PresetId, readonly string[]>> = {
   '2x2': ['p0 p1', 'p2 p3'],
   '3x2': ['p0 p1 p2', 'p3 p4 p5'],
   '4x2': ['p0 p1 p2 p3', 'p4 p5 p6 p7'],
+  // As many panes as there are; drawn with three.
+  'cols': ['p0 p1 p2'],
+  'rows': ['p0', 'p1', 'p2'],
 }
 
 export interface GlyphGrid {

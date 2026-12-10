@@ -22,11 +22,32 @@ const tabIds = (state: TabsState) => Object.values(state.panes).flatMap((pane) =
 const keysOf = (state: TabsState) => paneIds(state).map((id) => state.panes[id]!.tabs.map((tab) => tab.input.key))
 
 describe('layout presets', () => {
-  it.each(PRESETS)('builds the $id template with $panes panes', ({ id, panes }) => {
+  it.each(PRESETS.filter((preset) => !preset.fits))('builds the $id template with $panes panes', ({ id, panes }) => {
     const next = applyPreset(withSessions(3), id)
     expect(paneIds(next)).toHaveLength(panes)
     expect(detectPreset(next.layout)).toBe(id)
     expect(Object.keys(next.panes).sort()).toEqual([...paneIds(next)].sort())
+  })
+
+  it.each([
+    ['cols', 'row'],
+    ['rows', 'column'],
+  ] as const)('%s keeps every pane the user made and lines them up as one %s', (id, dir) => {
+    // Five panes lined up the other way, as many as the user made by dragging tabs to the edges.
+    const before = applyPreset(withSessions(8), id === 'cols' ? 'rows' : 'cols', 5)
+    expect(paneIds(before)).toHaveLength(5)
+    const next = applyPreset(before, id)
+    expect(paneIds(next)).toEqual(paneIds(before))
+    expect(next.layout).toMatchObject({ kind: 'split', dir })
+    expect(detectPreset(next.layout)).toBe(id)
+    expect(tabIds(next)).toEqual(tabIds(before))
+    // Applying it again changes nothing.
+    expect(applyPreset(next, id)).toBe(next)
+  })
+
+  it('all columns from a single pane makes two', () => {
+    const next = applyPreset(withSessions(3), 'cols')
+    expect(paneIds(next)).toHaveLength(2)
   })
 
   it('maps a pane count to the preset that holds it', () => {

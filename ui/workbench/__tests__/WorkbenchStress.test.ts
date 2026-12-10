@@ -66,7 +66,10 @@ describe('session tabs under load: 8 panes, 30 sessions, 50 project switches', (
       tabs = setActivePane(tabs, order[(order.length * 7) % order.length]!)
       tabs = applyPreset(tabs, id)
       expect(tabIds(tabs)).toEqual(ids)
-      expect(detectPreset(tabs.layout)).toBe(id)
+      // "All columns" / "All rows" of two panes is the same shape as "2 columns" / "2 rows".
+      const two = paneIds(tabs).length === 2
+      const expected = two && id === 'cols' ? '2' : two && id === 'rows' ? '2h' : id
+      expect(detectPreset(tabs.layout)).toBe(expected)
     }
     // Nothing was closed or killed by laying the panes out.
     h.setTabs(tabs)

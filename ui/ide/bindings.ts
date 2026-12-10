@@ -171,8 +171,11 @@ export const commands = {
 	agentCreate: (request: NewAgentTask) => typedError<AgentTask, IdeError>(__TAURI_INVOKE("agent_create", { request })),
 	/**  Sessions on this machine that no task holds yet, newest first (#312). */
 	agentExternalSessions: () => typedError<ExternalSession[], IdeError>(__TAURI_INVOKE("agent_external_sessions")),
-	/**  Imports an external session as a task: its first turn loads and replays it (#312). */
-	agentImportSession: (provider: string, sessionId: string) => typedError<AgentTask, IdeError>(__TAURI_INVOKE("agent_import_session", { provider, sessionId })),
+	/**
+	 *  Imports an external session as a task: its first turn loads and replays it (#312).
+	 *  With `config_dir` (a Claude configuration directory) the task runs under that account.
+	 */
+	agentImportSession: (provider: string, sessionId: string, configDir: string | null) => typedError<AgentTask, IdeError>(__TAURI_INVOKE("agent_import_session", { provider, sessionId, configDir })),
 	/**  Sends a message; while the agent works it is queued, or with `now` it interrupts the turn. */
 	agentPrompt: (task: string, prompt: AgentPrompt, now: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("agent_prompt", { task, prompt, now })),
 	/**  Drops a queued message and returns it (to edit it). */
@@ -751,6 +754,8 @@ export const commands = {
 	runImportSources: () => typedError<RunImportSource[], IdeError>(__TAURI_INVOKE("run_import_sources")),
 	/**  Configurations read from `source`, not saved; names already in `existing` are skipped. */
 	runImportConfigs: (source: RunImportSource, existing: RunConfig_Deserialize[]) => typedError<RunImport_Serialize, IdeError>(__TAURI_INVOKE("run_import_configs", { source, existing })),
+	/**  The runnable `.vscode/launch.json` configurations of the project and of `roots`, per folder. */
+	runLaunchProfiles: (roots: string[]) => typedError<LaunchProfiles_Serialize[], IdeError>(__TAURI_INVOKE("run_launch_profiles", { roots })),
 	/**  The environment runs inherit when "Include system environment variables" is on. */
 	runSystemEnv: () => __TAURI_INVOKE<{ [key in string]: string }>("run_system_env"),
 	/**  Variables of the `.env` files a debug launch names, for the debugger to start with. */
@@ -5867,6 +5872,27 @@ export type LaunchConfig = {
 	 *  (`dlv --headless`, `debugpy --listen`).
 	 */
 	extraJson: string | null,
+};
+
+/**  One project folder's runnable VS Code launch configurations. */
+export type LaunchProfiles = LaunchProfiles_Serialize | LaunchProfiles_Deserialize;
+
+/**  One project folder's runnable VS Code launch configurations. */
+export type LaunchProfiles_Deserialize = {
+	/**  The project folder, as given. */
+	root: string,
+	/**  The folder's name, for the group heading. */
+	name: string,
+	configs: RunConfig_Deserialize[],
+};
+
+/**  One project folder's runnable VS Code launch configurations. */
+export type LaunchProfiles_Serialize = {
+	/**  The project folder, as given. */
+	root: string,
+	/**  The folder's name, for the group heading. */
+	name: string,
+	configs: RunConfig_Serialize[],
 };
 
 /**  One SDK or library with its source folders (`< Python 3.12 (.venv) >`). */

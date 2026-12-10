@@ -113,7 +113,7 @@ describe('Terminal tool window', () => {
     const started = vi.fn()
     window.addEventListener('omniterm:new-session', started)
     requestDockedTerminal()
-    expect((started.mock.calls[0]![0] as CustomEvent).detail).toBeNull()
+    expect((started.mock.calls[0]![0] as CustomEvent).detail).toEqual({})
     window.removeEventListener('omniterm:new-session', started)
   })
 

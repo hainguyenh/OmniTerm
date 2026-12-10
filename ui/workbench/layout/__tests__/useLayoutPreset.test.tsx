@@ -20,7 +20,8 @@ const h = vi.hoisted(() => ({
   maximizeActivePane: vi.fn(),
   restorer: vi.fn(),
   stopRestorer: vi.fn(),
-  action: null as null | { run: () => void },
+  actions: {} as Record<string, { run: () => void }>,
+  stopClaim: vi.fn(),
   stopAction: vi.fn(),
   stopTitle: vi.fn(),
   newSessionLike: vi.fn(),
@@ -41,8 +42,8 @@ vi.mock('../../../ide/editor/core/model/tabs', () => ({
   setActivePane: (_s: unknown, id: string) => ({ activePane: id }),
 }))
 vi.mock('../../../ide/platform/actions', () => ({
-  registerAction: (action: { run: () => void }) => {
-    h.action = action
+  registerAction: (action: { id: string; run: () => void }) => {
+    h.actions[action.id] = action
     return h.stopAction
   },
 }))
@@ -66,8 +67,10 @@ vi.mock('../layoutPresetStore', () => ({
     return () => h.maximizedListeners.delete(cb)
   },
 }))
+vi.mock('../newPaneKeyClaim', () => ({ installNewPaneKeyClaim: () => h.stopClaim }))
 vi.mock('../paneTitleActions', () => ({
   TOGGLE_MAXIMIZE_PANE: 'toggle-maximize',
+  NEW_TERMINAL_IN_NEXT_PANE: 'new-terminal-next-pane',
   registerPaneTitleActions: () => h.stopTitle,
 }))
 vi.mock('../layoutPresets', () => ({
@@ -225,18 +228,38 @@ describe('useLayoutPreset', () => {
       expect(h.newSessionLike).toHaveBeenCalledWith('s1')
     })
 
+    it('opens a terminal in the next pane, in the same folder, through its action', () => {
+      renderHook(() => useLayoutPresetEffects(true))
+      expect(h.actions['new-terminal-next-pane']).toMatchObject({
+        id: 'new-terminal-next-pane',
+        title: 'New Terminal in Next Pane (Same Folder)',
+        category: 'Sessions',
+      })
+      h.actions['new-terminal-next-pane']?.run()
+      expect(h.newSessionLike).toHaveBeenCalledWith('s1')
+      expect(h.setState).toHaveBeenCalledWith({ activePane: 'p2' }, true)
+    })
+
+    it('does nothing from the action when there is no session to copy', () => {
+      h.tabState = tabs({ panes: { p1: { id: 'p1', active: 't1', tabs: [{ id: 't1', input: { file: 'a.ts' } }] } } })
+      renderHook(() => useLayoutPresetEffects(true))
+      expect(() => h.actions['new-terminal-next-pane']?.run()).not.toThrow()
+      expect(h.newSessionLike).not.toHaveBeenCalled()
+    })
+
     it('toggles maximize through its action and cleans up on unmount', () => {
       const { unmount } = renderHook(() => useLayoutPresetEffects(true))
       expect(h.restorer).toHaveBeenCalledOnce()
       h.restoreMaximized.mockReturnValueOnce(false)
-      h.action?.run()
+      h.actions['toggle-maximize']?.run()
       expect(h.maximizeActivePane).toHaveBeenCalledOnce()
       h.restoreMaximized.mockReturnValueOnce(true)
-      h.action?.run()
+      h.actions['toggle-maximize']?.run()
       expect(h.maximizeActivePane).toHaveBeenCalledOnce()
       unmount()
       expect(h.stopRestorer).toHaveBeenCalledOnce()
-      expect(h.stopAction).toHaveBeenCalledOnce()
+      expect(h.stopAction).toHaveBeenCalledTimes(2)
+      expect(h.stopClaim).toHaveBeenCalledOnce()
       expect(h.stopTitle).toHaveBeenCalledOnce()
       window.dispatchEvent(new CustomEvent('omniterm:change-layout', { detail: { mode: 3 } }))
       expect(h.applyPreset).not.toHaveBeenCalled()

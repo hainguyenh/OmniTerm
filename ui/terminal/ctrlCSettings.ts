@@ -8,7 +8,8 @@ import { diag } from '../diag'
 export interface CtrlCSettings {
   /** Ctrl+C while text is selected: copy it, or send the interrupt anyway. */
   withSelection: 'copy' | 'interrupt'
-  /** A second Ctrl+C inside `windowMs`: close the session, or only interrupt again. */
+  /** A second Ctrl+C inside `windowMs`: close the session, or only interrupt again (the default, so a
+   * double press stops the running process and keeps the pane). */
   doublePress: 'close' | 'none'
   /** How close two presses must be to count as a double press. */
   windowMs: number
@@ -20,7 +21,7 @@ export interface CtrlCSettings {
 
 export const DEFAULT_CTRL_C: Readonly<CtrlCSettings> = {
   withSelection: 'copy',
-  doublePress: 'close',
+  doublePress: 'none',
   windowMs: 500,
   keepTabSeconds: 3,
   showHint: true,
@@ -38,7 +39,7 @@ export function parseCtrlCSettings(raw: unknown): CtrlCSettings {
   const source = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   return {
     withSelection: source.withSelection === 'interrupt' ? 'interrupt' : 'copy',
-    doublePress: source.doublePress === 'none' ? 'none' : 'close',
+    doublePress: source.doublePress === 'close' ? 'close' : 'none',
     windowMs: clamp(source.windowMs, CTRL_C_LIMITS.windowMs, DEFAULT_CTRL_C.windowMs),
     keepTabSeconds: clamp(source.keepTabSeconds, CTRL_C_LIMITS.keepTabSeconds, DEFAULT_CTRL_C.keepTabSeconds),
     showHint: typeof source.showHint === 'boolean' ? source.showHint : DEFAULT_CTRL_C.showHint,

@@ -28,6 +28,19 @@ const GRID: Record<PresetId, { cols: number; rows: number }> = {
   '2x2': { cols: 2, rows: 2 },
   '3x2': { cols: 3, rows: 2 },
   '4x2': { cols: 4, rows: 2 },
+  // With two panes; `gridOf` counts the panes these actually have.
+  'cols': { cols: 2, rows: 1 },
+  'rows': { cols: 1, rows: 2 },
+}
+
+/** The grid `key` lays `paneCount` panes out in (presets that fit the panes grow along one line). */
+function gridOf(key: PresetId, paneCount?: number): { cols: number; rows: number } {
+  const grid = GRID[key]
+  const count = paneCount === undefined ? undefined : Math.max(1, Math.floor(paneCount))
+  if (count === undefined) return grid
+  if (key === 'cols') return { cols: count, rows: 1 }
+  if (key === 'rows') return { cols: 1, rows: count }
+  return grid
 }
 
 export interface AreaSize {
@@ -40,14 +53,16 @@ export function zoomKey(preset: DetectedPreset, paneCount: number): PresetId {
   return preset === 'custom' ? presetForPaneCount(paneCount) : preset
 }
 
-export function hasZoom(key: PresetId): boolean {
-  return PRESETS.find((preset) => preset.id === key)!.panes >= ZOOM_FROM_PANE_COUNT
+export function hasZoom(key: PresetId, paneCount?: number): boolean {
+  const def = PRESETS.find((preset) => preset.id === key)!
+  const panes = def.fits && paneCount !== undefined ? paneCount : def.panes
+  return panes >= ZOOM_FROM_PANE_COUNT
 }
 
 /** 100% for small layouts; otherwise the pane's share of the window against the reference pane. */
-export function autoZoom(key: PresetId, area: AreaSize | null): number {
-  if (!hasZoom(key)) return 1
-  const { cols, rows } = GRID[key]
+export function autoZoom(key: PresetId, area: AreaSize | null, paneCount?: number): number {
+  if (!hasZoom(key, paneCount)) return 1
+  const { cols, rows } = gridOf(key, paneCount)
   if (!area || area.width <= 0 || area.height <= 0) return clampPaneZoom(Math.max(AUTO_ZOOM_MIN, 1 - 0.15 * (cols - 1)))
   const fit = Math.min(area.width / cols / REFERENCE_PANE.width, area.height / rows / REFERENCE_PANE.height)
   return clampPaneZoom(Math.max(AUTO_ZOOM_MIN, fit))
@@ -97,8 +112,8 @@ export function setZoomOverride(key: PresetId, zoom: number | null): void {
 }
 
 /** The zoom in force: the user's choice for the preset, else the automatic one. */
-export function effectiveZoom(key: PresetId, area: AreaSize | null, overrides: SessionZoomState['overrides']): number {
-  return overrides[key] ?? autoZoom(key, area)
+export function effectiveZoom(key: PresetId, area: AreaSize | null, overrides: SessionZoomState['overrides'], paneCount?: number): number {
+  return overrides[key] ?? autoZoom(key, area, paneCount)
 }
 
 /** One step up or down from `current`, kept inside the zoom range. */

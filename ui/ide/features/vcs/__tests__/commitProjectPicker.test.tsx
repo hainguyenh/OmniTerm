@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FileStatus } from "@/bindings";
 import { CommitProjectPicker } from "../CommitProjectPicker";
 import { ChangesTree } from "../CommitView";
@@ -15,7 +15,16 @@ const file = (path: string): FileStatus =>
 const A = "/ws/app";
 const B = "/ws/app-wt";
 
+// The Changes tree sits in a resizable panel group, which observes its size (jsdom has no observer).
+class NoopResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
 beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", NoopResizeObserver);
+  window.ResizeObserver = NoopResizeObserver as unknown as typeof ResizeObserver;
   localStorage.clear();
   useCommit.setState({ projectsCollapsed: false, commitRepo: null });
   useVcs.setState({
@@ -29,7 +38,10 @@ beforeEach(() => {
   });
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const choice = (name: string) => screen.getByText(name).closest("label") as HTMLElement;
 

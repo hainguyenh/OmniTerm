@@ -24,7 +24,7 @@ import { TOKYO_NIGHT } from '../themes'
 import { createTerminalContextMenu, type TerminalLinkMenuState } from '../utils/createTerminalContextMenu'
 import { registerCwdReporting } from '../utils/terminalCwdReporting'
 import { createAltClickMoveHandler } from '../terminal/altClickNavigation'
-import { createCtrlWheelFontResizer } from '../terminal/ctrlWheelFontResize'
+import { createCtrlWheelFontResizer, isTerminalPaneFocused } from '../terminal/ctrlWheelFontResize'
 import { forgetCtrlC, recentlyInterrupted } from '../terminal/ctrlCGuard'
 import { exitBannerText } from '../terminal/exitBanner'
 import { createTerminalKeyHandler } from '../terminal/terminalKeyHandler'
@@ -315,8 +315,11 @@ const TerminalView: React.FC<TerminalViewProps> = ({ id, connection, onStatus, o
     })
 
     // Ctrl+wheel resizes only this pane's font; see ctrlWheelFontResize.ts for the zoom/PTY contract.
-    const handleWheel = createCtrlWheelFontResizer(term, safeFit, (size) => cbs.current.onFontSizeChange?.(size))
-    termEl.addEventListener('wheel', handleWheel, { passive: false })
+    // Capture phase: xterm's own wheel listener stops the event in the alt screen and under mouse reporting.
+    const handleWheel = createCtrlWheelFontResizer(
+      term, safeFit, (size) => cbs.current.onFontSizeChange?.(size), () => isTerminalPaneFocused(termEl),
+    )
+    termEl.addEventListener('wheel', handleWheel, { passive: false, capture: true })
 
     const isMac = window.omnitermAPI.app.platform === 'darwin'
 
@@ -386,7 +389,7 @@ const TerminalView: React.FC<TerminalViewProps> = ({ id, connection, onStatus, o
       termEl.removeEventListener('mousedown', onAltClickMove)
       termEl.removeEventListener('paste', onNativePaste, true)
       termEl.removeEventListener('mouseup', onMouseUp)
-      termEl.removeEventListener('wheel', handleWheel)
+      termEl.removeEventListener('wheel', handleWheel, true)
       imeInput.dispose()
       window.removeEventListener('omniterm:focus-terminal', onFocusEvent)
       interruptReset.dispose()

@@ -141,6 +141,26 @@ describe('createTerminalKeyHandler', () => {
     expect(result).toBe(false) // returns false so xterm lets it bubble
   })
 
+  it('lets Ctrl+Alt+N bubble to the window instead of sending it to the shell', () => {
+    const term = { input: vi.fn() } as unknown as Terminal
+    const handler = createTerminalKeyHandler({
+      sessionId: 's1',
+      term,
+      clipboard: makeClipboard(),
+      connection: makeConnection(),
+      isMac: false,
+      getAgentName: () => null,
+      getShortcuts: () => undefined,
+      getEnterModes: () => undefined,
+    })
+
+    expect(handler(new KeyboardEvent('keydown', { key: 'n', code: 'KeyN', ctrlKey: true, altKey: true }))).toBe(false)
+    expect(handler(new KeyboardEvent('keydown', { key: 'N', code: 'KeyN', ctrlKey: true, shiftKey: true }))).toBe(false)
+    // A bare Ctrl+N stays the shell's (next history entry).
+    expect(handler(new KeyboardEvent('keydown', { key: 'n', code: 'KeyN', ctrlKey: true }))).toBe(true)
+    expect(term.input).not.toHaveBeenCalled()
+  })
+
   it('returns true for ordinary keystrokes for xterm to handle', () => {
     const term = { input: vi.fn() } as unknown as Terminal
     const clipboard = makeClipboard()
@@ -160,6 +180,8 @@ describe('createTerminalKeyHandler', () => {
   })
 
   describe('Ctrl+C', () => {
+    afterEach(() => setCtrlCSettings(undefined))
+
     const ctrlC = () => new KeyboardEvent('keydown', { key: 'c', code: 'KeyC', ctrlKey: true, cancelable: true })
     const build = (sessionId: string, term: Partial<Terminal>, extra: Partial<Parameters<typeof createTerminalKeyHandler>[0]> = {}) => {
       const clipboard = makeClipboard()
@@ -194,7 +216,20 @@ describe('createTerminalKeyHandler', () => {
       expect(listener).not.toHaveBeenCalled()
     })
 
+    it('by default a quick second press only interrupts again and keeps the pane, without a close hint', () => {
+      const listener = vi.fn()
+      const onInterruptHint = vi.fn()
+      window.addEventListener('omniterm:close-tab', listener)
+      const { handler } = build('cc-default', { hasSelection: () => false }, { onInterruptHint })
+      handler(ctrlC())
+      expect(handler(ctrlC())).toBe(true)
+      window.removeEventListener('omniterm:close-tab', listener)
+      expect(listener).not.toHaveBeenCalled()
+      expect(onInterruptHint).not.toHaveBeenCalled()
+    })
+
     it('closes the named session on a quick second press', () => {
+      setCtrlCSettings({ doublePress: 'close' })
       const listener = vi.fn()
       window.addEventListener('omniterm:close-tab', listener)
       const { handler } = build('cc-double', { hasSelection: () => false })
@@ -228,6 +263,7 @@ describe('createTerminalKeyHandler', () => {
 
     it('hints that a second press closes only when a lone Ctrl+C was sent through', () => {
       const onInterruptHint = vi.fn()
+      setCtrlCSettings({ doublePress: 'close' })
       const { handler } = build('cc-hint', { hasSelection: () => false }, { onInterruptHint })
       handler(ctrlC())
       expect(onInterruptHint).toHaveBeenCalledTimes(1)

@@ -9,7 +9,7 @@ import {
 } from '../../ide/editor/core/model/tabs'
 
 /** A preset is a fixed arrangement of editor panes; every tab lives in one of them. */
-export type PresetId = '1' | '2' | '2h' | '1+2' | '2x2' | '3x2' | '4x2'
+export type PresetId = '1' | '2' | '2h' | '1+2' | '2x2' | '3x2' | '4x2' | 'cols' | 'rows'
 
 export type DetectedPreset = PresetId | 'custom'
 
@@ -20,8 +20,14 @@ const row = (count: number): Template => ({ dir: 'row', children: Array.from({ l
 export interface PresetDef {
   id: PresetId
   label: string
+  /** The panes the preset has; for a preset that `fits` the panes, the fewest it makes. */
   panes: number
   template: Template
+  /**
+   * The preset keeps however many panes the editor has (split by dragging tabs to an edge) and lays
+   * them all out in one direction; `template` is then the shape for `panes` panes.
+   */
+  fits?: 'row' | 'column'
   /** The numbered layout shortcut (Ctrl+N) that picks this preset, if any. */
   shortcut?: string
 }
@@ -35,6 +41,8 @@ export const PRESETS: readonly PresetDef[] = [
   { id: '3x2', label: '3 × 2', panes: 6, template: { dir: 'column', children: [row(3), row(3)] }, shortcut: 'Ctrl+6' },
   { id: '4x2', label: '4 × 2', panes: 8, template: { dir: 'column', children: [row(4), row(4)] }, shortcut: 'Ctrl+8' },
   { id: '2h', label: '2 rows', panes: 2, template: { dir: 'column', children: ['p', 'p'] } },
+  { id: 'cols', label: 'All columns', panes: 2, template: row(2), fits: 'row' },
+  { id: 'rows', label: 'All rows', panes: 2, template: { dir: 'column', children: ['p', 'p'] }, fits: 'column' },
 ]
 
 export const PRESET_IDS: readonly PresetId[] = PRESETS.map((preset) => preset.id)
@@ -52,7 +60,18 @@ export function presetDef(id: PresetId): PresetDef {
  * `layoutMode` of a saved snapshot (1..8 panes) map to.
  */
 export function presetForPaneCount(count: number): PresetId {
-  return PRESETS.find((preset) => preset.panes >= count)?.id ?? '4x2'
+  return PRESETS.find((preset) => !preset.fits && preset.panes >= count)?.id ?? '4x2'
+}
+
+/** The panes `def` lays out when the editor has `current` panes now. */
+export function presetPaneCount(def: PresetDef, current: number): number {
+  return def.fits ? Math.max(def.panes, current) : def.panes
+}
+
+/** The shape of `def` with `count` panes. */
+function presetTemplate(def: PresetDef, count: number): Template {
+  if (!def.fits) return def.template
+  return { dir: def.fits, children: Array.from({ length: count }, () => 'p' as const) }
 }
 
 /** Shape of a layout tree with the ids removed. */
@@ -69,7 +88,13 @@ function sameShape(a: Template, b: Template): boolean {
 /** The preset a layout tree has, or `custom` when the user split it some other way. */
 export function detectPreset(layout: LayoutNode): DetectedPreset {
   const shape = shapeOf(layout)
-  return PRESETS.find((preset) => sameShape(shape, preset.template))?.id ?? 'custom'
+  const fixed = PRESETS.find((preset) => !preset.fits && sameShape(shape, preset.template))
+  if (fixed) return fixed.id
+  // Three panes or more in one line: two side by side are "2 columns" (or "2 rows") above.
+  if (shape !== 'p' && shape.children.every((child) => child === 'p')) {
+    return PRESETS.find((preset) => preset.fits === shape.dir)?.id ?? 'custom'
+  }
+  return 'custom'
 }
 
 let splitSeq = 0
@@ -130,25 +155,27 @@ function mergeDroppedPanes(input: TabsState, dropped: string[], target: string):
  * shrinking moves a dropped pane's tabs onto the last kept pane. The active pane stays active.
  * Pure; the caller commits the result.
  */
-export function applyPreset(state: TabsState, preset: PresetId): TabsState {
+export function applyPreset(state: TabsState, preset: PresetId, paneCount?: number): TabsState {
   const def = presetDef(preset)
-  if (detectPreset(state.layout) === preset) return state
+  // Only a preset that fits the panes takes a pane count; the others have theirs.
+  const count = def.fits ? presetPaneCount(def, paneCount ?? paneIds(state).length) : def.panes
+  if (detectPreset(state.layout) === preset && paneIds(state).length === count) return state
   const active = state.activePane
   let current = state
   let order = paneIds(current)
   const fresh: string[] = []
-  while (order.length < def.panes) {
+  while (order.length < count) {
     const split = splitAtEdge(current, order[order.length - 1]!, 'right')
     current = split.state
     fresh.push(split.paneId)
     order = [...order, split.paneId]
   }
-  const kept = keptPanes(order, active, def.panes)
+  const kept = keptPanes(order, active, count)
   const dropped = order.filter((id) => !kept.includes(id))
   current = fresh.length > 0 ? fillNewPanes(current, fresh) : current
   if (dropped.length > 0) current = mergeDroppedPanes(current, dropped, kept[kept.length - 1]!)
   const panes = Object.fromEntries(kept.filter((id) => current.panes[id]).map((id) => [id, current.panes[id]!]))
-  const layout = build(def.template, kept.slice())
+  const layout = build(presetTemplate(def, count), kept.slice())
   return { ...current, layout, panes, activePane: active }
 }
 
@@ -180,8 +207,8 @@ export function snapshotPanes(state: TabsState, preset: DetectedPreset): Maximiz
 export function restorePanes(state: TabsState, snapshot: MaximizeSnapshot): TabsState {
   const wanted = Math.max(1, ...snapshot.tabs.map((item) => item.pane + 1), snapshot.active.length)
   const preset = snapshot.preset === 'custom' ? presetForPaneCount(wanted) : snapshot.preset
-  const def = presetDef(preset)
-  const base = applyPreset(state, preset)
+  const count = presetPaneCount(presetDef(preset), wanted)
+  const base = applyPreset(state, preset, count)
   const order = paneIds(base)
   const slot = (index: number) => order[Math.min(index, order.length - 1)]!
   const byKey = new Map(Object.values(base.panes).flatMap((pane) => pane.tabs.map((tab) => [tab.input.key, { tab, from: pane.id }] as const)))
@@ -191,7 +218,7 @@ export function restorePanes(state: TabsState, snapshot: MaximizeSnapshot): Tabs
     const found = byKey.get(key)
     if (!found || taken.has(key)) continue
     taken.add(key)
-    lists.get(slot(Math.min(pane, def.panes - 1)))!.push(found.tab)
+    lists.get(slot(Math.min(pane, count - 1)))!.push(found.tab)
   }
   for (const pane of Object.values(base.panes)) {
     for (const tab of pane.tabs) {

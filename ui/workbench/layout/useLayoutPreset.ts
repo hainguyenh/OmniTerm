@@ -14,7 +14,8 @@ import {
   startPresetRestorer,
   subscribeMaximized,
 } from './layoutPresetStore'
-import { registerPaneTitleActions, TOGGLE_MAXIMIZE_PANE } from './paneTitleActions'
+import { installNewPaneKeyClaim } from './newPaneKeyClaim'
+import { NEW_TERMINAL_IN_NEXT_PANE, registerPaneTitleActions, TOGGLE_MAXIMIZE_PANE } from './paneTitleActions'
 import { detectPreset, presetForPaneCount, type DetectedPreset, type PresetId } from './layoutPresets'
 import { effectiveZoom, setZoomOverride, stepZoom, useSessionZoom, zoomKey } from './sessionZoom'
 import { useEditorAreaSize } from './useEditorAreaSize'
@@ -45,7 +46,7 @@ export function useSessionZoomModel(): ZoomModel {
   const area = useEditorAreaSize()
   const overrides = useSessionZoom((state) => state.overrides)
   const key = zoomKey(preset, count)
-  const zoom = effectiveZoom(key, area, overrides)
+  const zoom = effectiveZoom(key, area, overrides, count)
   return {
     key,
     available: count >= 4,
@@ -63,7 +64,7 @@ export function useTerminalZoom(): number {
 }
 
 /**
- * Ctrl+Shift+N: a new shell in the working folder of the active session, opened in the next pane
+ * Ctrl+Alt+N or Ctrl+Shift+N: a new shell in the working folder of the active session, opened in the next pane
  * (a single pane becomes two first). Returns false when there is no session to copy.
  */
 export function openSessionInNextPane(): boolean {
@@ -113,9 +114,22 @@ export function useLayoutPresetEffects(enabled: boolean): void {
         if (!restoreMaximized()) maximizeActivePane()
       },
     })
+    const stopNewPaneAction = registerAction({
+      id: NEW_TERMINAL_IN_NEXT_PANE,
+      title: 'New Terminal in Next Pane (Same Folder)',
+      category: 'Sessions',
+      icon: 'split',
+      verbatim: true,
+      run: () => {
+        openSessionInNextPane()
+      },
+    })
+    const stopNewPaneClaim = installNewPaneKeyClaim()
     const stopTitleActions = registerPaneTitleActions()
     return () => {
       stopTitleActions()
+      stopNewPaneClaim()
+      stopNewPaneAction()
       stopAction()
       window.removeEventListener('omniterm:new-pane-current-directory', onNewPane)
       window.removeEventListener('omniterm:change-layout', onChange)

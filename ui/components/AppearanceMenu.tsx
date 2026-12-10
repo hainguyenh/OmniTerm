@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Palette, Check, Sparkles, Flame, Moon, TextCursorInput } from 'lucide-react'
+import { Palette, Check, Sparkles, Flame, Moon, ScrollText, TextCursorInput } from 'lucide-react'
 import type { AppTheme } from '../themes'
 import { Tooltip } from './Tooltip'
 
 function getThemeIcon(themeId: string) {
   const id = themeId.toLowerCase()
   if (id.includes('claude')) return Sparkles
+  if (id.includes('terminal-paper')) return ScrollText
   if (id.includes('tokyohot') || id.includes('tokyo-hot') || id.includes('hot')) return Flame
   if (id.includes('tokyonight') || id.includes('tokyo-night') || id.includes('night')) return Moon
   return Palette

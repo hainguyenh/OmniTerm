@@ -33,6 +33,7 @@ import {
   SplitHandle,
   SplitPanel,
   Tabs,
+  useSplitReset,
   Tree,
   fileIconName,
   registerDropTarget,
@@ -516,19 +517,34 @@ export function useIncludedCount(): number {
   );
 }
 
+/** Persisted sizes (percent) of the changes and the commit area; one per tool window, not per project. */
+export const COMMIT_SPLIT_KEY = "omniterm.commit.layout";
+const COMMIT_SPLIT_DEFAULT = { changes: 62, commit: 38 };
+/** The toolbar, a Projects header and a few tree rows stay visible. */
+const COMMIT_CHANGES_MIN = "140px";
+/** The message box (a line plus its bar) and the Commit buttons stay visible. */
+const COMMIT_AREA_MIN = "120px";
+
 /**
  * The Commit tool window's Commit tab: changes with inclusion checkboxes above the
  * message.
  */
 function ChangesPanel() {
   const included = useIncludedCount();
+  const { groupRef, reset } = useSplitReset(COMMIT_SPLIT_KEY, COMMIT_SPLIT_DEFAULT);
   return (
-    <SplitGroup orientation="vertical" className={styles.split}>
-      <SplitPanel defaultSize="62%" minSize="20%">
+    <SplitGroup
+      orientation="vertical"
+      className={styles.split}
+      storageKey={COMMIT_SPLIT_KEY}
+      defaultLayout={COMMIT_SPLIT_DEFAULT}
+      groupRef={groupRef}
+    >
+      <SplitPanel id="changes" defaultSize={`${COMMIT_SPLIT_DEFAULT.changes}%`} minSize={COMMIT_CHANGES_MIN}>
         <ChangesTree mode="commit" />
       </SplitPanel>
-      <SplitHandle />
-      <SplitPanel defaultSize="38%" minSize="120px">
+      <SplitHandle aria-label={tx("Resize commit message")} onDoubleClick={reset} />
+      <SplitPanel id="commit" defaultSize={`${COMMIT_SPLIT_DEFAULT.commit}%`} minSize={COMMIT_AREA_MIN}>
         <CommitPanel included={included} />
       </SplitPanel>
     </SplitGroup>
@@ -766,172 +782,173 @@ export function ChangesTree({ mode }: { mode: "commit" | "local" | "dialog" }) {
         />
       </div>
       {mode !== "dialog" && <OperationBanner />}
-      {mode !== "local" && <CommitProjectPicker />}
-      <div
-        className={styles.treeWrap}
-        onKeyDownCapture={(e) => {
-          if (checkboxes && e.key === " " && !e.metaKey && !e.ctrlKey && selected.size) {
-            e.preventDefault();
-            e.stopPropagation();
-            toggle(selectedNodes());
-          } else if ((e.key === "Delete" || e.key === "Backspace") && !e.metaKey) {
-            const nodes = selectedNodes();
-            const group = nodes.find((x) => x.type === "group" && x.changelist);
-            const deletable = group ? [] : deletableFiles(nodes);
-            if (group?.changelist) {
+      <CommitProjectPicker enabled={mode !== "local"} resizable={mode === "commit"}>
+        <div
+          className={styles.treeWrap}
+          onKeyDownCapture={(e) => {
+            if (checkboxes && e.key === " " && !e.metaKey && !e.ctrlKey && selected.size) {
               e.preventDefault();
               e.stopPropagation();
-              void executeAction("vcs.changelist.delete", group.changelist);
-            } else if (deletable.length) {
-              e.preventDefault();
-              e.stopPropagation();
-              void deleteFiles(deletable);
+              toggle(selectedNodes());
+            } else if ((e.key === "Delete" || e.key === "Backspace") && !e.metaKey) {
+              const nodes = selectedNodes();
+              const group = nodes.find((x) => x.type === "group" && x.changelist);
+              const deletable = group ? [] : deletableFiles(nodes);
+              if (group?.changelist) {
+                e.preventDefault();
+                e.stopPropagation();
+                void executeAction("vcs.changelist.delete", group.changelist);
+              } else if (deletable.length) {
+                e.preventDefault();
+                e.stopPropagation();
+                void deleteFiles(deletable);
+              }
+            } else {
+              // IDEA: Ctrl+C copies the file names, Ctrl+Shift+C the absolute paths (#1877).
+              const stroke = strokeOf(e.nativeEvent);
+              const copy = stroke && normalizeBinding(macStroke(stroke));
+              if (copy === "Meta+C" || copy === "Shift+Meta+C") {
+                e.preventDefault();
+                e.stopPropagation();
+                copyChangePaths(selectedNodes(), copy === "Meta+C" ? "name" : "absolute");
+              }
             }
-          } else {
-            // IDEA: Ctrl+C copies the file names, Ctrl+Shift+C the absolute paths (#1877).
-            const stroke = strokeOf(e.nativeEvent);
-            const copy = stroke && normalizeBinding(macStroke(stroke));
-            if (copy === "Meta+C" || copy === "Shift+Meta+C") {
-              e.preventDefault();
-              e.stopPropagation();
-              copyChangePaths(selectedNodes(), copy === "Meta+C" ? "name" : "absolute");
+          }}
+        >
+          <Tree<ChangeNode>
+            handleRef={treeRef}
+            roots={roots}
+            getKey={(n) => n.key}
+            getLabel={nodeText}
+            getDirectory={(n) => (n.path && n.type !== "group" ? (n.type === "dir" ? n.path : dirname(n.path)) : null)}
+            getChildren={(n) => n.children}
+            rowClassName={(n) =>
+              n.type !== "group" && n.path && isTestFile(n.path, projectRoots) ? styles.testFile : undefined
             }
-          }
-        }}
-      >
-        <Tree<ChangeNode>
-          handleRef={treeRef}
-          roots={roots}
-          getKey={(n) => n.key}
-          getLabel={nodeText}
-          getDirectory={(n) => (n.path && n.type !== "group" ? (n.type === "dir" ? n.path : dirname(n.path)) : null)}
-          getChildren={(n) => n.children}
-          rowClassName={(n) =>
-            n.type !== "group" && n.path && isTestFile(n.path, projectRoots) ? styles.testFile : undefined
-          }
-          isExpandable={(n) => n.type !== "file"}
-          expanded={expanded}
-          onExpandedChange={(_next, node, open) =>
-            setCollapsed((c) => {
-              const s = new Set(c);
-              if (open) s.delete(node.key);
-              else s.add(node.key);
-              return s;
-            })
-          }
-          selected={selected}
-          onSelectionChange={(sel) => {
-            setSelected(sel);
-            const nodes = [...sel].map((k) => byKey.get(k)).filter((n): n is ChangeNode => !!n);
-            useCommit.setState({
-              selection: filesOf(nodes).map((f) => f.path),
-              selectionKeys: [...sel],
-              selectedList: nodes.find((n) => n.changelist)?.changelist ?? null,
-            });
-            followSelection(nodes);
-          }}
-          onActivate={(n) => openNode(n, roots, mode === "dialog")}
-          onJumpToSource={(n) => {
-            const file = n.type === "file" ? n : selectedNodes().find((x) => x.type === "file");
-            if (file?.path && file.kind !== "deleted") void editorService().openFile(file.path, { focus: true });
-          }}
-          onContextMenu={(node, sel, e: MouseEvent) => {
-            if (!node) return;
-            if (node.type === "group" && node.changelist) {
-              showContextMenu(e, listMenu(node.changelist, !!node.active, node.files));
-              return;
+            isExpandable={(n) => n.type !== "file"}
+            expanded={expanded}
+            onExpandedChange={(_next, node, open) =>
+              setCollapsed((c) => {
+                const s = new Set(c);
+                if (open) s.delete(node.key);
+                else s.add(node.key);
+                return s;
+              })
             }
-            const nodes = [...sel].map((k) => byKey.get(k)).filter((n): n is ChangeNode => !!n);
-            showContextMenu(e, nodeMenu(nodes.length ? nodes : [node], repos, { roots }));
-          }}
-          aria-label="Changes"
-          empty={
-            <span className={styles.empty}>
-              <T>No local changes</T>
-            </span>
-          }
-          renderNode={(n, st) => {
-            const agg = aggregateCheck(n.files, checks);
-            const label = (
-              <span
-                className={clsx(
-                  styles.label,
-                  n.type === "group" && styles.groupLabel,
-                  n.type === "group" && n.changelist && !n.active && styles.inactiveList,
-                )}
-                style={n.type === "file" && n.kind ? { color: KIND_COLOR[n.kind] } : undefined}
-                title={n.type === "file" && n.kind ? tx(KIND_LABEL[n.kind]) : undefined}
-              >
-                {nodeText(n)}
+            selected={selected}
+            onSelectionChange={(sel) => {
+              setSelected(sel);
+              const nodes = [...sel].map((k) => byKey.get(k)).filter((n): n is ChangeNode => !!n);
+              useCommit.setState({
+                selection: filesOf(nodes).map((f) => f.path),
+                selectionKeys: [...sel],
+                selectedList: nodes.find((n) => n.changelist)?.changelist ?? null,
+              });
+              followSelection(nodes);
+            }}
+            onActivate={(n) => openNode(n, roots, mode === "dialog")}
+            onJumpToSource={(n) => {
+              const file = n.type === "file" ? n : selectedNodes().find((x) => x.type === "file");
+              if (file?.path && file.kind !== "deleted") void editorService().openFile(file.path, { focus: true });
+            }}
+            onContextMenu={(node, sel, e: MouseEvent) => {
+              if (!node) return;
+              if (node.type === "group" && node.changelist) {
+                showContextMenu(e, listMenu(node.changelist, !!node.active, node.files));
+                return;
+              }
+              const nodes = [...sel].map((k) => byKey.get(k)).filter((n): n is ChangeNode => !!n);
+              showContextMenu(e, nodeMenu(nodes.length ? nodes : [node], repos, { roots }));
+            }}
+            aria-label="Changes"
+            empty={
+              <span className={styles.empty}>
+                <T>No local changes</T>
               </span>
-            );
-            // Pointer-driven (HTML5 drag and drop never reaches the Tauri webview):
-            // file and folder rows drag (unversioned ones onto a changelist, which
-            // adds them to Git); any row of a changelist takes dropped files into it.
-            const list = n.changelist;
-            const dnd = {
-              ...(list !== undefined && {
-                ref: (el: HTMLSpanElement | null) =>
-                  el
-                    ? registerDropTarget(el, {
-                        accepts: (type) => type === CHANGES_MIME,
-                        over: () => setDropTarget(list),
-                        leave: () => setDropTarget(null),
-                        drop: (data) => {
-                          setDropTarget(null);
-                          void addToChangelist(data.payload.split("\n"), list);
-                        },
-                      })
-                    : undefined,
-              }),
-              ...(n.type !== "group" &&
-                n.files.length > 0 && {
-                  onPointerDown: (e: PointerEvent<HTMLSpanElement>) => {
-                    const paths =
-                      selected.has(n.key) && selected.size > 1
-                        ? filesOf(selectedNodes()).map((f) => f.path)
-                        : n.files.map((f) => f.path);
-                    startPointerDrag(e, e.currentTarget, {
-                      type: CHANGES_MIME,
-                      payload: paths.map(stripSlash).join("\n"),
-                    });
-                  },
+            }
+            renderNode={(n, st) => {
+              const agg = aggregateCheck(n.files, checks);
+              const label = (
+                <span
+                  className={clsx(
+                    styles.label,
+                    n.type === "group" && styles.groupLabel,
+                    n.type === "group" && n.changelist && !n.active && styles.inactiveList,
+                  )}
+                  style={n.type === "file" && n.kind ? { color: KIND_COLOR[n.kind] } : undefined}
+                  title={n.type === "file" && n.kind ? tx(KIND_LABEL[n.kind]) : undefined}
+                >
+                  {nodeText(n)}
+                </span>
+              );
+              // Pointer-driven (HTML5 drag and drop never reaches the Tauri webview):
+              // file and folder rows drag (unversioned ones onto a changelist, which
+              // adds them to Git); any row of a changelist takes dropped files into it.
+              const list = n.changelist;
+              const dnd = {
+                ...(list !== undefined && {
+                  ref: (el: HTMLSpanElement | null) =>
+                    el
+                      ? registerDropTarget(el, {
+                          accepts: (type) => type === CHANGES_MIME,
+                          over: () => setDropTarget(list),
+                          leave: () => setDropTarget(null),
+                          drop: (data) => {
+                            setDropTarget(null);
+                            void addToChangelist(data.payload.split("\n"), list);
+                          },
+                        })
+                      : undefined,
                 }),
-            };
-            return (
-              <span
-                className={clsx(styles.nodeRow, n.type === "group" && dropTarget === n.changelist && styles.dropTarget)}
-                {...dnd}
-              >
-                {checkboxes && (
-                  <CheckMark
-                    checked={agg.checked}
-                    indeterminate={agg.indeterminate}
-                    label={tx`Include ${n.label} in commit`}
-                    onToggle={() => toggle(selected.has(n.key) && selected.size > 1 ? selectedNodes() : [n])}
-                  />
-                )}
-                {n.type === "group" ? null : (
-                  <Icon
-                    name={n.type === "dir" ? (st.expanded ? "folder-open" : "folder") : fileIconName(n.label)}
-                    size={16}
-                    className={styles.icon}
-                  />
-                )}
-                {label}
-                {n.type === "group" && <span className={styles.detail}>{fileCount(n.files.length)}</span>}
-                {!staging && n.type === "file" && n.files[0] && isPartiallyStaged(n.files[0]) && (
-                  <span className={styles.partial} title={tx("Partially staged: only staged hunks are committed")}>
-                    <T>partial</T>
-                  </span>
-                )}
-                {n.detail && <span className={styles.detail}>{n.detail}</span>}
-                {staging && <StageButton node={n} />}
-              </span>
-            );
-          }}
-        />
-      </div>
+                ...(n.type !== "group" &&
+                  n.files.length > 0 && {
+                    onPointerDown: (e: PointerEvent<HTMLSpanElement>) => {
+                      const paths =
+                        selected.has(n.key) && selected.size > 1
+                          ? filesOf(selectedNodes()).map((f) => f.path)
+                          : n.files.map((f) => f.path);
+                      startPointerDrag(e, e.currentTarget, {
+                        type: CHANGES_MIME,
+                        payload: paths.map(stripSlash).join("\n"),
+                      });
+                    },
+                  }),
+              };
+              return (
+                <span
+                  className={clsx(styles.nodeRow, n.type === "group" && dropTarget === n.changelist && styles.dropTarget)}
+                  {...dnd}
+                >
+                  {checkboxes && (
+                    <CheckMark
+                      checked={agg.checked}
+                      indeterminate={agg.indeterminate}
+                      label={tx`Include ${n.label} in commit`}
+                      onToggle={() => toggle(selected.has(n.key) && selected.size > 1 ? selectedNodes() : [n])}
+                    />
+                  )}
+                  {n.type === "group" ? null : (
+                    <Icon
+                      name={n.type === "dir" ? (st.expanded ? "folder-open" : "folder") : fileIconName(n.label)}
+                      size={16}
+                      className={styles.icon}
+                    />
+                  )}
+                  {label}
+                  {n.type === "group" && <span className={styles.detail}>{fileCount(n.files.length)}</span>}
+                  {!staging && n.type === "file" && n.files[0] && isPartiallyStaged(n.files[0]) && (
+                    <span className={styles.partial} title={tx("Partially staged: only staged hunks are committed")}>
+                      <T>partial</T>
+                    </span>
+                  )}
+                  {n.detail && <span className={styles.detail}>{n.detail}</span>}
+                  {staging && <StageButton node={n} />}
+                </span>
+              );
+            }}
+          />
+        </div>
+      </CommitProjectPicker>
     </div>
   );
 }

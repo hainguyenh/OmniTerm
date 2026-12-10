@@ -313,6 +313,11 @@ pub fn import_configs(
     import::import(root, source, existing, &process::inherited_env())
 }
 
+/// The runnable `.vscode/launch.json` configurations of each folder in `roots`, per folder.
+pub fn launch_profiles(roots: &[PathBuf]) -> Vec<import::LaunchProfiles> {
+    import::launch_profiles(roots, &process::inherited_env())
+}
+
 /// Path of the user run configuration file for `root`.
 pub fn user_configs_path(root: &Path) -> PathBuf {
     config::config_path(root)

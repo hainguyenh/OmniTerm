@@ -8,8 +8,8 @@ const WITH_SELECTION = [
 ] as const
 
 const DOUBLE_PRESS = [
+  { value: 'none', label: 'Interrupt again (keep pane)' },
   { value: 'close', label: 'Close session' },
-  { value: 'none', label: 'Do nothing' },
 ] as const
 
 /** Label column + control column, after the prototype's `.form` grid. */

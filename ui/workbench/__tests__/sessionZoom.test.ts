@@ -24,6 +24,14 @@ describe('session zoom', () => {
     expect(autoZoom('2', { width: 400, height: 300 })).toBe(1)
   })
 
+  it('zooms "All columns" by the panes it actually has, each one as narrow as the window allows', () => {
+    const area = { width: 1600, height: 960 }
+    expect(hasZoom('cols', 3)).toBe(false)
+    expect(hasZoom('cols', 5)).toBe(true)
+    // Five side by side are narrower than a 3 × 2 grid's panes.
+    expect(autoZoom('cols', area, 5)).toBeLessThanOrEqual(autoZoom('3x2', area))
+  })
+
   it('shrinks grids in proportion to the pane size the window gives', () => {
     const wide = autoZoom('2x2', { width: REFERENCE_PANE.width * 2, height: REFERENCE_PANE.height * 2 })
     const narrow = autoZoom('2x2', { width: REFERENCE_PANE.width, height: REFERENCE_PANE.height })
