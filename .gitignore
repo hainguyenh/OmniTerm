@@ -59,3 +59,7 @@ push-hainguyenh.*
 target/
 !crates/ide-ssh/src/target/
 cov-html7/
+
+# Handoff files
+*handoff*.md
+*HANDOFF*.md
