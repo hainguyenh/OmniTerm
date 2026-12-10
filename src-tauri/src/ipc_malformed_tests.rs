@@ -56,6 +56,14 @@ fn ipc_rejects_mistyped_arguments_before_any_command_body_runs() {
             "export_claude_transcript",
             json!({ "profileDir": "/x", "sessionId": 1 }),
         ),
+        (
+            "claude_session_stats",
+            json!({ "profileDir": "/x", "sessionId": 1 }),
+        ),
+        (
+            "claude_subagent_transcript",
+            json!({ "profileDir": "/x", "sessionId": "s", "agentId": "a", "offset": "0" }),
+        ),
         ("agent_sessions_save", json!({})),
         ("agent_session_files_delete", json!({ "ids": "all" })),
         ("agent_quota_fetch_usage", json!({})),

@@ -20,6 +20,8 @@ export interface PanePresence {
   agent: AgentBrand
   profileName: string
   launcher?: string
+  /** The agent's profile directory, as the process scan reported it (where its session files live). */
+  profileDir?: string
   pid: number
   startTime: number
   /** The resolved Claude session id, once its session file exists. */
@@ -50,7 +52,7 @@ function samePresence(a: PanePresence | undefined, b: PanePresence | undefined):
   if (a === b) return true
   if (!a || !b) return false
   return a.agent === b.agent && a.profileName === b.profileName && a.launcher === b.launcher
-    && a.pid === b.pid && a.startTime === b.startTime && a.claudeSessionId === b.claudeSessionId
+    && a.profileDir === b.profileDir && a.pid === b.pid && a.startTime === b.startTime && a.claudeSessionId === b.claudeSessionId
     && a.agentSessionId === b.agentSessionId && a.modelInfo?.display === b.modelInfo?.display
     && a.launchCwd === b.launchCwd
 }

@@ -17,8 +17,13 @@ vi.mock('../../../ide/workbench/contributions', async (importOriginal) => ({
 }))
 vi.mock('../sessionTabActions', () => ({ showSessionTab: mocks.showSessionTab }))
 vi.mock('../sessionToolbar', () => ({ activeSessionId: () => null }))
+const chatTabs = vi.hoisted(() => ({ activeChatTask: vi.fn((): string | null => null) }))
+vi.mock('../chatViewTabs', () => chatTabs)
 
+import { resetChatViewLinksForTests, setChatViewLink } from '../chatViewLinks'
 import { sendMentionsToAgentSession } from '../sendToAgentSession'
+
+const SESSION = '0f8fad5b-d9cb-469f-a165-70867728950e'
 
 interface Notice {
   title: string
@@ -32,6 +37,9 @@ const session = (id: string): SessionInfo => ({
 let localInput: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
+  localStorage.clear()
+  resetChatViewLinksForTests()
+  chatTabs.activeChatTask.mockReturnValue(null)
   localInput = vi.fn(async () => {})
   mockOmnitermAPI({ connect: { localInput } })
   useSessionBridge.setState({ sessions: [session('shell'), session('agent')] })
@@ -92,6 +100,41 @@ describe('sendMentionsToAgentSession', () => {
     sendMentionsToAgentSession(['@src'], vi.fn())
 
     expect(localInput).toHaveBeenCalledWith('agent', expect.stringContaining('@src '))
+  })
+
+  it('sends to the chat composer when the target pane is in chat mode', () => {
+    // The pane handed its Claude session to the chat: its CLI has exited, so no process runs there.
+    setChatViewLink('agent', { taskId: 'task1', sessionId: SESSION, profileDir: 'C:/p', showing: 'chat' })
+    const toComposer = vi.fn()
+
+    expect(sendMentionsToAgentSession(['@src'], toComposer)).toBe(true)
+
+    expect(toComposer).toHaveBeenCalledWith('task1')
+    expect(localInput).not.toHaveBeenCalled()
+    expect(mocks.notify).not.toHaveBeenCalled()
+  })
+
+  it("sends to the active pane chat before another pane's running agent", () => {
+    setPanePresence({ shell: { agent: 'claude', profileName: 'claude', pid: 1, startTime: 1 } })
+    setChatViewLink('agent', { taskId: 'task1', sessionId: SESSION, profileDir: 'C:/p', showing: 'chat' })
+    chatTabs.activeChatTask.mockReturnValue('task1')
+    const toComposer = vi.fn()
+
+    sendMentionsToAgentSession(['@src'], toComposer)
+
+    expect(toComposer).toHaveBeenCalledWith('task1')
+    expect(localInput).not.toHaveBeenCalled()
+  })
+
+  it('types into the terminal again once the pane is back from its chat', () => {
+    setChatViewLink('agent', { taskId: 'task1', sessionId: SESSION, profileDir: 'C:/p', showing: 'terminal' })
+    setPanePresence({ agent: { agent: 'claude', profileName: 'claude', pid: 1, startTime: 1 } })
+    const toComposer = vi.fn()
+
+    sendMentionsToAgentSession(['@src'], toComposer)
+
+    expect(localInput).toHaveBeenCalledWith('agent', expect.stringContaining('@src '))
+    expect(toComposer).not.toHaveBeenCalled()
   })
 
   it('sends nothing for no mentions', () => {

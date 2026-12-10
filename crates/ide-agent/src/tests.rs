@@ -27,9 +27,9 @@ fn permission_shows_the_script_inside_a_shell_wrapper() {
 
 /// Says "Hi", edits a file, asks to run a command and reports what it was allowed.
 #[derive(Default)]
-struct FakeAgent {
+pub(crate) struct FakeAgent {
     /// Every connection's agent side, kept open.
-    servers: Mutex<Vec<Peer>>,
+    pub(crate) servers: Mutex<Vec<Peer>>,
     calls: Mutex<Vec<String>>,
     permission_replies: Mutex<Vec<Value>>,
     /// Without `loadSession` (a session lives only as long as its process).

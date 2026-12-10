@@ -14,7 +14,7 @@ import { useProjectFilterStore } from '../../projectFilterStore'
 import { useShellPanels } from '../../shellPanelsStore'
 import { EmptyPaneLauncher } from '../EmptyPaneLauncher'
 
-vi.mock('../../../features/agent-quota/agentQuotaAPI', () => ({ listAgentProfiles: () => Promise.resolve([]) }))
+vi.mock('../../../features/agent-quota/agentQuotaAPI', () => ({ listAgentProfiles: () => Promise.resolve([]), scanAgentProfiles: () => Promise.resolve([]) }))
 
 const workspaces = [
   {

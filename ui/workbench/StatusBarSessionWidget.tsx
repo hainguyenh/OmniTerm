@@ -5,6 +5,7 @@ import MetricsChips from '../components/SessionMetricsChips'
 import { useTabs } from '../ide/editor/core/controller'
 import { usePanePresence } from '../utils/agentPresenceStore'
 
+import { ClaudeModelButton } from './ClaudeModelButton'
 import { useSessionBridge } from './sessions/sessionBridge'
 import { parseSessionInput } from './sessions/sessionInput'
 import { useSessionLive } from './sessions/sessionLive'
@@ -12,8 +13,9 @@ import { useSessionLive } from './sessions/sessionLive'
 const action = 'inline-flex items-center gap-1 px-1.5 rounded text-[11px] hover:bg-[var(--theme-hover-bg)]'
 
 /**
- * Status bar widget that follows the active session tab: its agent's model, how a remote link is doing,
- * and reconnect/disconnect. Where it runs is the navigation bar's (`project › folder › shell`, see
+ * Status bar widget that follows the active session tab: its agent's model (for Claude Code the one
+ * really running, with its effort and a running sub-agent count; click for the details popover), how a
+ * remote link is doing, and reconnect/disconnect. Where it runs is the navigation bar's (`project › folder › shell`, see
  * `sessionPlaces`) and the branch the title bar's, as in IDEA; the widget shows nothing while the
  * active tab is not a session.
  */
@@ -33,7 +35,9 @@ export function StatusBarSessionWidget() {
   return (
     <div className="inline-flex items-center gap-2 min-w-0" data-testid="status-bar-session" data-session={sessionId}>
       <FrozenSessionStatus sessionId={sessionId} />
-      {presence?.modelInfo && (
+      {presence?.agent === 'claude' && presence.profileDir && presence.claudeSessionId ? (
+        <ClaudeModelButton profileDir={presence.profileDir} sessionId={presence.claudeSessionId} label={presence.modelInfo?.display} />
+      ) : presence?.modelInfo && (
         <span className="inline-flex items-center gap-1 font-mono" title={`AI Agent Model: ${presence.modelInfo.display}`}>
           <Sparkles className="w-3 h-3 text-theme-accent" />
           {presence.modelInfo.display}

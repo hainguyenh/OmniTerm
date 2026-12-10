@@ -338,6 +338,10 @@ struct TaskFile {
     /// The user named the task: its agent's own title updates no longer replace it.
     #[serde(default, skip_serializing_if = "is_false")]
     title_renamed: bool,
+    /// Environment variables this task's agent starts with on top of its provider's
+    /// (an imported Claude session's `CLAUDE_CONFIG_DIR`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    env: BTreeMap<String, String>,
 }
 
 struct TaskState {
@@ -356,6 +360,8 @@ struct TaskState {
     /// the like), as it sent them: unlike a turn they outlive it, so an idle release
     /// waits for the last one. A (re)started process runs nothing yet.
     background_tasks: Vec<Value>,
+    /// See `TaskFile::env`.
+    env: BTreeMap<String, String>,
 }
 
 /// A running agent and its session.
@@ -612,16 +618,51 @@ impl AgentManager {
     }
 
     /// Imports an external session as a task: its first turn loads and replays it (#312).
-    pub fn import_session(&self, provider: &str, session_id: &str) -> IdeResult<AgentTask> {
+    ///
+    /// With `config_dir` (Claude Code only) the session is looked up in that Claude
+    /// configuration directory and every launch of the task runs with
+    /// `CLAUDE_CONFIG_DIR` set to it, so it stays under the account that started it.
+    pub fn import_session(&self, provider: &str, session_id: &str, config_dir: Option<&Path>) -> IdeResult<AgentTask> {
         if !matches!(provider, "claude" | "codex") {
             return Err(IdeError::invalid(format!("cannot import {provider} sessions")));
         }
         let spec = self.shared.spec(provider).ok_or_else(|| IdeError::invalid(format!("unknown agent {provider}")))?;
+        let mut env = BTreeMap::new();
+        if let Some(dir) = config_dir {
+            if provider != "claude" {
+                return Err(IdeError::invalid("only Claude Code sessions take a configuration directory"));
+            }
+            // A bare UUID: Claude Code names transcripts by it, and nothing else may reach a path.
+            if uuid::Uuid::try_parse(session_id).is_err() {
+                return Err(IdeError::invalid(format!("not a Claude Code session id: {session_id}")));
+            }
+            if !dir.is_absolute() || !dir.is_dir() {
+                return Err(IdeError::invalid(format!(
+                    "the Claude configuration directory {} does not exist",
+                    dir.display()
+                )));
+            }
+            env.insert("CLAUDE_CONFIG_DIR".to_owned(), dir.to_string_lossy().into_owned());
+        }
+        if config_dir.is_some() {
+            // A pane hands the same session over again (its earlier link was lost, or a new pane
+            // resumed it): the task already holding it under this account continues it.
+            let held = self.tasks.read().values().find_map(|t| {
+                let s = t.state.lock();
+                (s.session_id.as_deref() == Some(session_id) && s.env == env).then(|| s.task.clone())
+            });
+            if let Some(task) = held {
+                return Ok(task);
+            }
+        }
         if self.imported_session_ids().contains(session_id) {
             return Err(IdeError::invalid("that session is already a task"));
         }
-        let found = self
-            .external_sessions()
+        let sessions = match config_dir {
+            Some(dir) => external::claude_sessions(dir),
+            None => self.external_sessions(),
+        };
+        let found = sessions
             .into_iter()
             .find(|s| s.provider == provider && s.session_id == session_id)
             .ok_or_else(|| IdeError::not_found(format!("unknown {provider} session {session_id}")))?;
@@ -664,6 +705,7 @@ impl AgentManager {
             subagents: Vec::new(),
             pending_rollback: 0,
             title_renamed: true,
+            env,
         };
         let handle = Task::restore(file, self.shared.clone());
         self.tasks.write().insert(task.id.clone(), handle.clone());
@@ -773,6 +815,7 @@ impl AgentManager {
             subagents: Vec::new(),
             pending_rollback: 0,
             title_renamed: false,
+            env: BTreeMap::new(),
         };
         let handle = Task::restore(file, self.shared.clone());
         handle.state.lock().busy = true;
@@ -984,6 +1027,8 @@ impl AgentManager {
                 subagents: s.conversation.saved_subagents(),
                 pending_rollback: total - keep,
                 title_renamed: s.title_renamed,
+                // A copy of an imported session stays under the same account.
+                env: s.env.clone(),
             }
         };
         let task = Task::restore(file, self.shared.clone());
@@ -1333,6 +1378,7 @@ impl Task {
                 title_renamed: file.title_renamed,
                 busy: false,
                 background_tasks: Vec::new(),
+                env: file.env,
             }),
             live: Mutex::new(None),
             connecting: tokio::sync::Mutex::new(()),
@@ -1445,6 +1491,7 @@ impl Task {
                 subagents: s.conversation.saved_subagents(),
                 pending_rollback: s.pending_rollback,
                 title_renamed: s.title_renamed,
+                env: s.env.clone(),
             })
         };
         let path = self.shared.paths.store_dir.join(format!("{}.json", self.id));
@@ -1741,11 +1788,14 @@ impl Task {
         {
             return Ok(live);
         }
-        let (provider_id, cwd, saved) = {
+        let (provider_id, cwd, saved, env) = {
             let s = self.state.lock();
-            (s.task.provider.clone(), s.task.cwd.0.clone(), s.session_id.clone())
+            (s.task.provider.clone(), s.task.cwd.0.clone(), s.session_id.clone(), s.env.clone())
         };
-        let spec = self.shared.spec(&provider_id).ok_or_else(|| format!("unknown agent {provider_id}"))?;
+        let mut spec = self.shared.spec(&provider_id).ok_or_else(|| format!("unknown agent {provider_id}"))?;
+        // The task's own variables win over the provider's (its account, for an import).
+        spec.env.retain(|(k, _)| !env.contains_key(k));
+        spec.env.extend(env);
         let launch_cwd = cwd.clone();
         let spec = tokio::task::spawn_blocking(move || spec.resolve_for_launch(&launch_cwd))
             .await
@@ -2564,6 +2614,8 @@ mod replay;
 mod replay_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod import_tests;
 
 // The desktop advertises its relay only while the built-in server is listening.
 static MCP_EXECUTABLE: parking_lot::RwLock<Option<std::path::PathBuf>> = parking_lot::RwLock::new(None);

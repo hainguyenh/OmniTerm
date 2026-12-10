@@ -49,7 +49,7 @@ describe("Send to Agent from the Project view", () => {
 
   it("hands the sink a way to add the references to the chat composer instead", () => {
     openProject();
-    let toComposer: (() => void) | undefined;
+    let toComposer: ((task?: string) => void) | undefined;
     const release = setReferenceSink((_mentions, fallback) => {
       toComposer = fallback;
       return true;
@@ -58,7 +58,10 @@ describe("Send to Agent from the Project view", () => {
       sendPaths([`${ROOT}/src`]);
       expect(addReferences).not.toHaveBeenCalled();
       toComposer?.();
-      expect(addReferences).toHaveBeenCalledWith([{ path: `${ROOT}/src`, rel: "src", mention: "@src" }]);
+      expect(addReferences).toHaveBeenCalledWith([{ path: `${ROOT}/src`, rel: "src", mention: "@src" }], undefined);
+      // A pane showing its agent as a chat: that task's composer.
+      toComposer?.("task1");
+      expect(addReferences).toHaveBeenLastCalledWith([{ path: `${ROOT}/src`, rel: "src", mention: "@src" }], "task1");
     } finally {
       release();
     }

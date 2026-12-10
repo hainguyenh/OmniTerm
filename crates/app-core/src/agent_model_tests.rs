@@ -193,3 +193,48 @@ fn claude_falls_back_to_dot_claude_json_and_none_without_a_model() {
 fn unknown_agent_without_a_profile_dir_resolves_to_none() {
     assert!(resolve_agent_model("copilot", None, None).is_none());
 }
+
+#[test]
+fn the_one_million_context_suffix_does_not_change_the_model_name() {
+    assert_eq!(format_model_name("opus[1m]"), "Claude Opus");
+    assert_eq!(format_model_name("sonnet[1m]"), "Claude Sonnet");
+}
+
+#[test]
+fn a_claude_session_reports_its_transcript_model_and_falls_back_to_settings() {
+    let dir = tempdir().expect("tempdir");
+    fs::write(dir.path().join("settings.json"), r#"{"model": "opus"}"#).expect("write settings");
+    let session = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    let project = dir.path().join("projects").join("D--work");
+    fs::create_dir_all(&project).expect("create project dir");
+    let registry = StatsRegistry::default();
+    let ask = |session_id: Option<&str>| {
+        resolve_agent_model_for_session("claude", Some(dir.path()), None, session_id, &registry)
+            .expect("a model")
+    };
+
+    // No transcript yet: the configured alias.
+    assert_eq!(ask(Some(session)).display, "Claude Opus");
+
+    let reply = serde_json::json!({
+        "type": "assistant",
+        "effort": "medium",
+        "message": { "id": "m1", "model": "claude-opus-5-5", "usage": { "input_tokens": 5 } },
+    });
+    fs::write(
+        project.join(format!("{session}.jsonl")),
+        format!("{reply}\n"),
+    )
+    .expect("write transcript");
+
+    let live = ask(Some(session));
+    assert_eq!(live.model, "Opus 5.5");
+    assert_eq!(live.display, "Opus 5.5 - Medium");
+    assert_eq!(ask(None).display, "Claude Opus", "no session id: settings");
+    // Other agents never read Claude transcripts.
+    fs::write(dir.path().join("config.toml"), "model = \"gpt-5\"\n").expect("write codex config");
+    let codex =
+        resolve_agent_model_for_session("codex", Some(dir.path()), None, Some(session), &registry)
+            .expect("codex model");
+    assert_eq!(codex.display, "GPT-5");
+}

@@ -24,9 +24,9 @@ function relOf(path: string): string | null {
  * OmniTerm: where references go first. Its agents are CLIs in terminal sessions, so the host
  * types the `@` mentions into the running agent; `false` leaves them to the chat composer.
  * `toComposer` adds them to the chat composer, for a sink that lets the user choose it (when no
- * agent session runs, for example).
+ * agent session runs, for example), or to task `task`'s composer (a pane showing its agent as a chat).
  */
-export type ReferenceSink = (mentions: readonly string[], toComposer: () => void) => boolean;
+export type ReferenceSink = (mentions: readonly string[], toComposer: (task?: string) => void) => boolean;
 
 let referenceSink: ReferenceSink | null = null;
 
@@ -40,7 +40,7 @@ export function setReferenceSink(sink: ReferenceSink): () => void {
 type Reference = Parameters<typeof addReferences>[0][number];
 
 function send(refs: Reference[]): void {
-  if (referenceSink?.(refs.map((ref) => ref.mention), () => addReferences(refs))) return;
+  if (referenceSink?.(refs.map((ref) => ref.mention), (task) => addReferences(refs, task))) return;
   addReferences(refs);
 }
 

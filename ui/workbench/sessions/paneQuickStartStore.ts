@@ -2,6 +2,9 @@ import { create } from 'zustand'
 
 import { useTabs } from '../../ide/editor/core/controller'
 import { setActivePane } from '../../ide/editor/core/model/tabs'
+import { selectedWorkspaceId, useWorkspaceStore } from '../../platform/workspaceStore'
+import { quickStartProjects } from '../../utils/sessionQuickStart'
+import { useShellPanels } from '../shellPanelsStore'
 
 /** The action of an empty pane's "New session…" button. */
 export const NEW_SESSION_IN_PANE = 'omniterm.newSessionInPane'
@@ -33,6 +36,22 @@ function anchorOf(paneId: string): { x: number; y: number } {
 export function openPaneQuickStart(): void {
   const paneId = useTabs.getState().activePane
   usePaneQuickStart.setState({ target: { paneId, at: anchorOf(paneId) } })
+}
+
+/**
+ * A bare "new session" request (the pane's "+", Ctrl+N, the command palette) in a workspace of
+ * several folders asks which folder first: opens the picker for the active pane and returns true.
+ * With one folder (or no workspace) it opens nothing and returns false, so the session starts at
+ * once as it always has.
+ */
+export function openPaneQuickStartForFolders(): boolean {
+  const workspaces = useShellPanels.getState().sessions?.workspaces
+  const workspaceId = selectedWorkspaceId(useWorkspaceStore.getState().selection)
+  if (!workspaces || !workspaceId) return false
+  const folders = quickStartProjects(workspaces.filter((workspace) => workspace.id === workspaceId))
+  if (folders.length < 2) return false
+  openPaneQuickStart()
+  return true
 }
 
 export function closePaneQuickStart(): void {

@@ -195,3 +195,32 @@ fn timestamps_without_a_clock_or_utc_marker_are_kept() {
         "2026-09-30 08:15:02"
     );
 }
+
+#[test]
+fn sub_agent_chunks_include_sidechain_records_and_continue_the_speaker() {
+    let first = lines(&[
+        json!({ "type": "user", "isSidechain": true, "message": { "content": "Explore the repo" } }),
+        json!({ "type": "assistant", "isSidechain": true, "message": { "content": [{ "type": "text", "text": "Looking." }] } }),
+    ]);
+    let second = lines(&[
+        json!({ "type": "assistant", "isSidechain": true, "message": { "content": [{ "type": "tool_use", "name": "Read", "input": { "file_path": "a.rs" } }] } }),
+        json!({ "type": "user", "isSidechain": true, "isMeta": true, "message": { "content": "meta noise" } }),
+    ]);
+
+    let (head, speaker) = render_subagent_chunk(&first, None);
+    let (tail, speaker_after) = render_subagent_chunk(&second, speaker.as_deref());
+
+    assert_eq!(
+        head,
+        "## User\n\nExplore the repo\n\n## Claude\n\nLooking.\n\n"
+    );
+    assert_eq!(speaker.as_deref(), Some("claude"));
+    assert_eq!(
+        tail, "[tool: Read] a.rs\n\n",
+        "same speaker, no new heading"
+    );
+    assert_eq!(speaker_after.as_deref(), Some("claude"));
+    let (empty, kept) = render_subagent_chunk("", Some("user"));
+    assert_eq!((empty.as_str(), kept.as_deref()), ("", Some("user")));
+    assert_eq!(render_subagent_chunk("", Some("bogus")).1, None);
+}

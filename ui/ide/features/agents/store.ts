@@ -734,12 +734,36 @@ export async function refreshExternalSessions() {
 
 /** Imports an external session as a task and opens it: its first turn loads it (#312). */
 export async function importExternalSession(provider: string, sessionId: string) {
-  const task = await call(commands.agentImportSession(provider, sessionId));
+  const task = await importSessionTask(provider, sessionId, null);
+  openTask(task.id);
+}
+
+/**
+ * Imports an external session as a task without opening it. With `configDir` (a Claude
+ * configuration directory) the task runs under that account: OmniTerm's chat view of a pane.
+ */
+export async function importSessionTask(
+  provider: string,
+  sessionId: string,
+  configDir: string | null,
+): Promise<AgentTask> {
+  const task = await call(commands.agentImportSession(provider, sessionId, configDir));
   useAgents.setState((s) => ({
     tasks: s.tasks.has(task.id) ? s.tasks : new Map(s.tasks).set(task.id, task),
     external: s.external.filter((e) => !(e.provider === provider && e.sessionId === sessionId)),
   }));
-  openTask(task.id);
+  return task;
+}
+
+/** Opens the task as an editor tab in the active pane, wherever conversations usually open. */
+export function openTaskTab(task: string) {
+  useAgents.setState({ lastTask: task, homeOpen: false, lastComposer: task });
+  openTaskInEditor(task);
+}
+
+/** Closes the task's editor tab; false when it stayed open. */
+export async function closeTaskTab(task: string): Promise<boolean> {
+  return (await editorService().closeInput?.(sessionKey(task))) !== false;
 }
 
 function remember(text: string) {
@@ -904,11 +928,12 @@ function activeComposerKey(): string {
 
 /**
  * Adds `@file` references (with an optional line range) to the composer on show (else the one
- * typed in last) and shows it: IDEA-style "send this to the chat".
+ * typed in last) and shows it: IDEA-style "send this to the chat". With `target`, that task's
+ * composer instead.
  */
-export function addReferences(refs: Array<{ path: string; rel: string; mention: string }>) {
+export function addReferences(refs: Array<{ path: string; rel: string; mention: string }>, target?: string) {
   const s = useAgents.getState();
-  const key = activeComposerKey();
+  const key = target && s.tasks.has(target) ? target : activeComposerKey();
   const task = key === HOME ? null : s.tasks.get(key)!;
   const current = composerDraft(key);
   // A worktree task sees the same files under its own directory.

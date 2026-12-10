@@ -90,6 +90,130 @@ fn ipc_session_store_round_trips_objects_and_refuses_other_documents() {
 }
 
 #[test]
+fn ipc_session_stats_and_sub_agent_viewer_read_the_transcripts_without_touching_them() {
+    let fixture = IpcApp::new();
+    let profile = tempfile::tempdir().expect("profile dir");
+    let profile_dir = profile.path().to_string_lossy().into_owned();
+    let project = profile.path().join("projects").join("D--work-proj");
+    let subagents = project.join(SESSION_UUID).join("subagents");
+    fs::create_dir_all(&subagents).expect("sub-agent dir");
+    let reply = |role: &str| {
+        json!({
+            "type": role,
+            "isSidechain": true,
+            "effort": "high",
+            "message": {
+                "id": "m1",
+                "model": "claude-sonnet-5-5",
+                "stop_reason": "end_turn",
+                "content": [{ "type": "text", "text": "Found it." }],
+                "usage": { "input_tokens": 2, "cache_read_input_tokens": 8 },
+            },
+        })
+        .to_string()
+    };
+    let main = project.join(format!("{SESSION_UUID}.jsonl"));
+    fs::write(
+        &main,
+        format!(
+            "{}\n",
+            reply("assistant").replace(",\"isSidechain\":true", "")
+        ),
+    )
+    .expect("main transcript");
+    let child = subagents.join("agent-abc123.jsonl");
+    fs::write(&child, format!("{}\n", reply("assistant"))).expect("sub-agent transcript");
+    fs::write(
+        subagents.join("agent-abc123.meta.json"),
+        r#"{ "description": "Find the bug", "agentType": "Explore" }"#,
+    )
+    .expect("sub-agent meta");
+    let before = (
+        fs::read(&main).expect("read main"),
+        fs::read(&child).expect("read child"),
+    );
+
+    let stats = fixture.ok(
+        "claude_session_stats",
+        json!({ "profileDir": profile_dir, "sessionId": SESSION_UUID }),
+    );
+    assert_eq!(stats["display"], "Sonnet 5.5 - High");
+    assert_eq!(stats["context"]["tokens"], 10);
+    assert_eq!(stats["cache"]["lastTurn"], 0.8);
+    assert_eq!(stats["subAgents"][0]["agentId"], "abc123");
+    assert_eq!(stats["subAgents"][0]["state"], "finished");
+    assert_eq!(stats["subAgents"][0]["description"], "Find the bug");
+
+    let chunk = fixture.ok(
+        "claude_subagent_transcript",
+        json!({
+            "profileDir": profile_dir,
+            "sessionId": SESSION_UUID,
+            "agentId": "abc123",
+            "offset": 0,
+            "speaker": null,
+        }),
+    );
+    assert_eq!(chunk["text"], "## Claude\n\nFound it.\n\n");
+    assert_eq!(chunk["speaker"], "claude");
+    assert_eq!(
+        (
+            fs::read(&main).expect("read main"),
+            fs::read(&child).expect("read child")
+        ),
+        before,
+        "viewing never modifies a transcript"
+    );
+}
+
+#[test]
+fn ipc_session_stats_commands_refuse_bad_sessions_and_unsafe_agent_ids() {
+    let fixture = IpcApp::new();
+    let profile = tempfile::tempdir().expect("profile dir");
+    let profile_dir = profile.path().to_string_lossy().into_owned();
+
+    for (dir, id) in [(profile_dir.as_str(), "../../etc"), ("", SESSION_UUID)] {
+        assert_eq!(
+            fixture.error(
+                "claude_session_stats",
+                json!({ "profileDir": dir, "sessionId": id }),
+            ),
+            "Invalid Claude session."
+        );
+    }
+    assert_eq!(
+        fixture.ok(
+            "claude_session_stats",
+            json!({ "profileDir": profile_dir, "sessionId": SESSION_UUID }),
+        ),
+        Value::Null,
+        "no transcript yet"
+    );
+    let request = |agent_id: &str| {
+        json!({
+            "profileDir": profile_dir,
+            "sessionId": SESSION_UUID,
+            "agentId": agent_id,
+            "offset": 0,
+        })
+    };
+    assert_eq!(
+        fixture.error("claude_subagent_transcript", request("abc")),
+        "Session file not found."
+    );
+
+    let project = profile.path().join("projects").join("D--work-proj");
+    fs::create_dir_all(&project).expect("project dir");
+    fs::write(project.join(format!("{SESSION_UUID}.jsonl")), "{}\n").expect("session file");
+    fs::write(project.join("secret.jsonl"), "{}\n").expect("sibling file");
+    let refused = fixture.error("claude_subagent_transcript", request("../../secret"));
+    assert!(refused
+        .as_str()
+        .expect("error text")
+        .starts_with("Sub-agent transcript failed:"));
+}
+
+#[test]
 fn ipc_resolves_the_agent_model_from_the_profile_settings() {
     let fixture = IpcApp::new();
     let profile = tempfile::tempdir().expect("profile dir");

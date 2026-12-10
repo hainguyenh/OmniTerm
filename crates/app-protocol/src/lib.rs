@@ -3,6 +3,7 @@
 //! Pure Ser/De structs and enums shared across the desktop adapter, the
 //! (future) CLI, and the sidecar. No Tauri dependency, no IO.
 
+pub mod claude_session;
 pub mod openshell;
 pub mod session_status;
 pub mod shell_spec;

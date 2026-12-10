@@ -187,9 +187,17 @@ pub fn external_sessions(host: &Host, window: &str) -> IdeResult<Vec<ExternalSes
 }
 
 /// Imports an external session as a task: its first turn loads and replays it (#312).
-pub fn import_session(host: &Host, window: &str, provider: String, session_id: String) -> IdeResult<AgentTask> {
+/// With `config_dir` the Claude session runs under that account (`CLAUDE_CONFIG_DIR`).
+pub fn import_session(
+    host: &Host,
+    window: &str,
+    provider: String,
+    session_id: String,
+    config_dir: Option<String>,
+) -> IdeResult<AgentTask> {
     host.require_trust(window)?;
-    host.project(window)?.agents.import_session(&provider, &session_id)
+    let config_dir = config_dir.map(std::path::PathBuf::from);
+    host.project(window)?.agents.import_session(&provider, &session_id, config_dir.as_deref())
 }
 
 pub async fn create(host: &Host, window: &str, mut request: NewAgentTask) -> IdeResult<AgentTask> {
@@ -411,7 +419,7 @@ pub(crate) fn register(d: &mut Dispatcher) {
     d.add("agent_create", |c| async move { create(&c.host, &c.window, c.arg("request")?).await });
     d.add("agent_external_sessions", |c| async move { external_sessions(&c.host, &c.window) });
     d.add("agent_import_session", |c| async move {
-        import_session(&c.host, &c.window, c.arg("provider")?, c.arg("sessionId")?)
+        import_session(&c.host, &c.window, c.arg("provider")?, c.arg("sessionId")?, c.arg("configDir")?)
     });
     d.add("agent_prompt", |c| async move {
         prompt(&c.host, &c.window, c.arg("task")?, c.arg("prompt")?, c.arg("now")?).await

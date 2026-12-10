@@ -13,7 +13,7 @@ import { useShellPanels } from '../../shellPanelsStore'
 import { PaneQuickStartHost } from '../PaneQuickStartHost'
 import { openPaneQuickStart, usePaneQuickStart } from '../paneQuickStartStore'
 
-vi.mock('../../../features/agent-quota/agentQuotaAPI', () => ({ listAgentProfiles: () => Promise.resolve([]) }))
+vi.mock('../../../features/agent-quota/agentQuotaAPI', () => ({ listAgentProfiles: () => Promise.resolve([]), scanAgentProfiles: () => Promise.resolve([]) }))
 
 const workspace = {
   id: 'w1',

@@ -9,7 +9,8 @@ const h = vi.hoisted(() => ({
   sessions: [] as Session[],
   api: null as null | { reconnect: (id: string) => void; killSession: (id: string) => void },
   live: { latencies: {} as Record<string, number>, metrics: {} as Record<string, { latency?: number }>, connectedAt: {} as Record<string, number> },
-  presence: null as null | { modelInfo?: { display: string } },
+  presence: null as null | { agent?: string; profileDir?: string; claudeSessionId?: string; modelInfo?: { display: string } },
+  claude: vi.fn(),
   chips: vi.fn(),
 }))
 
@@ -21,6 +22,12 @@ vi.mock('../../components/SessionMetricsChips', () => ({
   },
 }))
 vi.mock('../../ide/editor/core/controller', () => ({ useTabs: (select: (s: unknown) => unknown) => select(h.tabs) }))
+vi.mock('../ClaudeModelButton', () => ({
+  ClaudeModelButton: (props: unknown) => {
+    h.claude(props)
+    return <i data-testid="claude-model" />
+  },
+}))
 vi.mock('../../utils/agentPresenceStore', () => ({ usePanePresence: () => h.presence }))
 vi.mock('../sessions/sessionBridge', () => ({
   useSessionBridge: (select: (s: unknown) => unknown) => select({ sessions: h.sessions, api: h.api }),
@@ -44,6 +51,7 @@ describe('StatusBarSessionWidget', () => {
     h.live = { latencies: {}, metrics: {}, connectedAt: {} }
     h.presence = null
     h.chips.mockClear()
+    h.claude.mockClear()
     activeSession('s1')
   })
   afterEach(cleanup)
@@ -67,6 +75,26 @@ describe('StatusBarSessionWidget', () => {
     expect(screen.queryByTestId('chips')).toBeNull()
     expect(screen.queryByText('Disconnect')).toBeNull()
     expect(screen.queryByText('Reconnect')).toBeNull()
+  })
+
+  it('hands a Claude session to the model button with its profile, session and label', () => {
+    h.presence = { agent: 'claude', profileDir: 'C:/p', claudeSessionId: 'sid', modelInfo: { display: 'Opus 5.5 - Medium' } }
+    render(<StatusBarSessionWidget />)
+    expect(screen.getByTestId('claude-model')).toBeInTheDocument()
+    expect(h.claude).toHaveBeenCalledWith({ profileDir: 'C:/p', sessionId: 'sid', label: 'Opus 5.5 - Medium' })
+    expect(screen.queryByTitle(/AI Agent Model/)).toBeNull()
+  })
+
+  it('keeps the plain model label for a Claude pane without a session file or profile yet, and for other agents', () => {
+    h.presence = { agent: 'claude', claudeSessionId: 'sid', modelInfo: { display: 'Claude Opus' } }
+    render(<StatusBarSessionWidget />)
+    expect(screen.queryByTestId('claude-model')).toBeNull()
+    expect(screen.getByText('Claude Opus')).toBeInTheDocument()
+    cleanup()
+    h.presence = { agent: 'codex', profileDir: 'C:/p', claudeSessionId: 'sid', modelInfo: { display: 'GPT-5' } }
+    render(<StatusBarSessionWidget />)
+    expect(screen.queryByTestId('claude-model')).toBeNull()
+    expect(screen.getByText('GPT-5')).toBeInTheDocument()
   })
 
   it('omits the model line when the agent reports none', () => {

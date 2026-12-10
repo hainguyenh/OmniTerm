@@ -68,9 +68,26 @@ impl Speaker {
     }
 }
 
+impl Speaker {
+    fn key(self) -> &'static str {
+        match self {
+            Speaker::User => "user",
+            Speaker::Claude => "claude",
+        }
+    }
+
+    fn from_key(key: &str) -> Option<Self> {
+        [Speaker::User, Speaker::Claude]
+            .into_iter()
+            .find(|speaker| speaker.key() == key)
+    }
+}
+
 struct Writer {
     out: String,
     speaker: Option<Speaker>,
+    /// A sub-agent's own file marks every record as a sidechain; the main transcript skips those.
+    include_sidechain: bool,
 }
 
 impl Writer {
@@ -97,22 +114,40 @@ pub fn render_transcript(jsonl: &str, session_id: &str) -> String {
     let mut writer = Writer {
         out: format!("# Claude Code conversation {session_id}\n\n"),
         speaker: None,
+        include_sidechain: false,
     };
-    for record in jsonl
-        .lines()
-        .filter_map(|line| serde_json::from_str::<Value>(line.trim()).ok())
-    {
-        render_record(&mut writer, &record);
-    }
+    render_lines(&mut writer, jsonl);
     let trimmed = writer.out.trim_end().len();
     writer.out.truncate(trimmed);
     writer.out.push('\n');
     writer.out
 }
 
+/// Render the next slice of a sub-agent's file (whole lines only) for a live viewer. `speaker` is the
+/// `speaker` returned with the previous slice, so a reply split across slices keeps one heading.
+/// Returns the text and who spoke last.
+pub fn render_subagent_chunk(jsonl: &str, speaker: Option<&str>) -> (String, Option<String>) {
+    let mut writer = Writer {
+        out: String::new(),
+        speaker: speaker.and_then(Speaker::from_key),
+        include_sidechain: true,
+    };
+    render_lines(&mut writer, jsonl);
+    (writer.out, writer.speaker.map(|s| s.key().to_string()))
+}
+
+fn render_lines(writer: &mut Writer, jsonl: &str) {
+    for record in jsonl
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line.trim()).ok())
+    {
+        render_record(writer, &record);
+    }
+}
+
 fn render_record(writer: &mut Writer, record: &Value) {
     let flag = |name: &str| record.get(name).and_then(Value::as_bool).unwrap_or(false);
-    if flag("isSidechain") || flag("isMeta") {
+    if (flag("isSidechain") && !writer.include_sidechain) || flag("isMeta") {
         return;
     }
     let timestamp = record.get("timestamp").and_then(Value::as_str);

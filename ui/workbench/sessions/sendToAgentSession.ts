@@ -4,6 +4,8 @@ import { notifications, toolWindowService } from '../../ide/workbench/contributi
 import { getPanePresence } from '../../utils/agentPresenceStore'
 import { normalizePastePayload } from '../../utils/paste'
 
+import { chatViewLink, paneShowingTask, paneViewMode } from './chatViewLinks'
+import { activeChatTask } from './chatViewTabs'
 import { useSessionBridge } from './sessionBridge'
 import type { SessionInfo } from './sessionBridge'
 import { showSessionTab } from './sessionTabActions'
@@ -21,18 +23,24 @@ const runsAgent = (session: SessionInfo): boolean => {
   return session.connType !== 'LOCAL' || presence.pid > 0
 }
 
+/** The pane's agent takes input: its CLI runs, or the pane shows its session as a chat. */
+const takesInput = (session: SessionInfo): boolean => paneViewMode(session.id) === 'chat' || runsAgent(session)
+
 /**
- * The session "Send to Agent" types into: the active tab when an agent runs in it, else the most
- * recently opened session with an agent.
+ * The session "Send to Agent" goes to: the active tab when an agent runs in it, else the pane whose
+ * chat is the active tab, else the most recently opened session with an agent.
  */
 export function agentSessionTarget(): string | null {
   const sessions = useSessionBridge.getState().sessions
   const active = activeSessionId()
   const activeSession = active ? sessions.find((session) => session.id === active) : undefined
-  if (activeSession && runsAgent(activeSession)) return activeSession.id
+  if (activeSession && takesInput(activeSession)) return activeSession.id
+  const chat = activeChatTask()
+  const chatPane = chat ? paneShowingTask(chat) : undefined
+  if (chatPane) return chatPane
   for (let index = sessions.length - 1; index >= 0; index--) {
     const session = sessions[index]!
-    if (runsAgent(session)) return session.id
+    if (takesInput(session)) return session.id
   }
   return null
 }
@@ -56,14 +64,20 @@ function notifyNoAgentSession(toComposer: () => void): void {
 
 /**
  * Types `mentions` (`@path`, `@path:12-20`) into the running agent's prompt as a paste, without
- * submitting it, and shows that session. Without an agent session it says so and offers to start
- * one or to use the agent chat (`toComposer`) instead of acting on its own.
+ * submitting it, and shows that session. A pane that shows its session as a chat gets them in that
+ * chat's composer instead. Without an agent session it says so and offers to start one or to use
+ * the agent chat (`toComposer`) instead of acting on its own.
  */
-export function sendMentionsToAgentSession(mentions: readonly string[], toComposer: () => void): boolean {
+export function sendMentionsToAgentSession(mentions: readonly string[], toComposer: (task?: string) => void): boolean {
   if (mentions.length === 0) return false
   const target = agentSessionTarget()
   if (!target) {
-    notifyNoAgentSession(toComposer)
+    notifyNoAgentSession(() => toComposer())
+    return true
+  }
+  const chat = chatViewLink(target)
+  if (chat?.showing === 'chat') {
+    toComposer(chat.taskId)
     return true
   }
   const text = `${mentions.join(' ')} `
