@@ -14,7 +14,7 @@ members = [
 
 # Shared by the IDE module crates (crates/ide-*). OmniTerm's own crates keep their own metadata.
 [workspace.package]
-version = "0.1.14"
+version = "0.2.0"
 edition = "2024"
 license = "Apache-2.0"
 

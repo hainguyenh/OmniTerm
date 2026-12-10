@@ -1,5 +1,29 @@
 # Changelog
 
+## [v0.2.0] — 2026-12-10
+
+### Added
+- **TLR theme restored**: The graphite-and-paper `terminal-paper` theme is a built-in again, offered in dark and light, with a scroll icon in the appearance menu.
+- **New terminal in the next pane**: `Ctrl+Alt+N` opens a new terminal in the next pane, and each pane title has a button for the same action.
+- **Agent Quota on/off switch**: Turn the Agent Quota feature off and on from its settings.
+- **Richer status bar**: Shows the active model and effort, plus sub-agent, context and cache details.
+- **Chat view for Claude Code panes**: A pane running Claude Code can switch to a chat view of the same session and back to its terminal, under the same Claude profile.
+- **Shared quota guardrails per profile**: Guardrails set in one pane apply to every pane running the same agent profile, and they persist across restarts.
+- **Pick a folder for a new pane**: In a multi-folder workspace, the pane `+` button asks which folder to open in.
+- **Ctrl+scroll zoom**: `Ctrl`+mouse wheel zooms the focused terminal pane.
+- **VS Code launch profiles in the Run tab**: A searchable list of every runnable `.vscode/launch.json` configuration in the workspace's projects, grouped by project; choosing one runs it. Hidden when there are none.
+- **All columns / All rows layouts**: Two pane layouts that keep every pane you made (by dragging tabs to an edge) and line them all up side by side or stacked.
+- **Video and audio player**: Video (`.mp4`, `.webm`, `.mov`, …) and audio (`.mp3`, `.wav`, `.flac`, …) files open in a player tab instead of the hex view; images and GIFs keep the image viewer.
+- **Resizable Commit panel**: The Projects list, the changes list and the commit message area can be resized, and the sizes are remembered.
+
+### Fixed
+- **Quota bars stay live**: A slow scan of running processes (for example on a machine short of memory) no longer freezes every quota bar until it finishes; usage reported by the agent's status line keeps showing within about a second.
+- **Turning a guardrail off reaches sub-agents**: Switching "suspend at limit" off from a pane is now saved for that profile, so the sub-agent hook stops blocking new sub-agents too. Pausing monitoring for one terminal ("Monitoring paused for this terminal") now lets that agent start sub-agents as well, while the profile's other agents stay guarded. Before, both switches only lived in the window's memory and the hook kept blocking.
+- **Claude profiles in the session "+" menu**: The menu sometimes offered only the default Claude profile. Profiles are now listed even when Agent Quota is off, a menu opened right after start-up waits briefly for the first scan, and a failed scan keeps the last list.
+
+### Changed
+- **Double Ctrl+C keeps the pane**: A second `Ctrl+C` interrupts again instead of closing the session. Closing on double press is still available in settings.
+
 ## [v0.1.14] — 2026-10-07
 
 ### Added

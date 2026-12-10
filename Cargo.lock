@@ -4231,7 +4231,7 @@ checksum = "3d3067d79b975e8844ca9eb072e16b31c3c1c36928edf9c6789548c524d0d954"
 
 [[package]]
 name = "ide-agent"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "dunce",
  "encoding_rs",
@@ -4255,7 +4255,7 @@ dependencies = [
 
 [[package]]
 name = "ide-analysis"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "ast-grep-core",
  "ide-core",
@@ -4269,7 +4269,7 @@ dependencies = [
 
 [[package]]
 name = "ide-android"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "ide-core",
  "serde",
@@ -4280,7 +4280,7 @@ dependencies = [
 
 [[package]]
 name = "ide-app"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -4356,7 +4356,7 @@ dependencies = [
 
 [[package]]
 name = "ide-build"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "chardetng",
@@ -4374,7 +4374,7 @@ dependencies = [
 
 [[package]]
 name = "ide-cli"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "dirs 6.0.0",
  "serde",
@@ -4388,7 +4388,7 @@ dependencies = [
 
 [[package]]
 name = "ide-clipboard"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "gtk",
  "objc2 0.6.4",
@@ -4398,7 +4398,7 @@ dependencies = [
 
 [[package]]
 name = "ide-core"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "dunce",
  "encoding_rs",
@@ -4415,7 +4415,7 @@ dependencies = [
 
 [[package]]
 name = "ide-coverage"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "ide-core",
  "ide-run",
@@ -4429,7 +4429,7 @@ dependencies = [
 
 [[package]]
 name = "ide-dap"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "futures",
  "ide-core",
@@ -4450,7 +4450,7 @@ dependencies = [
 
 [[package]]
 name = "ide-db"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "bb8",
  "blake3",
@@ -4480,7 +4480,7 @@ dependencies = [
 
 [[package]]
 name = "ide-docker"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "ide-core",
  "serde",
@@ -4493,7 +4493,7 @@ dependencies = [
 
 [[package]]
 name = "ide-extension"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -4514,7 +4514,7 @@ dependencies = [
 
 [[package]]
 name = "ide-fonts"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "objc2-core-foundation",
  "objc2-core-text",
@@ -4526,7 +4526,7 @@ dependencies = [
 
 [[package]]
 name = "ide-github"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "ide-core",
  "ide-vcs",
@@ -4539,7 +4539,7 @@ dependencies = [
 
 [[package]]
 name = "ide-host"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -4605,7 +4605,7 @@ dependencies = [
 
 [[package]]
 name = "ide-http"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "ide-core",
  "ide-vfs",
@@ -4624,7 +4624,7 @@ dependencies = [
 
 [[package]]
 name = "ide-index"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "criterion",
@@ -4646,7 +4646,7 @@ dependencies = [
 
 [[package]]
 name = "ide-jsonrpc"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "encoding_rs",
  "futures",
@@ -4663,7 +4663,7 @@ dependencies = [
 
 [[package]]
 name = "ide-language"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "criterion",
@@ -4719,7 +4719,7 @@ dependencies = [
 
 [[package]]
 name = "ide-lsp"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "dunce",
  "futures",
@@ -4745,7 +4745,7 @@ dependencies = [
 
 [[package]]
 name = "ide-mcp"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "bytes",
  "dunce",
@@ -4764,7 +4764,7 @@ dependencies = [
 
 [[package]]
 name = "ide-notebook"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "futures",
  "ide-core",
@@ -4787,7 +4787,7 @@ dependencies = [
 
 [[package]]
 name = "ide-plugin"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "dunce",
@@ -4810,7 +4810,7 @@ dependencies = [
 
 [[package]]
 name = "ide-profiler"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "ide-core",
  "ide-run",
@@ -4823,7 +4823,7 @@ dependencies = [
 
 [[package]]
 name = "ide-remote"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "dunce",
  "globset",
@@ -4842,7 +4842,7 @@ dependencies = [
 
 [[package]]
 name = "ide-run"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "dunce",
  "encoding_rs",
@@ -4866,7 +4866,7 @@ dependencies = [
 
 [[package]]
 name = "ide-sdk"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "dunce",
  "ide-core",
@@ -4886,7 +4886,7 @@ dependencies = [
 
 [[package]]
 name = "ide-search"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "criterion",
  "globset",
@@ -4906,7 +4906,7 @@ dependencies = [
 
 [[package]]
 name = "ide-spell"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "ide-core",
  "parking_lot",
@@ -4919,7 +4919,7 @@ dependencies = [
 
 [[package]]
 name = "ide-ssh"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "dirs 6.0.0",
  "flate2",
@@ -4940,7 +4940,7 @@ dependencies = [
 
 [[package]]
 name = "ide-syntax"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "ide-core",
  "ide-language",
@@ -4955,7 +4955,7 @@ dependencies = [
 
 [[package]]
 name = "ide-terminal"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "ide-core",
  "libc",
@@ -4968,7 +4968,7 @@ dependencies = [
 
 [[package]]
 name = "ide-text"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "criterion",
  "ide-core",
@@ -4981,7 +4981,7 @@ dependencies = [
 
 [[package]]
 name = "ide-tools"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "hex",
@@ -5002,7 +5002,7 @@ dependencies = [
 
 [[package]]
 name = "ide-vcs"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "dunce",
@@ -5023,7 +5023,7 @@ dependencies = [
 
 [[package]]
 name = "ide-vfs"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "chardetng",
  "dunce",
@@ -5047,7 +5047,7 @@ dependencies = [
 
 [[package]]
 name = "ide-web"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "ide-core",
  "open",
@@ -5063,7 +5063,7 @@ dependencies = [
 
 [[package]]
 name = "ide-workspace"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "dunce",
@@ -6709,7 +6709,7 @@ dependencies = [
 
 [[package]]
 name = "omniterm"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "dashmap",
@@ -6767,7 +6767,7 @@ dependencies = [
 
 [[package]]
 name = "omniterm-core"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "dunce",
  "log",
@@ -6781,7 +6781,7 @@ dependencies = [
 
 [[package]]
 name = "omniterm-protocol"
-version = "0.1.14"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
