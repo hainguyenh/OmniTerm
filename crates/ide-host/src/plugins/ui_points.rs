@@ -484,7 +484,7 @@ pub fn parse_settings_schema(text: &str) -> Result<Vec<SettingSchema>, String> {
 
 pub(super) fn settings(pkg: &Package, decl: toml::Value) -> Result<UiDecl, String> {
     let d: SettingsDecl = decode(SETTINGS, decl)?;
-    if d.schema.is_some() == !d.pages.is_empty() {
+    if d.schema.is_some() != d.pages.is_empty() {
         return Err("settings: use either `schema` or nonempty `pages`".into());
     }
     if d.pages.len() > 32 {

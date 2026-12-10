@@ -146,7 +146,7 @@ impl Diagnostics {
                 let mut current = HashSet::new();
                 for (plugin, items) in results {
                     if !matching.contains(&plugin)
-                        || !generations.get(&plugin).is_some_and(|seq| latest.get(&plugin) == Some(seq))
+                        || generations.get(&plugin).is_none_or(|seq| latest.get(&plugin) != Some(seq))
                     {
                         continue;
                     }

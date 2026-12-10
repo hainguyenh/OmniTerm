@@ -31,7 +31,7 @@ impl Requests {
     }
     pub fn answer(&self, window: &str, id: u32, allow: bool, error: Option<String>) -> IdeResult<()> {
         let mut state = self.0.lock();
-        if !state.pending.get(&id).is_some_and(|p| p.window == window) {
+        if state.pending.get(&id).is_none_or(|p| p.window != window) {
             return Err(IdeError::invalid("MCP request expired or belongs to another window"));
         }
         let pending = state.pending.remove(&id).unwrap();

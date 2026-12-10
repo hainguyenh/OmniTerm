@@ -157,7 +157,7 @@ impl PluginHost {
     pub fn finish_operation(&self, client: &str, id: &str, status: Option<i32>, stopped: bool) -> bool {
         let operation = {
             let mut operations = self.shared.operations.lock();
-            if !operations.get(id).is_some_and(|op| op.client == client) {
+            if operations.get(id).is_none_or(|op| op.client != client) {
                 return false;
             }
             operations.remove(id).unwrap()
