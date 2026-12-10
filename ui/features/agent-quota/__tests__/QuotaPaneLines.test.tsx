@@ -8,9 +8,9 @@ import { QuotaLine } from '../QuotaLine'
 import { formatResetAbsolute, lineTooltip } from '../quotaPolicy'
 import { QuotaPaneLines, SuspendedOverlay } from '../paneHosts'
 import { DEFAULT_QUOTA_CONFIG } from '../quotaConfig'
-import { getQuotaState, resetQuotaStore, setOverride } from '../quotaStore'
+import { getQuotaState, resetQuotaStore, setOverride, updateQuota } from '../quotaStore'
 
-import { NOW, profile, reading, seed, terminal } from './quotaFixtures'
+import { NOW, profile, reading, seed, shareGuardrails, sharedOverride, terminal } from './quotaFixtures'
 
 beforeEach(() => resetQuotaStore())
 // Unmount before resetting: the reset notifies the store and clock listeners, and a still-mounted
@@ -95,7 +95,19 @@ describe('QuotaPaneLines', () => {
     expect(container).toBeEmptyDOMElement()
     act(() => seed({ config: { ...DEFAULT_QUOTA_CONFIG, enabled: false } }))
     rerender(<QuotaPaneLines sessionId="s1" />)
-    expect(screen.getByTestId('aq-monitor-off')).toHaveTextContent('Quota monitor off')
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it('is gone entirely while Agent Quota is off, and back when it is on, without a monitor-off strip', () => {
+    seed()
+    const { container } = render(<QuotaPaneLines sessionId="s1" />)
+    expect(screen.getByTestId('aq-strip')).toBeInTheDocument()
+    act(() => updateQuota((state) => ({ ...state, config: { ...state.config, enabled: false } })))
+    expect(container).toBeEmptyDOMElement()
+    expect(screen.queryByTestId('aq-monitor-off')).toBeNull()
+    expect(screen.queryByText('Quota monitor off')).toBeNull()
+    act(() => updateQuota((state) => ({ ...state, config: { ...state.config, enabled: true } })))
+    expect(screen.getByTestId('aq-strip')).toBeInTheDocument()
   })
 
   it('shows one line per enabled window without a redundant global badge', () => {
@@ -118,7 +130,7 @@ describe('QuotaPaneLines', () => {
 
   it('shows a paused terminal and lets the user enable monitoring again', () => {
     seed()
-    act(() => setOverride('s1:10:100', { enabled: false, suspendAtLimit: false }))
+    act(() => setOverride('s1:10:100', { enabled: false }))
     render(<QuotaPaneLines sessionId="s1" />)
     expect(screen.getByTestId('aq-monitor-paused')).toHaveTextContent('Monitoring paused for this terminal')
     fireEvent.click(screen.getByRole('button', { name: 'Enable monitoring' }))
@@ -140,38 +152,38 @@ describe('QuotaPaneLines', () => {
     expect(screen.getByText('Quota unavailable')).toBeInTheDocument()
   })
 
-  it('creates a sparse override when the marker moves, and shows the custom badge', () => {
+  it('creates a sparse profile override when the marker moves, and shows the custom badge', () => {
     seed()
     render(<QuotaPaneLines sessionId="s1" />)
     fireEvent.keyDown(screen.getByRole('slider', { name: 'Session (5h) limit' }), { key: 'ArrowLeft' })
-    expect(getQuotaState().overrides['s1:10:100']).toEqual({ limits: { session: 89 } })
+    expect(sharedOverride()).toEqual({ limits: { session: 89 } })
     // The settings button carries the custom badge; the meta slot keeps only the profile name.
-    const settings = screen.getByRole('button', { name: 'Quota limits for this terminal' })
+    const settings = screen.getByRole('button', { name: 'Quota limits for this profile' })
     expect(settings).toHaveClass('aq-override')
-    expect(settings).toHaveAttribute('title', 'Custom settings for this terminal')
+    expect(settings).toHaveAttribute('title', 'Custom settings for this profile')
     expect(screen.getByTestId('aq-setting-override-badge')).toBeInTheDocument()
     expect(screen.getByTestId('aq-setting-override-badge')).toHaveTextContent('!')
     expect(document.querySelectorAll('.aq-meta svg')).toHaveLength(0)
     fireEvent.keyDown(screen.getByRole('slider', { name: 'Session (5h) limit' }), { key: 'ArrowRight' })
-    expect(getQuotaState().overrides).toEqual({})
-    expect(screen.getByRole('button', { name: 'Quota limits for this terminal' })).not.toHaveClass('aq-override')
+    expect(getQuotaState().config.profiles).toEqual({})
+    expect(screen.getByRole('button', { name: 'Quota limits for this profile' })).not.toHaveClass('aq-override')
     expect(screen.queryByTestId('aq-setting-override-badge')).toBeNull()
   })
 
   it('toggles scheduled wake-up without waking the profile immediately', () => {
     seed()
     render(<QuotaPaneLines sessionId="s1" />)
-    const wake = screen.getByRole('button', { name: 'Enable scheduled wake-up for this terminal' })
+    const wake = screen.getByRole('button', { name: 'Enable scheduled wake-up for this profile' })
     expect(wake).toHaveAttribute('aria-pressed', 'false')
     expect(screen.getByTestId('aq-wake-disabled-icon')).toBeInTheDocument()
     fireEvent.click(wake)
-    expect(getQuotaState().overrides['s1:10:100']).toMatchObject({ wake: { mode: 'afterReset' } })
+    expect(sharedOverride()).toMatchObject({ wake: { mode: 'afterReset' } })
     expect(wake).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('button', { name: 'Disable scheduled wake-up for this terminal' })).toHaveClass('text-theme-accent')
+    expect(screen.getByRole('button', { name: 'Disable scheduled wake-up for this profile' })).toHaveClass('text-theme-accent')
     expect(screen.queryByTestId('aq-wake-disabled-icon')).toBeNull()
-    const toggle = screen.getByRole('button', { name: 'Quota limits for this terminal' })
+    const toggle = screen.getByRole('button', { name: 'Quota limits for this profile' })
     fireEvent.click(toggle)
-    expect(screen.getByRole('dialog', { name: 'Quota limits for this terminal' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Quota limits for this profile' })).toBeInTheDocument()
     fireEvent.click(toggle)
     expect(screen.queryByRole('dialog')).toBeNull()
   })
@@ -205,17 +217,17 @@ describe('QuotaPaneLines', () => {
     render(<QuotaPaneLines sessionId="s1" />)
     expect(screen.queryByTestId('aq-line-weekly')).toBeNull()
 
-    act(() => setOverride('s1:10:100', { showWeekly: true }))
+    act(() => shareGuardrails({ showWeekly: true }))
     expect(screen.getByTestId('aq-line-weekly')).toBeInTheDocument()
   })
 
   it('offers "Show weekly quota" in the terminal popover and applies it as an override', () => {
     seed({ profiles: [profile(reading(40, 10))] })
     render(<QuotaPaneLines sessionId="s1" />)
-    fireEvent.click(screen.getByRole('button', { name: 'Quota limits for this terminal' }))
-    fireEvent.click(screen.getByRole('switch', { name: 'Show the weekly quota line in this terminal' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Quota limits for this profile' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Show the weekly quota line for this profile' }))
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
-    expect(getQuotaState().overrides['s1:10:100']).toEqual({ showWeekly: true })
+    expect(sharedOverride()).toEqual({ showWeekly: true })
     expect(screen.getByTestId('aq-line-weekly')).toBeInTheDocument()
   })
 
@@ -225,12 +237,12 @@ describe('QuotaPaneLines', () => {
     seed({ profiles: [profile(reading(40, 75))] }) // weekly 75% used: over the 60% auto-hide threshold
     render(<QuotaPaneLines sessionId="s1" />)
     expect(screen.getByTestId('aq-line-weekly')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Quota limits for this terminal' }))
-    const toggle = screen.getByRole('switch', { name: 'Show the weekly quota line in this terminal' })
+    fireEvent.click(screen.getByRole('button', { name: 'Quota limits for this profile' }))
+    const toggle = screen.getByRole('switch', { name: 'Show the weekly quota line for this profile' })
     expect(toggle).toHaveAttribute('aria-checked', 'true')
     fireEvent.click(toggle)
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
-    expect(getQuotaState().overrides['s1:10:100']).toEqual({ showWeekly: false })
+    expect(sharedOverride()).toEqual({ showWeekly: false })
     expect(screen.queryByTestId('aq-line-weekly')).toBeNull()
   })
 
@@ -240,8 +252,8 @@ describe('QuotaPaneLines', () => {
       config: { ...DEFAULT_QUOTA_CONFIG, display: { ...DEFAULT_QUOTA_CONFIG.display, weeklyAutoHide: false } },
     })
     render(<QuotaPaneLines sessionId="s1" />)
-    fireEvent.click(screen.getByRole('button', { name: 'Quota limits for this terminal' }))
-    expect(screen.getByRole('switch', { name: 'Show the weekly quota line in this terminal' })).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Quota limits for this profile' }))
+    expect(screen.getByRole('switch', { name: 'Show the weekly quota line for this profile' })).toHaveAttribute('aria-checked', 'true')
   })
 
   it('names the profile by its launcher, hides a disabled wake button and marks a held agent', () => {
@@ -252,7 +264,7 @@ describe('QuotaPaneLines', () => {
     })
     render(<QuotaPaneLines sessionId="s1" />)
     expect(screen.getByText('codex-alt')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /scheduled wake-up for this terminal/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /scheduled wake-up for this profile/ })).toBeNull()
     expect(screen.getByLabelText('Suspended')).toBeInTheDocument()
   })
 })
@@ -282,6 +294,54 @@ describe('SuspendedOverlay', () => {
     act(() => seed({ guards: { 's1:10:100': { phase: 'stopped', lastAttemptAt: NOW, risingCount: 0 } } }))
     expect(screen.getByRole('alert')).toHaveTextContent('Process stopped')
     expect(screen.getByRole('button', { name: /Hide freeze overlay/ })).toBeInTheDocument()
+  })
+})
+
+describe('QuotaPaneLines shared guardrails', () => {
+  const HOME_KEY = 'claude:c:\\p\\home'
+  const seedThreePanes = () => seed({
+    terminals: [
+      terminal(),
+      terminal({ sessionId: 's2', pid: 20, startTime: 200, instanceKey: 's2:20:200' }),
+      terminal({ sessionId: 's3', pid: 30, startTime: 300, instanceKey: 's3:30:300', profileDir: 'C:\\p\\home', profileName: 'home', profileKey: HOME_KEY }),
+    ],
+    profiles: [profile(reading(40)), profile(reading(40), { key: HOME_KEY, profileDir: 'C:\\p\\home', profileName: 'home' })],
+  })
+  const sessionSlider = (container: HTMLElement) => container.querySelector('[role="slider"][aria-label="Session (5h) limit"]')
+
+  it('moves the limit in every pane of the same profile, and only there', () => {
+    seedThreePanes()
+    const a = render(<QuotaPaneLines sessionId="s1" />).container
+    const b = render(<QuotaPaneLines sessionId="s2" />).container
+    const c = render(<QuotaPaneLines sessionId="s3" />).container
+    const slider = sessionSlider(a)
+    if (!slider) throw new Error('pane A has no session slider')
+    fireEvent.keyDown(slider, { key: 'ArrowLeft', shiftKey: true })
+    expect(sessionSlider(a)).toHaveAttribute('aria-valuenow', '85')
+    expect(sessionSlider(b)).toHaveAttribute('aria-valuenow', '85')
+    expect(sessionSlider(c)).toHaveAttribute('aria-valuenow', '90')
+    expect(sharedOverride()).toEqual({ limits: { session: 85 } })
+    expect(sharedOverride(HOME_KEY)).toBeUndefined()
+    expect(getQuotaState().config.profiles['claude:c:\\p\\work']).toMatchObject({ agent: 'claude', profileDir: 'C:\\p\\work' })
+  })
+
+  it('keeps a monitoring pause to its own pane', () => {
+    seedThreePanes()
+    render(<QuotaPaneLines sessionId="s1" />)
+    render(<QuotaPaneLines sessionId="s2" />)
+    act(() => setOverride('s1:10:100', { enabled: false }))
+    expect(screen.getAllByTestId('aq-monitor-paused')).toHaveLength(1)
+    expect(screen.getAllByTestId('aq-strip')).toHaveLength(1)
+  })
+
+  it('follows a change that arrives from settings (another window), with the popover open', () => {
+    seedThreePanes()
+    render(<QuotaPaneLines sessionId="s2" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Quota limits for this profile' }))
+    expect(screen.getByLabelText('Session (5h) limit for this profile')).toHaveValue('90')
+    act(() => shareGuardrails({ limits: { session: 70 } }))
+    expect(screen.getByLabelText('Session (5h) limit for this profile')).toHaveValue('70')
+    expect(screen.getByRole('slider', { name: 'Session (5h) limit' })).toHaveAttribute('aria-valuenow', '70')
   })
 })
 

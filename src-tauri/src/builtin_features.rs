@@ -13,6 +13,11 @@ pub(crate) fn is_enabled<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
     features::is_enabled(&read_settings(app), id)
 }
 
+/// Whether Agent Quota is doing any work: the feature is on and so is its own master switch.
+pub(crate) fn agent_quota_active<R: Runtime>(app: &AppHandle<R>) -> bool {
+    features::agent_quota_active(&read_settings(app))
+}
+
 /// The built-in features as plugin-list rows.
 pub(crate) fn descriptors<R: Runtime>(app: &AppHandle<R>) -> Vec<Value> {
     features::descriptors(&read_settings(app), &app.package_info().version.to_string())

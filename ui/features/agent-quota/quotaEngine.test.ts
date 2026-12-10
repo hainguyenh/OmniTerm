@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { QuotaSnapshot } from './usage/types'
 import type { AgentQuotaAPI, SessionAgent } from './agentQuotaAPI'
+import type { ProfileOverride } from './profileGuardrails'
 
 import { DEFAULT_QUOTA_CONFIG, type QuotaConfig } from './quotaConfig'
 import { QuotaEngine } from './quotaEngine'
@@ -59,6 +60,12 @@ function setup(config: QuotaConfig = DEFAULT_QUOTA_CONFIG) {
     advance: (ms: number) => { now += ms; return now },
   }
 }
+
+/** Guardrails the work profile shares across its panes, as a pane or settings.json would set them. */
+const shareGuardrails = (override: ProfileOverride) => updateQuota((state) => ({
+  ...state,
+  config: { ...state.config, profiles: { 'claude:c:\\p\\work': { ...override, agent: 'claude', profileDir: 'C:\\p\\work', updatedAt: T0 } } },
+}))
 
 const withAgent = (patch: Partial<QuotaConfig['agents']['claude']>): QuotaConfig => ({
   ...DEFAULT_QUOTA_CONFIG,
@@ -143,7 +150,7 @@ describe('QuotaEngine', () => {
     const { api, run, setRows, setUsage, advance } = setup()
     setUsage(reading(95))
     await run()
-    setOverride('s1:10:100', { limits: { session: 99 } })
+    setOverride('s1:10:100', { enabled: true })
     setRows([agent({ pid: 11, startTime: 200, agent: 'codex', profileDir: null, profileName: 'codex' })])
     await run(advance(6000))
     const state = getQuotaState()
@@ -157,10 +164,23 @@ describe('QuotaEngine', () => {
     const { api, run, setUsage, advance } = setup()
     setUsage(reading(95))
     await run()
-    setOverride('s1:10:100', { suspendAtLimit: false })
+    shareGuardrails({ suspendAtLimit: false })
     await run(advance(1000))
     expect(api.resume).toHaveBeenCalledWith('s1')
     expect(getQuotaState().guards['s1:10:100'].phase).toBe('active')
+  })
+
+  it('guards each profile with its own shared limits, falling back to the global ones', async () => {
+    const { api, run, setRows, setUsage } = setup()
+    setRows([agent(), agent({ sessionId: 's2', pid: 20, startTime: 200, profileDir: 'C:\\p\\home', profileName: 'home' })])
+    shareGuardrails({ limits: { session: 99 } })
+    setUsage(reading(95))
+    await run()
+    // work: 95% is under its shared 99% limit; home has no entry, so the global 90% applies.
+    expect(getQuotaState().guards['s1:10:100']?.phase ?? 'active').toBe('active')
+    expect(getQuotaState().guards['s2:20:200'].phase).toBe('guarding')
+    expect(api.suspend).toHaveBeenCalledTimes(1)
+    expect(api.suspend).toHaveBeenCalledWith('s2', 20, 200)
   })
 
   it('continues monitoring after an automatic reset resume', async () => {
@@ -191,7 +211,7 @@ describe('QuotaEngine', () => {
     await run()
     engine.resume('s1')
     await engine.settle()
-    expect(getQuotaState().overrides['s1:10:100']).toMatchObject({ enabled: false, suspendAtLimit: false })
+    expect(getQuotaState().overrides['s1:10:100']).toEqual({ enabled: false })
 
     setRows([agent({ pid: 11, startTime: 200 })])
     setUsage(reading(95))
@@ -290,9 +310,9 @@ describe('QuotaEngine', () => {
     expect(getQuotaState().profiles['claude:c:\\p\\work'].wake.lastKey).toBe(`reset:${RESET}`)
   })
 
-  it('uses a terminal wake override for scheduled wake-up', async () => {
+  it('uses the profile\'s shared wake override for scheduled wake-up', async () => {
     const { api, run, setUsage } = setup()
-    setOverride('s1:10:100', { wake: { mode: 'afterReset', time: '06:00', delayMinutes: 2, prompt: 'terminal hello' } })
+    shareGuardrails({ wake: { mode: 'afterReset', time: '06:00', delayMinutes: 2, prompt: 'terminal hello' } })
     setUsage(reading(95))
     await run()
     setUsage({ ...reading(95, 20, RESET + 3 * 60_000), windows: [{ kind: 'session', label: 's', usedPct: 95, resetsAt: RESET + 5 * 3_600_000 }] })

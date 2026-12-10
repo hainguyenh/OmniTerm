@@ -27,7 +27,8 @@ export function FooterMeters({ sessionId, contextPct, title, fallback = null }: 
     [config, terminals, profiles, overrides, sessionId, contextPct, now],
   )
   const risk = useMemo(() => footerRisk({ config, terminals, profiles }, sessionId), [config, terminals, profiles, sessionId])
-  if (meters.length === 0) return fallback
+  // Switched off: no bars at all, quota or context; `fallback` is all the footer has left to show.
+  if (!config.enabled || meters.length === 0) return fallback
   return (
     <span className="aq-meters" title={title} data-testid="agent-footer-meters">
       {risk && (

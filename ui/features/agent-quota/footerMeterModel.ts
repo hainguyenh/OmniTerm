@@ -2,8 +2,8 @@ import type { QuotaWindow } from './usage/types'
 import type { Zone } from './quotaPolicy'
 import type { QuotaState } from './quotaStore'
 
-import { effectiveConfig } from './quotaConfig'
 import { formatReset, zoneFor } from './quotaPolicy'
+import { configFor } from './quotaStore'
 
 /** One bar of a pane footer: a quota window, or how full the conversation's context is. */
 export interface FooterMeter {
@@ -43,7 +43,7 @@ export function footerMeters(
   const terminal = state.config.enabled ? state.terminals[sessionId] : undefined
   const reading = terminal ? state.profiles[terminal.profileKey]?.lastGood : undefined
   if (terminal && reading) {
-    const config = effectiveConfig(state.config.agents[terminal.agent], state.overrides[terminal.instanceKey])
+    const config = configFor(state.config, terminal, state.overrides[terminal.instanceKey])
     for (const { kind, label, name } of WINDOW_METERS) {
       const window = reading.windows.find((item) => item.kind === kind)
       if (!window) continue

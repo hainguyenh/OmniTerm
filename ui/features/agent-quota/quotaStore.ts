@@ -4,12 +4,14 @@ import type { AgentKind, QuotaSnapshot } from './usage/types'
 import type { SessionAgent } from './agentQuotaAPI'
 import type { AgentConfig, AgentOverride, QuotaConfig } from './quotaConfig'
 import type { ProfileActivity, UsageRisk } from './profileCensus'
+import type { ProfileGuardrails, ProfileOverride } from './profileGuardrails'
 import type { GuardState } from './quotaGuard'
 import type { Sample } from './smartInterval'
 import type { WakeMemory } from './wakePolicy'
 
+import { profileOverrideOf } from './profileGuardrails'
 import { setQuotaNow } from './quotaClock'
-import { DEFAULT_QUOTA_CONFIG, effectiveConfig } from './quotaConfig'
+import { DEFAULT_QUOTA_CONFIG, effectiveConfig, pruneOverride } from './quotaConfig'
 
 /**
  * Agent Quota's shared state, outside React so the engine, the pane strips, the settings tab and
@@ -63,12 +65,19 @@ export interface ConfirmRequest {
   onConfirm: () => void
 }
 
+/**
+ * The one thing a pane sets for its own agent process alone: pausing monitoring ("Monitor this
+ * terminal", or a manual "Resume now"). Guardrails are per profile and live in `config.profiles`.
+ */
+export type InstanceOverride = Pick<AgentOverride, 'enabled'>
+
 export interface QuotaState {
   available: boolean
   config: QuotaConfig
   terminals: Record<string, TerminalAgent>
   profiles: Record<string, ProfileQuota>
-  overrides: Record<string, AgentOverride>
+  /** Per agent process (`instanceKey`), in memory only. */
+  overrides: Record<string, InstanceOverride>
   guards: Record<string, GuardState>
   notices: Notice[]
   quickOpen: boolean
@@ -129,6 +138,7 @@ export function subscribeQuota(listener: () => void): () => void {
 /** Test hook: back to a pristine store. */
 export function resetQuotaStore(): void {
   state = initialQuotaState()
+  cancelGuardrailSave()
   setQuotaNow(Date.now())
   commands = NO_COMMANDS
   for (const listener of [...listeners]) listener()
@@ -169,8 +179,8 @@ export function setReviewSession(sessionId: string | null): void {
   updateQuota((current) => (current.reviewSessionId === sessionId ? current : { ...current, reviewSessionId: sessionId }))
 }
 
-/** Replace (or with `null`, drop) one instance's override. */
-export function setOverride(instanceKey: string, override: AgentOverride | null): void {
+/** Replace (or with `null`, drop) one agent process's monitoring pause. */
+export function setOverride(instanceKey: string, override: InstanceOverride | null): void {
   updateQuota((current) => {
     if (!override && !(instanceKey in current.overrides)) return current
     const overrides = { ...current.overrides }
@@ -180,22 +190,17 @@ export function setOverride(instanceKey: string, override: AgentOverride | null)
   })
 }
 
-/** Clear the manual-resume bypass and pause overrides when the user explicitly enables monitoring again. */
+/** Clear the manual-resume bypass and the pause when the user explicitly enables monitoring again. */
 export function clearManualPause(instanceKey: string): void {
   updateQuota((current) => {
     const guard = current.guards[instanceKey]
-    const override = current.overrides[instanceKey]
     const nextGuards = guard?.bypassUntil
       ? { ...current.guards, [instanceKey]: { ...guard, bypassUntil: undefined } }
       : current.guards
     let nextOverrides = current.overrides
-    if (override && (override.enabled === false || override.suspendAtLimit === false)) {
-      const cleaned = { ...override }
-      delete cleaned.enabled
-      delete cleaned.suspendAtLimit
+    if (current.overrides[instanceKey]?.enabled === false) {
       nextOverrides = { ...current.overrides }
-      if (Object.keys(cleaned).length > 0) nextOverrides[instanceKey] = cleaned
-      else delete nextOverrides[instanceKey]
+      delete nextOverrides[instanceKey]
     }
     if (nextGuards === current.guards && nextOverrides === current.overrides) return current
     return { ...current, guards: nextGuards, overrides: nextOverrides }
@@ -216,9 +221,68 @@ export function clearOverrides(): void {
   updateQuota((current) => (Object.keys(current.overrides).length === 0 ? current : { ...current, overrides: {} }))
 }
 
+/** Global agent settings, then the profile's shared guardrails, then this process's pause. */
+export function configFor(config: QuotaConfig, terminal: TerminalAgent, instance?: InstanceOverride): AgentConfig {
+  const shared = profileOverrideOf(config.profiles[terminal.profileKey])
+  const layered: AgentOverride | undefined = shared || instance ? { ...shared, ...instance } : undefined
+  return effectiveConfig(config.agents[terminal.agent], layered)
+}
+
 /** The configuration that governs one terminal's agent right now. */
 export function terminalConfig(current: QuotaState, terminal: TerminalAgent): AgentConfig {
-  return effectiveConfig(current.config.agents[terminal.agent], current.overrides[terminal.instanceKey])
+  return configFor(current.config, terminal, current.overrides[terminal.instanceKey])
+}
+
+/**
+ * Pane edits (a dragged limit marker fires per step) reach the store at once and settings.json
+ * after a short quiet spell. Until then they are held here and laid over any config that loads
+ * meanwhile (another window's save is broadcast back), so neither side loses the other's change.
+ */
+const GUARDRAIL_SAVE_DELAY_MS = 250
+const pendingProfiles = new Map<string, ProfileGuardrails | null>()
+let guardrailSaveTimer: ReturnType<typeof setTimeout> | undefined
+
+function withPendingProfiles(config: QuotaConfig): QuotaConfig {
+  if (pendingProfiles.size === 0) return config
+  const profiles = { ...config.profiles }
+  for (const [key, entry] of pendingProfiles) {
+    if (entry) profiles[key] = entry
+    else delete profiles[key]
+  }
+  return { ...config, profiles }
+}
+
+function cancelGuardrailSave(): void {
+  clearTimeout(guardrailSaveTimer)
+  guardrailSaveTimer = undefined
+  pendingProfiles.clear()
+}
+
+/** Feed a config read from settings into the store, keeping pane edits not yet saved. */
+export function loadQuotaConfig(config: QuotaConfig): void {
+  updateQuota((current) => ({ ...current, config: withPendingProfiles(config) }))
+}
+
+/**
+ * Set (or with `null`, clear) the guardrails every pane of `terminal`'s profile shares. Values equal
+ * to the global settings are pruned, so an entry exists only while it differs.
+ */
+export function setProfileOverride(terminal: TerminalAgent, override: ProfileOverride | null, now = Date.now()): void {
+  const current = getQuotaState()
+  const pruned = override && profileOverrideOf(pruneOverride(current.config.agents[terminal.agent], override) ?? undefined)
+  const existing = current.config.profiles[terminal.profileKey]
+  if (JSON.stringify(pruned ?? null) === JSON.stringify(profileOverrideOf(existing) ?? null)) return
+  const entry: ProfileGuardrails | null = pruned
+    ? { ...pruned, agent: terminal.agent, profileDir: terminal.profileDir, updatedAt: now }
+    : null
+  pendingProfiles.set(terminal.profileKey, entry)
+  updateQuota((state) => ({ ...state, config: withPendingProfiles(state.config) }))
+  clearTimeout(guardrailSaveTimer)
+  guardrailSaveTimer = setTimeout(() => {
+    guardrailSaveTimer = undefined
+    pendingProfiles.clear()
+    commands.saveConfig(getQuotaState().config)
+  }, GUARDRAIL_SAVE_DELAY_MS)
 }
 
 /** Actions the UI can ask for; the engine registers the real ones while it runs. */

@@ -112,8 +112,9 @@ describe('QuotaEngine inline quota read at launch and resume', () => {
   it('holds the -p read while the probe runs', async () => {
     let finish: (snapshot: QuotaSnapshot | null) => void = () => {}
     const { api, engine } = setup(() => new Promise((resolve) => { finish = resolve }))
-    // tick() starts the probe but does not wait for it, so the hold is observable mid-probe.
+    // tick() starts the scan and the probe but waits for neither, so the hold is observable mid-probe.
     await engine.tick()
+    await new Promise((resolve) => setTimeout(resolve, 0))
     expect(getQuotaState().profiles[KEY].nextFetchAt).toBeGreaterThan(T0)
     await engine.tick()
     expect(api.fetchUsage).not.toHaveBeenCalled()

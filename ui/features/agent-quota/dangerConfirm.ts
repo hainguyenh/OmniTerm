@@ -1,6 +1,6 @@
-import { getQuotaState, quotaCommands, requestConfirm, setEditing, setOverride } from './quotaStore'
-import { pruneOverride } from './quotaConfig'
 import type { TerminalAgent } from './quotaStore'
+
+import { getQuotaState, quotaCommands, requestConfirm, setEditing, setOverride } from './quotaStore'
 
 /**
  * Turning suspend off removes the only thing that stops an agent at its limit, so it always goes
@@ -19,15 +19,12 @@ export function confirmDisableSuspend(scope: string, apply: () => void): void {
 export function confirmResumeNow(terminal: TerminalAgent, afterConfirm?: () => void): void {
   requestConfirm({
     title: 'Resume process now?',
-    message: `${terminal.profileName} will resume immediately and its suspend-at-limit protection will be turned off for this terminal. It can consume the rest of the quota until the session ends.`,
+    message: `${terminal.profileName} will resume immediately and monitoring will be paused for the agent in this terminal. It can consume the rest of the quota until the session ends.`,
     confirmLabel: 'Resume now',
     onConfirm: () => {
-      const current = getQuotaState()
-      const live = current.terminals[terminal.sessionId]
+      const live = getQuotaState().terminals[terminal.sessionId]
       if (!live) return
-      const global = current.config.agents[live.agent]
-      const override = current.overrides[live.instanceKey]
-      setOverride(live.instanceKey, pruneOverride(global, { ...override, enabled: false, suspendAtLimit: false }))
+      setOverride(live.instanceKey, { enabled: false })
       quotaCommands().resume(live.sessionId)
       setEditing(null)
       afterConfirm?.()

@@ -144,9 +144,14 @@ export function parseDiscoveredProfiles(value: unknown): DiscoveredProfile[] {
   })
 }
 
-/** Every profile the user can start (the Profiles dashboard); a failing or switched-off feature lists none. */
+/** Every profile the user can start (the Profiles dashboard, the session menus); a failed scan lists none. */
 export function listAgentProfiles(): Promise<DiscoveredProfile[]> {
-  return invoke<unknown>('agent_quota_list_profiles').then(parseDiscoveredProfiles, () => [])
+  return scanAgentProfiles().catch(() => [])
+}
+
+/** Like `listAgentProfiles`, but a failed scan rejects, so a caller can keep its last good list. */
+export function scanAgentProfiles(): Promise<DiscoveredProfile[]> {
+  return invoke<unknown>('agent_quota_list_profiles').then(parseDiscoveredProfiles)
 }
 
 export interface AgentQuotaAPI {
@@ -178,6 +183,14 @@ export interface AgentQuotaAPI {
   ensurePassive?(request: FetchUsageRequest): Promise<boolean>
   /** The app's scratch folder for the hidden profile probe; null when it cannot say. */
   probeDir?(): Promise<string | null>
+  /** The Claude agents of a profile (null: the default one) whose pane paused monitoring (unguardedSync.ts). */
+  setUnguarded?(profileDir: string | null, processes: UnguardedProcess[]): Promise<void>
+}
+
+/** One agent process, as detection names it. */
+export interface UnguardedProcess {
+  pid: number
+  startTime: number
 }
 
 /** Broadcast by Rust when a plugin or built-in feature is switched or removed (plugin_commands.rs). */
@@ -223,6 +236,7 @@ export function createAgentQuotaAPI(): AgentQuotaAPI {
     ),
     listProfiles: () => listAgentProfiles(),
     ensurePassive: (request) => invoke<unknown>('agent_quota_ensure_passive', { request }).then((value) => value === true, () => false),
+    setUnguarded: (profileDir, processes) => invoke<unknown>('agent_quota_set_unguarded', { profileDir, processes }).then(() => undefined),
     probeDir: () => invoke<unknown>('agent_quota_probe_dir').then(
       (value) => (typeof value === 'string' && value.length > 0 && value.length <= 1024 && !value.includes('\0') ? value : null),
       () => null,

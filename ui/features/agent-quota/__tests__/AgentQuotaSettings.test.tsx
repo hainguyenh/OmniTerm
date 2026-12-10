@@ -10,7 +10,7 @@ import AgentQuotaSettings from '../AgentQuotaSettings'
 import { DEFAULT_QUOTA_CONFIG } from '../quotaConfig'
 import { getQuotaState, registerQuotaCommands, resetQuotaStore, setOverride, updateQuota } from '../quotaStore'
 
-import { seed } from './quotaFixtures'
+import { seed, shareGuardrails, sharedOverride } from './quotaFixtures'
 
 /** saveConfig that behaves like the real one: the store picks up what was saved. */
 function liveSave() {
@@ -82,15 +82,22 @@ describe('AgentQuotaSettings', () => {
     }))
   })
 
-  it('toggles the feature and hides the agent cards in the draft before Apply', () => {
+  it('the master switch takes effect at once, without Apply, and leaves other draft edits unsaved', () => {
     seed()
-    liveSave()
+    const save = liveSave()
     render(<AgentQuotaSettings />)
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Enable Agent Quota' }))
+    fireEvent.change(screen.getByRole('combobox', { name: 'Agent quota display' }), { target: { value: 'hidden' } })
+    fireEvent.click(screen.getByRole('switch', { name: 'Agent Quota' }))
     expect(screen.queryByRole('region', { name: 'Claude Code quota settings' })).toBeNull()
-    expect(getQuotaState().config.enabled).toBe(true) // not applied yet
-    apply()
+    expect(screen.getByTestId('aq-master-state')).toHaveTextContent('Off')
     expect(getQuotaState().config.enabled).toBe(false)
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false, pinned: true }))
+    // The display edit is still a draft.
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('switch', { name: 'Agent Quota' }))
+    expect(getQuotaState().config.enabled).toBe(true)
+    expect(screen.getByRole('region', { name: 'Claude Code quota settings' })).toBeInTheDocument()
   })
 
   it('Reset discards the draft back to the committed config', () => {
@@ -174,21 +181,38 @@ describe('AgentQuotaSettings', () => {
     expect(screen.queryByRole('region', { name: 'Antigravity quota settings' })).toBeNull()
   })
 
-  it('offers to clear per-terminal overrides alongside Apply', () => {
+  it('offers to clear per-profile guardrails and terminal pauses alongside Apply', () => {
     seed()
     liveSave()
-    act(() => setOverride('s1:10:100', { limits: { session: 50 } }))
+    act(() => shareGuardrails({ limits: { session: 50 } }))
+    act(() => setOverride('s1:10:100', { enabled: false }))
     render(<AgentQuotaSettings />)
     fireEvent.change(claudeCard().getByLabelText('Claude Code Session (5h) limit'), { target: { value: '85' } })
-    expect(screen.getByText(/1 terminal with custom settings/)).toBeInTheDocument()
+    expect(screen.getByText(/2 profiles or terminals with custom settings/)).toBeInTheDocument()
     apply()
-    // Unchecked by default: existing per-terminal customizations are left alone.
+    // Unchecked by default: existing per-profile customizations are left alone.
+    expect(sharedOverride()).toEqual({ limits: { session: 50 } })
     expect(getQuotaState().overrides).not.toEqual({})
 
     fireEvent.change(claudeCard().getByLabelText('Claude Code Session (5h) limit'), { target: { value: '86' } })
-    fireEvent.click(screen.getByLabelText(/Also reset 1 terminal/))
+    fireEvent.click(screen.getByLabelText(/Also reset 2 profiles/))
     apply()
+    expect(getQuotaState().config.profiles).toEqual({})
     expect(getQuotaState().overrides).toEqual({})
+  })
+
+  // Regression guard: the form's draft is a snapshot of the whole config, so a pane edit made while
+  // it is open must neither mark it dirty nor be rolled back by its Apply.
+  it('keeps a guardrail a pane changed while the form was open', () => {
+    seed()
+    liveSave()
+    render(<AgentQuotaSettings />)
+    act(() => shareGuardrails({ limits: { weekly: 70 } }))
+    expect(screen.getByText('No unsaved changes')).toBeInTheDocument()
+    fireEvent.change(claudeCard().getByLabelText('Claude Code Session (5h) limit'), { target: { value: '85' } })
+    apply()
+    expect(getQuotaState().config.agents.claude.limits.session).toBe(85)
+    expect(sharedOverride()).toEqual({ limits: { weekly: 70 } })
   })
 
   it('changes line size, lines, icons and animations with a live preview before Apply', () => {
@@ -305,7 +329,7 @@ describe('AgentQuotaSettings', () => {
     seed()
     liveSave()
     render(<AgentQuotaSettings scope="shared" />)
-    expect(screen.getByRole('checkbox', { name: 'Enable Agent Quota' })).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Agent Quota' })).toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: 'Agents' })).toBeNull()
     expect(screen.getByRole('tab', { name: 'Quota lines' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.queryByRole('region', { name: 'Claude Code quota settings' })).toBeNull()
@@ -315,7 +339,7 @@ describe('AgentQuotaSettings', () => {
     seed()
     liveSave()
     render(<AgentQuotaSettings scope="codex" />)
-    expect(screen.queryByRole('checkbox', { name: 'Enable Agent Quota' })).toBeNull()
+    expect(screen.queryByRole('switch', { name: 'Agent Quota' })).toBeNull()
     expect(screen.queryByRole('tablist')).toBeNull()
     expect(screen.queryByRole('region', { name: 'Claude Code quota settings' })).toBeNull()
     const codex = within(screen.getByRole('region', { name: 'Codex quota settings' }))

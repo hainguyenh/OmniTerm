@@ -182,13 +182,19 @@ fn prints_a_short_quota_line() {
     );
 }
 
+const WORK: &str = r"C:\Users\me\.claude-work";
+
+fn work() -> &'static Path {
+    Path::new(WORK)
+}
+
 #[test]
 fn guards_with_the_apps_claude_limits_or_its_defaults() {
-    assert_eq!(guard_limits(None), Some(DEFAULT_LIMITS));
-    assert_eq!(guard_limits(Some("not json")), Some(DEFAULT_LIMITS));
+    assert_eq!(guard_limits(None, work()), Some(DEFAULT_LIMITS));
+    assert_eq!(guard_limits(Some("not json"), work()), Some(DEFAULT_LIMITS));
     let settings = json!({ "agentQuota": { "agents": { "claude": { "limits": { "session": 70, "weekly": 2 } } } } });
     assert_eq!(
-        guard_limits(Some(&settings.to_string())),
+        guard_limits(Some(&settings.to_string()), work()),
         Some(GuardLimits {
             session: 70.0,
             weekly: 5.0
@@ -196,15 +202,87 @@ fn guards_with_the_apps_claude_limits_or_its_defaults() {
     );
 }
 
+/// `agentQuota` with global Claude limits of 70/80 and the guardrails `profiles` holds.
+fn with_profiles(profiles: Value) -> String {
+    json!({ "agentQuota": {
+        "agents": { "claude": { "limits": { "session": 70, "weekly": 80 } } },
+        "profiles": profiles,
+    } })
+    .to_string()
+}
+
+#[test]
+fn guards_a_profile_with_its_own_limits_and_falls_back_to_the_global_ones() {
+    let settings = with_profiles(json!({
+        r"claude:c:\users\me\.claude-work": {
+            "agent": "claude", "profileDir": "c:/Users/ME/.claude-work/", "updatedAt": 2,
+            "limits": { "session": 55 },
+        },
+        "claude:launcher:old": {
+            "agent": "claude", "profileDir": WORK, "updatedAt": 1, "limits": { "session": 10, "weekly": 10 },
+        },
+        r"codex:c:\users\me\.claude-work": {
+            "agent": "codex", "profileDir": WORK, "updatedAt": 3, "limits": { "session": 20 },
+        },
+    }));
+    // The newest Claude entry for this directory (case and separators aside) sets the session
+    // limit; the weekly one it does not set comes from the global Claude settings.
+    assert_eq!(
+        guard_limits(Some(&settings), work()),
+        Some(GuardLimits {
+            session: 55.0,
+            weekly: 80.0
+        })
+    );
+    // Another profile has no entry: the global limits apply.
+    assert_eq!(
+        guard_limits(Some(&settings), Path::new(r"C:\Users\me\.claude-home")),
+        Some(GuardLimits {
+            session: 70.0,
+            weekly: 80.0
+        })
+    );
+    // A malformed profile value falls back too, rather than to the built-in default.
+    let malformed = with_profiles(json!({
+        "claude:x": { "agent": "claude", "profileDir": WORK, "limits": { "session": "high" } },
+    }));
+    assert_eq!(
+        guard_limits(Some(&malformed), work()).map(|limits| limits.session),
+        Some(70.0)
+    );
+}
+
+#[test]
+fn a_profile_can_turn_its_suspend_off_or_back_on() {
+    let off = with_profiles(json!({
+        "claude:w": { "agent": "claude", "profileDir": WORK, "suspendAtLimit": false },
+    }));
+    assert_eq!(guard_limits(Some(&off), work()), None);
+    assert!(guard_limits(Some(&off), Path::new("/home/me/.claude-home")).is_some());
+    let on = json!({ "agentQuota": {
+        "agents": { "claude": { "suspendAtLimit": false } },
+        "profiles": { "claude:w": { "agent": "claude", "profileDir": WORK, "suspendAtLimit": true } },
+    } })
+    .to_string();
+    assert_eq!(guard_limits(Some(&on), work()), Some(DEFAULT_LIMITS));
+}
+
+#[test]
+fn normalizes_profile_directories_like_the_app() {
+    assert_eq!(normalize_dir(r" C:/Users/Me/.claude/ "), r"c:\users\me\.claude");
+    assert_eq!(normalize_dir("/Home/Me/.claude//"), "/home/me/.claude");
+}
+
 #[test]
 fn does_not_guard_when_quota_monitoring_or_suspend_is_off() {
     for settings in [
         json!({ "agentQuota": { "enabled": false } }),
+        json!({ "disabledBuiltinFeatures": ["omniterm.agent-quota"] }),
         json!({ "agentQuota": { "agents": { "claude": { "enabled": false } } } }),
         json!({ "agentQuota": { "agents": { "claude": { "suspendAtLimit": false } } } }),
     ] {
         assert_eq!(
-            guard_limits(Some(&settings.to_string())),
+            guard_limits(Some(&settings.to_string()), work()),
             None,
             "{settings}"
         );

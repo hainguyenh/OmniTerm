@@ -55,6 +55,19 @@ pub fn is_enabled(settings: &Value, id: &str) -> bool {
     !disabled(settings).iter().any(|off| off == id)
 }
 
+/// Whether Agent Quota is doing any work: the built-in feature is on (Plugins) and its own master
+/// switch, `agentQuota.enabled` in the same settings, is not off. Both default to on, so anything
+/// missing or unreadable counts as on. Detection, quota reads, wakes, status line text and the
+/// sub-agent guard all stand down while this is false; hooks and stored data are left as they are.
+pub fn agent_quota_active(settings: &Value) -> bool {
+    is_enabled(settings, AGENT_QUOTA)
+        && settings
+            .get("agentQuota")
+            .and_then(|quota| quota.get("enabled"))
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
+}
+
 /// The settings patch that turns `id` on or off; `None` for an id that is not a built-in feature.
 pub fn enabled_patch(settings: &Value, id: &str, enabled: bool) -> Option<Value> {
     find(id)?;

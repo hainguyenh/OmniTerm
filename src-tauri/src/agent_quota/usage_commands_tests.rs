@@ -106,11 +106,53 @@ fn refuses_to_run_anything_while_the_feature_is_off() {
         json!({ "agent": "claude", "prompt": "hi" })
     ))
     .is_err());
-    assert!(block_on(agent_quota_list_profiles(handle.clone())).is_err());
+    // Listing profiles stays available: the session menus start Claude with them.
+    assert!(block_on(agent_quota_list_profiles(handle.clone())).is_ok());
     assert!(block_on(agent_quota_probe_dir(handle.clone())).is_err());
     let request = json!({ "agent": "claude" });
     assert!(block_on(agent_quota_ensure_passive(handle.clone(), request)).is_err());
     let request = json!({ "agent": "claude" });
     assert!(block_on(agent_quota_bridge_reading(handle.clone(), request)).is_err());
     crate::builtin_features::set_enabled(&handle, AGENT_QUOTA, true).expect("switched on");
+}
+
+fn set_master_switch(handle: &tauri::AppHandle<tauri::test::MockRuntime>, on: bool) {
+    let mut settings = crate::settings::defaults();
+    settings["agentQuota"] = json!({ "enabled": on });
+    crate::settings::write_settings_raw(handle, settings).expect("write the master switch");
+}
+
+#[test]
+fn does_no_work_while_the_master_switch_is_off_and_resumes_when_it_is_on() {
+    let _guard = crate::test_support::lock();
+    let app = app();
+    let handle = app.handle().clone();
+    let profile = tempfile::tempdir().expect("temp profile");
+    let request = || json!({ "agent": "claude", "profileDir": profile.path().to_string_lossy() });
+    set_master_switch(&handle, false);
+    let off = "Agent Quota is switched off.";
+    assert_eq!(
+        block_on(agent_quota_fetch_usage(handle.clone(), request())).expect_err("fetch"),
+        off
+    );
+    assert_eq!(
+        block_on(agent_quota_bridge_reading(handle.clone(), request())).expect_err("bridge"),
+        off
+    );
+    assert_eq!(
+        block_on(agent_quota_ensure_passive(handle.clone(), request())).expect_err("passive"),
+        off
+    );
+    let wake = json!({ "agent": "claude", "prompt": "hi" });
+    assert_eq!(
+        block_on(agent_quota_wake(handle.clone(), wake)).expect_err("wake"),
+        off
+    );
+    // The feature itself is still present, so quick settings can turn the switch back on.
+    assert!(block_on(agent_quota_info(handle.clone())));
+    set_master_switch(&handle, true);
+    assert_eq!(
+        block_on(agent_quota_bridge_reading(handle, request())),
+        Ok(None)
+    );
 }

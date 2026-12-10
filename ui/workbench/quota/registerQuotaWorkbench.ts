@@ -1,5 +1,7 @@
 import { dockToolWindowSide } from '../../features/agent-quota/quotaDock'
 import { getQuotaState, subscribeQuota } from '../../features/agent-quota/quotaStore'
+import { toggleQuotaEnabled } from '../../features/agent-quota/quotaToggle'
+import { registerAction } from '../../ide/platform/actions'
 import { registerOverlay, registerToolWindow } from '../../ide/workbench/contributions'
 import { registerStripeItem } from '../../ide/workbench/toolwindows/stripeItems'
 import { QuotaStripVertical } from '../QuotaStripVertical'
@@ -42,6 +44,9 @@ function trackQuotaToolWindow(): () => void {
   }
 }
 
+/** The Agent Quota switch as an action: Find Action shows it with its On/Off state. */
+export const TOGGLE_AGENT_QUOTA = 'omniterm.agentQuota.toggle'
+
 /** Agent quota in the workbench: tool window, tab strip line, details popup (footer chips: status bar). */
 export function registerQuotaWorkbench(): () => void {
   const disposers = [
@@ -49,6 +54,16 @@ export function registerQuotaWorkbench(): () => void {
     trackQuotaToolWindow(),
     registerStripeItem({ id: 'omniterm.agentQuota.stripe', component: QuotaStripVertical }),
     registerOverlay({ id: 'omniterm.agentQuota.popover', component: QuotaPopover }),
+    registerAction({
+      id: TOGGLE_AGENT_QUOTA,
+      title: 'Toggle Agent Quota',
+      category: 'Sessions',
+      verbatim: true,
+      toggled: () => getQuotaState().config.enabled,
+      // Without the built-in feature (Plugins) there is no engine to switch.
+      enabled: () => getQuotaState().available,
+      run: toggleQuotaEnabled,
+    }),
   ]
   return () => disposers.reverse().forEach((dispose) => dispose())
 }

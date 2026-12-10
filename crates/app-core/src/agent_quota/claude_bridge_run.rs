@@ -6,7 +6,8 @@
 //!   same input) or a short quota line of its own, and keeps that text per conversation for the
 //!   pane footer (statusline_store.rs).
 //! - `--omniterm-claude-guard --profile <dir>`: a `PreToolUse` hook on the sub-agent tool. Denies a
-//!   new sub-agent while a window is at its Agent Quota limit; allows it on any doubt.
+//!   new sub-agent while a window is at its Agent Quota limit, unless the hook runs under an agent
+//!   whose pane paused monitoring (claude_unguarded.rs); allows it on any doubt.
 //!
 //! Both must stay fast and never fail Claude Code: every error ends in "no opinion".
 
@@ -22,6 +23,7 @@ use super::claude_bridge::{
     blocked_reason, bridge_file, context_pct, guard_limits, last_usage_record, parse_usage_record,
     status_text, usage_file, usage_record,
 };
+use super::claude_unguarded::{ancestors, read_unguarded, runs_under, UnguardedProcess};
 use super::statusline_store::store_statusline;
 
 pub const STATUSLINE_FLAG: &str = "--omniterm-claude-statusline";
@@ -130,12 +132,33 @@ fn app_settings_text(profile: &Path) -> Option<String> {
 
 /// The hook's decision for one `PreToolUse` input: the reason to deny, or `None` to stay silent.
 pub(crate) fn guard_reason(profile: &Path, input: &str, now: i64) -> Option<String> {
+    guard_reason_under(profile, input, now, ancestors)
+}
+
+/// [`guard_reason`], with the hook's process ancestry from `ancestors`. It is only looked up for
+/// a sub-agent that would be blocked while the profile has paused agents, because a walk of the
+/// process table is the slowest step the hook can take.
+pub(crate) fn guard_reason_under(
+    profile: &Path,
+    input: &str,
+    now: i64,
+    ancestors: impl FnOnce() -> Vec<UnguardedProcess>,
+) -> Option<String> {
+    let reason = blocking_reason(profile, input, now)?;
+    let paused = read_unguarded(profile);
+    if !paused.is_empty() && runs_under(&paused, &ancestors()) {
+        return None;
+    }
+    Some(reason)
+}
+
+fn blocking_reason(profile: &Path, input: &str, now: i64) -> Option<String> {
     let doc: Value = serde_json::from_str(input).ok()?;
     let tool = doc.get("tool_name")?.as_str()?;
     if !SUB_AGENT_TOOLS.contains(&tool) {
         return None;
     }
-    let limits = guard_limits(app_settings_text(profile).as_deref())?;
+    let limits = guard_limits(app_settings_text(profile).as_deref(), profile)?;
     let record = std::fs::read_to_string(usage_file(profile)).ok()?;
     let snapshot = parse_usage_record(&record, now)?;
     blocked_reason(&snapshot, limits)

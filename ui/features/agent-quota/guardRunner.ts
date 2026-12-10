@@ -3,7 +3,7 @@ import type { AgentQuotaAPI } from './agentQuotaAPI'
 import type { GuardAction, GuardState } from './quotaGuard'
 import type { TerminalAgent } from './quotaStore'
 
-import { AGENT_LABELS, pruneOverride } from './quotaConfig'
+import { AGENT_LABELS } from './quotaConfig'
 import { INITIAL_GUARD, isHeld, manualResume, stepGuard, suspendFailed } from './quotaGuard'
 import { getQuotaState, pushNotice, setOverride, terminalConfig, updateQuota } from './quotaStore'
 import { isProbingUsage } from './inlineUsageProbe'
@@ -61,6 +61,8 @@ export async function runGuards(api: AgentQuotaAPI, profileKey: string, snapshot
   const current = getQuotaState()
   const terminals = Object.values(current.terminals).filter((terminal) => terminal.profileKey === profileKey)
   for (const terminal of terminals) {
+    // A reading that lands after Agent Quota was switched off must not freeze or notify anything.
+    if (!getQuotaState().config.enabled) return
     if (isProbingUsage(terminal.sessionId)) continue
     const config = terminalConfig(getQuotaState(), terminal)
     if (!config.enabled) continue
@@ -68,6 +70,7 @@ export async function runGuards(api: AgentQuotaAPI, profileKey: string, snapshot
     const step = stepGuard(previous, { snapshot, config, now, subject: subjectOf(terminal) })
     if (step.state !== previous) writeGuard(terminal.instanceKey, step.state)
     for (const action of step.actions) {
+      if (!getQuotaState().config.enabled && action.type !== 'resume') break
       if (!(await runAction(api, terminal, action))) break
     }
   }
@@ -79,16 +82,28 @@ export async function runGuards(api: AgentQuotaAPI, profileKey: string, snapshot
  */
 export async function releaseUnguarded(api: AgentQuotaAPI): Promise<void> {
   const current = getQuotaState()
+  const released: Promise<void>[] = []
   for (const terminal of Object.values(current.terminals)) {
     const guard = current.guards[terminal.instanceKey]
     if (!isHeld(guard)) continue
     const config = terminalConfig(current, terminal)
     if (current.config.enabled && config.enabled && config.suspendAtLimit) continue
+    // Marked released at once, so the caller need not wait for the thaw (which may be slow).
     writeGuard(terminal.instanceKey, { ...INITIAL_GUARD })
-    await api.resume(terminal.sessionId)
-    scheduleResumeRecovery(terminal.sessionId, config.resumeRecovery)
-    pushNotice('info', `${subjectOf(terminal)} resumed: its quota guard was switched off.`)
+    released.push(api.resume(terminal.sessionId).then(() => {
+      scheduleResumeRecovery(terminal.sessionId, config.resumeRecovery)
+      pushNotice('info', `${subjectOf(terminal)} resumed: its quota guard was switched off.`)
+    }))
   }
+  await Promise.all(released)
+}
+
+/** The terminals whose agent the guard holds right now. */
+export function heldSessionIds(): string[] {
+  const state = getQuotaState()
+  return Object.values(state.terminals)
+    .filter((terminal) => isHeld(state.guards[terminal.instanceKey]))
+    .map((terminal) => terminal.sessionId)
 }
 
 /** "Resume anyway": thaw now and do not re-freeze before the window resets. */
@@ -96,13 +111,9 @@ export async function resumeByHand(api: AgentQuotaAPI, sessionId: string, now: n
   const terminal = getQuotaState().terminals[sessionId]
   if (!terminal) return
   const current = getQuotaState()
-  const global = current.config.agents[terminal.agent]
   const guard = getQuotaState().guards[terminal.instanceKey] ?? INITIAL_GUARD
-  setOverride(terminal.instanceKey, pruneOverride(global, {
-    ...current.overrides[terminal.instanceKey],
-    enabled: false,
-    suspendAtLimit: false,
-  }))
+  // Only this process is let go: the profile's shared guardrails keep protecting its other panes.
+  setOverride(terminal.instanceKey, { enabled: false })
   writeGuard(terminal.instanceKey, manualResume(guard, now))
   await api.resume(sessionId)
   scheduleResumeRecovery(sessionId, terminalConfig(current, terminal).resumeRecovery)

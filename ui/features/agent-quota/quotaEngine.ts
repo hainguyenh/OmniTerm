@@ -5,15 +5,16 @@ import type { AgentConfig } from './quotaConfig'
 import type { ProfileQuota, TerminalAgent } from './quotaStore'
 
 import { BridgeFollower } from './bridgeFollower'
-import { scheduleWakes, wakeProfile, type WakeContext } from './engineWakes'
-import { releaseUnguarded, resumeByHand, runGuards, suspendByHand } from './guardRunner'
+import { scheduleWakes, wakeProfile, wakeTargets, type WakeContext } from './engineWakes'
+import { heldSessionIds, releaseUnguarded, resumeByHand, runGuards, suspendByHand } from './guardRunner'
 import { cancelUsageRead, pollUsageReads, readUsageNow, type ManualReadDeps } from './manualUsageRead'
 import { PassiveSources } from './passiveSources'
 import { CensusWatcher, IDLE_RECHECK_MS } from './profileCensus'
 import { instanceKeyOf, profileKeyOf } from './profileKey'
 import { isHeld } from './quotaGuard'
-import { applyReading, mergeDetectedProfile, type ApplyReadingOptions, type ReadingContext } from './quotaReading'
+import { applyReading, mergeDetectedProfile, readProfilesNow, type ApplyReadingOptions, type ReadingContext } from './quotaReading'
 import { getQuotaState, patchProfile, setQuotaNow, terminalConfig, updateQuota } from './quotaStore'
+import { UnguardedSync } from './unguardedSync'
 
 /**
  * The Agent Quota loop. Once a second it advances the countdown clock (while the window is
@@ -59,6 +60,7 @@ export class QuotaEngine {
   private readonly wakes: WakeContext
   private readonly reading: ReadingContext
   private readonly bridges: BridgeFollower
+  private readonly unguarded = new UnguardedSync()
   private readonly census: CensusWatcher
 
   constructor(private readonly deps: EngineDeps) {
@@ -93,6 +95,8 @@ export class QuotaEngine {
   }
 
   private ticking = false
+  /** A poke arrived mid-tick: that tick may have started under the old switch, so run another at once. */
+  private rerun = false
 
   private loop(): void {
     if (this.stopped || this.ticking) return
@@ -100,17 +104,22 @@ export class QuotaEngine {
     void this.tick().finally(() => {
       this.ticking = false
       if (this.stopped) return
-      const delay = getQuotaState().config.enabled ? TICK_MS : OFF_TICK_MS
+      const delay = this.rerun ? 0 : getQuotaState().config.enabled ? TICK_MS : OFF_TICK_MS
+      this.rerun = false
       this.timer = this.deps.setTimer(() => this.loop(), delay)
     })
   }
 
   /**
-   * Tick now instead of at the next scheduled one: Agent Quota was switched back on, or the window
-   * became visible again and its countdowns are stale.
+   * Tick now instead of at the next scheduled one: Agent Quota was switched on (run now) or off
+   * (thaw now), or the window became visible again and its countdowns are stale.
    */
   poke(): void {
-    if (this.stopped || this.ticking) return
+    if (this.stopped) return
+    if (this.ticking) {
+      this.rerun = true
+      return
+    }
     if (this.timer !== null) this.deps.clearTimer(this.timer)
     this.timer = null
     this.loop()
@@ -165,21 +174,43 @@ export class QuotaEngine {
 
   async tick(): Promise<void> {
     const now = this.deps.now()
-    await this.track(releaseUnguarded(this.deps.api))
+    void this.track(releaseUnguarded(this.deps.api))
     this.expireLaunches(now)
     const { config } = getQuotaState()
-    if (!config.enabled) return
+    if (!config.enabled) return this.pauseWork()
     const monitored = (Object.keys(config.agents) as AgentKind[]).filter((agent) => config.agents[agent].enabled)
     void this.track(this.passive.prime(monitored))
     if (this.deps.visible?.() ?? true) setQuotaNow(now)
-    if (now >= this.detectAt && !this.detecting) await this.detect(now)
+    // The process scan is not waited for: a slow one (a machine short of memory) would stop every
+    // quota bar until it answered. Once it does, the profiles it found are read and the usage
+    // reads of terminals it lost are settled.
+    if (now >= this.detectAt && !this.detecting) {
+      void this.track(this.detect(now).then(() => {
+        this.readProfiles(now)
+        pollUsageReads(this.manualRead)
+      }))
+    }
+    this.readProfiles(now)
+    scheduleWakes(this.wakes, now)
+    pollUsageReads(this.manualRead)
+    this.unguarded.sync(this.deps.api, getQuotaState(), (work) => void this.track(work))
+  }
+
+  /** Follow each monitored profile's status line bridge, and start the background reads now due. */
+  private readProfiles(now: number): void {
+    if (!getQuotaState().config.enabled) return
     const monitoring = (key: string) => this.configsForProfile(key).some((config) => config.enabled)
     this.bridges.poll(now, monitoring, (work) => void this.track(work))
     for (const profile of Object.values(getQuotaState().profiles)) {
       if (monitoring(profile.key) && !profile.fetching && now >= profile.nextFetchAt) void this.track(this.fetchProfile(profile.key))
     }
-    scheduleWakes(this.wakes, now)
-    pollUsageReads(this.manualRead)
+  }
+
+  /** Switched off: launch holds and usage reads waiting on a pane are let go; profiles and wake memory stay. */
+  private pauseWork(): void {
+    for (const sessionId of this.launching.keys()) this.releaseLaunch(sessionId)
+    this.detectAt = 0
+    if (Object.keys(getQuotaState().awaitingUsage).length > 0) updateQuota((state) => ({ ...state, awaitingUsage: {} }))
   }
 
   private readonly manualRead: ManualReadDeps = {
@@ -210,7 +241,8 @@ export class QuotaEngine {
     try {
       // A launch being watched needs this second's process table, not the shared reading.
       const rows = await this.deps.api.detect(this.launching.size > 0).catch(() => null)
-      if (rows) this.applyDetection(rows, now)
+      // Switched off while the process table was read: the answer is not applied.
+      if (rows && getQuotaState().config.enabled) this.applyDetection(rows, now)
     } finally {
       this.detecting = false
       this.detectAt = now + (this.launching.size > 0 ? LAUNCH_DETECT_MS : DETECT_MS)
@@ -347,23 +379,11 @@ export class QuotaEngine {
 
   /** Manual wake for one terminal's profile, or every active profile. */
   wake(target: { sessionId: string } | 'all'): void {
-    const state = getQuotaState()
-    const targets = target === 'all'
-      ? Object.values(state.profiles)
-        .map((profile) => ({ key: profile.key, config: this.configForProfile(profile.key) }))
-        .filter((target): target is { key: string; config: AgentConfig } => target.config?.enabled === true)
-      : (() => {
-        const terminal = state.terminals[target.sessionId]
-        const config = terminal ? terminalConfig(state, terminal) : undefined
-        return terminal && config?.enabled ? [{ key: terminal.profileKey, config }] : []
-      })()
-    for (const { key, config } of targets) void this.track(wakeProfile(this.wakes, key, undefined, config))
+    for (const { key, config } of wakeTargets(this.wakes, target)) void this.track(wakeProfile(this.wakes, key, undefined, config))
   }
 
   refresh(profileKey?: string): void {
-    for (const profile of Object.values(getQuotaState().profiles)) {
-      if (!profileKey || profile.key === profileKey) patchProfile(profile.key, () => ({ nextFetchAt: 0 }))
-    }
+    readProfilesNow(profileKey)
   }
 
   suspend(sessionId: string): void {
@@ -375,9 +395,6 @@ export class QuotaEngine {
   }
 
   resumeAll(): void {
-    const state = getQuotaState()
-    for (const terminal of Object.values(state.terminals)) {
-      if (isHeld(state.guards[terminal.instanceKey])) this.resume(terminal.sessionId)
-    }
+    for (const sessionId of heldSessionIds()) this.resume(sessionId)
   }
 }

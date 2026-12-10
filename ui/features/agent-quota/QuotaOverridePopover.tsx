@@ -1,18 +1,20 @@
 import { AlarmClock, Check, Globe, Play, RotateCcw, SlidersHorizontal, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 import type { WindowKind } from './usage/types'
+import type { ProfileOverride } from './profileGuardrails'
 import type { AgentOverride, WakeMode } from './quotaConfig'
-import type { TerminalAgent } from './quotaStore'
+import type { InstanceOverride, TerminalAgent } from './quotaStore'
 
 import ToggleRow from '../../components/ToggleRow'
 import { confirmDisableSuspend, confirmResumeNow } from './dangerConfirm'
 import { isSafePrompt } from './usage/prompt'
+import { profileOverrideOf } from './profileGuardrails'
 import { AGENT_LABELS, clampLimit, effectiveConfig, pruneOverride, wakeConfigWithEnabled, WINDOW_LABELS } from './quotaConfig'
 import { isHeld } from './quotaGuard'
 import { isWeeklyVisible } from './quotaPolicy'
-import { clearManualPause, quotaCommands, setEditing, setOverride, useQuota } from './quotaStore'
+import { clearManualPause, quotaCommands, setEditing, setOverride, setProfileOverride, useQuota } from './quotaStore'
 
 const WAKE_MODES: Array<{ id: WakeMode; label: string }> = [
   { id: 'off', label: 'Off' },
@@ -22,8 +24,8 @@ const WAKE_MODES: Array<{ id: WakeMode; label: string }> = [
 
 /** Why the weekly line is shown or hidden in this terminal: its own choice, or the global rules. */
 function weeklyToggleNote(choice: boolean | undefined, shown: boolean, threshold: number): string {
-  if (choice === true) return 'Always shown in this terminal.'
-  if (choice === false) return 'Always hidden in this terminal.'
+  if (choice === true) return 'Always shown for this profile.'
+  if (choice === false) return 'Always hidden for this profile.'
   return shown
     ? 'Shown by the global rules; switch off to hide it here.'
     : `Hidden while weekly usage is below ${threshold}% (global rules).`
@@ -31,9 +33,15 @@ function weeklyToggleNote(choice: boolean | undefined, shown: boolean, threshold
 
 const FIELD = 'bg-theme-bg border border-theme-border rounded-lg text-xs text-theme-fg px-2 py-1 focus:outline-none focus:border-theme-accent'
 
+/** The profile's shared guardrails with this process's monitoring pause on top. */
+function combine(shared: ProfileOverride | undefined, pause: InstanceOverride | undefined): AgentOverride | undefined {
+  return shared || pause ? { ...shared, ...pause } : undefined
+}
+
 /**
- * This terminal's own limits. Changes create a sparse, in-memory override tied to the running
- * agent process; it is never written to settings and disappears when the agent exits.
+ * The guardrails of this terminal's agent profile. They are shared by every pane running the same
+ * profile and persisted in settings (profileGuardrails.ts); only "Monitor this terminal" pauses
+ * this one agent process, in memory.
  */
 export function QuotaOverridePopover({
   terminal,
@@ -43,13 +51,22 @@ export function QuotaOverridePopover({
   anchorRef?: React.RefObject<HTMLElement | null>
 }) {
   const global = useQuota((state) => state.config.agents[terminal.agent])
-  const committed = useQuota((state) => state.overrides[terminal.instanceKey])
+  const sharedEntry = useQuota((state) => state.config.profiles[terminal.profileKey])
+  const pause = useQuota((state) => state.overrides[terminal.instanceKey])
+  const committed = useMemo(() => combine(profileOverrideOf(sharedEntry), pause), [sharedEntry, pause])
   const guard = useQuota((state) => state.guards[terminal.instanceKey])
   const windows = useQuota((state) => state.profiles[terminal.profileKey]?.lastGood?.windows)
   const display = useQuota((state) => state.config.display)
   // Edits land in a local draft first — nothing here reaches the running engine until Apply, so
   // dragging a slider can't misfire a suspend/resume decision on a half-typed prompt.
   const [draft, setDraft] = useState<AgentOverride | undefined>(committed)
+  // Another pane of this profile (or window) changed the shared value: follow it unless this
+  // popover holds edits of its own.
+  const [baseline, setBaseline] = useState(committed)
+  if (baseline !== committed) {
+    setBaseline(committed)
+    if (JSON.stringify(draft ?? null) === JSON.stringify(baseline ?? null)) setDraft(committed)
+  }
   const [applied, setApplied] = useState(false)
   const [position, setPosition] = useState<{ top?: number; bottom?: number; right: number; maxHeight?: string } | null>(null)
   const appliedTimerRef = useRef<number | null>(null)
@@ -126,13 +143,15 @@ export function QuotaOverridePopover({
   }
 
   const toggleSuspend = () => {
-    if (config.suspendAtLimit) confirmDisableSuspend(`${AGENT_LABELS[terminal.agent]} in this terminal`, () => apply({ suspendAtLimit: false }))
+    if (config.suspendAtLimit) confirmDisableSuspend(`${AGENT_LABELS[terminal.agent]} on profile ${terminal.profileName}, in every terminal running it,`, () => apply({ suspendAtLimit: false }))
     else apply({ suspendAtLimit: true })
   }
 
   const handleApply = () => {
     if (!promptValid) return
-    setOverride(terminal.instanceKey, pruned)
+    const { enabled, ...shared } = pruned ?? {}
+    setProfileOverride(terminal, shared)
+    setOverride(terminal.instanceKey, enabled === undefined ? null : { enabled })
     if (!committedConfig.enabled && config.enabled) {
       clearManualPause(terminal.instanceKey)
       quotaCommands().refresh(terminal.profileKey)
@@ -156,7 +175,7 @@ export function QuotaOverridePopover({
     <div
       ref={rootRef}
       role="dialog"
-      aria-label="Quota limits for this terminal"
+      aria-label="Quota limits for this profile"
       className="fixed z-50 w-72 p-3 rounded-xl border border-theme-border bg-theme-popup shadow-2xl text-xs text-theme-fg flex flex-col gap-2.5 overflow-y-auto custom-scrollbar"
       style={position ?? { top: 40, right: 8 }}
     >
@@ -164,7 +183,7 @@ export function QuotaOverridePopover({
         {pruned ? <SlidersHorizontal className="w-3.5 h-3.5 aq-override" /> : <Globe className="w-3.5 h-3.5 text-theme-dim" />}
         <div className="flex-1 min-w-0">
           <div className="font-semibold truncate">{AGENT_LABELS[terminal.agent]} · {terminal.profileName}</div>
-          <div className="text-[10px] text-theme-dim">{pruned ? 'Custom settings for this session' : 'Using global settings'}</div>
+          <div className="text-[10px] text-theme-dim">{pruned ? 'Custom settings, shared by every terminal on this profile' : 'Using global settings'}</div>
         </div>
         <button type="button" aria-label="Close" className="aq-icon-button" onClick={handleCancel}>
           <X className="w-3.5 h-3.5" />
@@ -179,7 +198,7 @@ export function QuotaOverridePopover({
             min={5}
             max={100}
             value={config.limits[kind]}
-            aria-label={`${WINDOW_LABELS[kind].long} limit for this terminal`}
+            aria-label={`${WINDOW_LABELS[kind].long} limit for this profile`}
             onChange={(event) => apply({ limits: { [kind]: clampLimit(Number(event.target.value)) } })}
             className="flex-1 accent-[var(--theme-accent)]"
           />
@@ -193,7 +212,7 @@ export function QuotaOverridePopover({
           description={weeklyToggleNote(draft?.showWeekly, weeklyShown, display.weeklyThresholdPct ?? 60)}
           checked={weeklyShown}
           onChange={() => apply({ showWeekly: !weeklyShown })}
-          ariaLabel="Show the weekly quota line in this terminal"
+          ariaLabel="Show the weekly quota line for this profile"
         />
       )}
 
@@ -221,7 +240,7 @@ export function QuotaOverridePopover({
           const next = !config.enabled
           if (next) {
             clearManualPause(terminal.instanceKey)
-            apply({ enabled: true, suspendAtLimit: true })
+            apply({ enabled: true })
           } else {
             apply({ enabled: false })
           }
@@ -234,24 +253,24 @@ export function QuotaOverridePopover({
         description="Freeze this agent and its sub-agents when a limit is reached."
         checked={config.suspendAtLimit}
         onChange={toggleSuspend}
-        ariaLabel="Suspend this terminal's agent at its limit"
+        ariaLabel="Suspend this profile's agents at the limit"
       />
       <ToggleRow
         label="Resume after reset"
         description="Thaw automatically once the window resets."
         checked={config.autoResume}
         onChange={() => apply({ autoResume: !config.autoResume })}
-        ariaLabel="Resume this terminal's agent after the reset"
+        ariaLabel="Resume this profile's agents after the reset"
       />
 
-      <section className="flex flex-col gap-2 border-t border-theme-border pt-2" aria-label="Wake-up settings for this terminal">
+      <section className="flex flex-col gap-2 border-t border-theme-border pt-2" aria-label="Wake-up settings for this profile">
         <ToggleRow
           icon={<AlarmClock className="w-3.5 h-3.5" />}
           label="Scheduled wake-up"
-          description={hasWakeOverride ? 'Custom schedule for this terminal.' : wakeEnabled ? 'Inherited from global settings.' : 'Off globally; enable it for this terminal.'}
+          description={hasWakeOverride ? 'Custom schedule for this profile.' : wakeEnabled ? 'Inherited from global settings.' : 'Off globally; enable it for this profile.'}
           checked={wakeEnabled}
           onChange={() => apply({ wake: wakeConfigWithEnabled(global, config, !wakeEnabled) })}
-          ariaLabel="Enable scheduled wake-up for this terminal"
+          ariaLabel="Enable scheduled wake-up for this profile"
         />
         <div className="flex flex-col gap-1.5 text-[11px] text-theme-dim">
           <label className="flex items-center gap-2">

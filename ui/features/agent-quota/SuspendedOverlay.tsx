@@ -1,17 +1,17 @@
 import { useEffect, useState } from 'react'
 import { Clock, ShieldAlert, Snowflake, X } from 'lucide-react'
 
-import { AGENT_LABELS, effectiveConfig, WINDOW_LABELS } from './quotaConfig'
+import { AGENT_LABELS, WINDOW_LABELS } from './quotaConfig'
 import { formatCountdown } from './quotaPolicy'
-import { setReviewSession, useQuota, useQuotaNow } from './quotaStore'
+import { configFor, setReviewSession, useQuota, useQuotaNow } from './quotaStore'
 import { FROZEN_OVERLAY_EVENT } from './frozenOverlayEvents'
 
 /** Covers a terminal whose agent the guard froze, while allowing the user to inspect the frozen output. */
 export function SuspendedOverlay({ sessionId }: { sessionId: string }) {
   const terminal = useQuota((state) => state.terminals[sessionId])
   const guard = useQuota((state) => (terminal ? state.guards[terminal.instanceKey] : undefined))
-  const global = useQuota((state) => (terminal ? state.config.agents[terminal.agent] : undefined))
-  const override = useQuota((state) => (terminal ? state.overrides[terminal.instanceKey] : undefined))
+  const config = useQuota((state) => state.config)
+  const pause = useQuota((state) => (terminal ? state.overrides[terminal.instanceKey] : undefined))
   const profile = useQuota((state) => (terminal ? state.profiles[terminal.profileKey] : undefined))
   const now = useQuotaNow()
   const [hidden, setHidden] = useState(false)
@@ -30,10 +30,10 @@ export function SuspendedOverlay({ sessionId }: { sessionId: string }) {
     return () => window.removeEventListener(FROZEN_OVERLAY_EVENT, onShow)
   }, [sessionId])
 
-  if (!terminal || !guard || !global || guard.phase === 'active' || hidden) return null
+  if (!terminal || !guard || guard.phase === 'active' || hidden) return null
 
   const quotaWindow = guard.window
-  const limit = quotaWindow ? effectiveConfig(global, override).limits[quotaWindow] : undefined
+  const limit = quotaWindow ? configFor(config, terminal, pause).limits[quotaWindow] : undefined
   const windowReset = quotaWindow ? profile?.lastGood?.windows.find((w) => w.kind === quotaWindow)?.resetsAt : undefined
   const countdownTarget = guard.phase === 'guarding'
     ? guard.guardUntil ?? guard.resetsAt ?? windowReset

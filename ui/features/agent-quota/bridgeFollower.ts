@@ -31,7 +31,7 @@ export class BridgeFollower {
   /** Look at every monitored profile whose turn has come; each look is handed to `track`. */
   poll(now: number, monitored: (profileKey: string) => boolean, track: (work: Promise<void>) => void): void {
     const read = this.api.readBridge
-    if (!read) return
+    if (!read || !getQuotaState().config.enabled) return
     const profiles = getQuotaState().profiles
     for (const key of this.due.keys()) {
       if (!profiles[key]) this.due.delete(key)
@@ -47,7 +47,8 @@ export class BridgeFollower {
 
   private async follow(read: NonNullable<AgentQuotaAPI['readBridge']>, profile: ProfileQuota): Promise<void> {
     const snapshot = await read(this.requestFor(profile)).catch(() => null)
-    if (!snapshot || snapshot.error || snapshot.windows.length === 0) return
+    // Switched off while the file was read: the record is not applied.
+    if (!getQuotaState().config.enabled || !snapshot || snapshot.error || snapshot.windows.length === 0) return
     const current = getQuotaState().profiles[profile.key]
     if (!current || !isNewBridgeRecord(snapshot, current)) return
     await this.apply(profile.key, snapshot)

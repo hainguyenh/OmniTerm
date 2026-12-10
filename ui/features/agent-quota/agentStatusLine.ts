@@ -84,7 +84,8 @@ const sameLine = (a: AgentStatusLine | null, b: AgentStatusLine | null) =>
  * shows a Claude conversation of a known profile folder, and stops on unmount.
  */
 export function useAgentStatusLine(paneId: string): AgentStatusLine | null {
-  const profileDir = useQuota((state) => state.terminals[paneId]?.profileDir ?? null)
+  // The status line is read through the quota bridge: switched off, nothing is polled or shown.
+  const profileDir = useQuota((state) => (state.config.enabled ? state.terminals[paneId]?.profileDir ?? null : null))
   const conversation = useClaudeConversation(paneId)
   const [line, setLine] = useState<{ key: string; value: AgentStatusLine | null } | null>(null)
   const key = profileDir && conversation ? `${profileDir}\n${conversation}` : null

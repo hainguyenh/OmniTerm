@@ -9,9 +9,9 @@ import { QuotaOverridePopover } from '../QuotaOverridePopover'
 import { DangerConfirmDialog, QuotaNotices } from '../QuotaOverlays'
 import { QuotaQuickPopover } from '../QuotaQuickPopover'
 import { DEFAULT_QUOTA_CONFIG } from '../quotaConfig'
-import { getQuotaState, pushNotice, registerQuotaCommands, requestConfirm, resetQuotaStore, setOverride, setQuickOpen } from '../quotaStore'
+import { getQuotaState, pushNotice, registerQuotaCommands, requestConfirm, resetQuotaStore, setQuickOpen, updateQuota } from '../quotaStore'
 
-import { NOW, profile, reading, seed, terminal } from './quotaFixtures'
+import { NOW, profile, reading, seed, shareGuardrails, sharedOverride, terminal } from './quotaFixtures'
 
 beforeEach(() => resetQuotaStore())
 // Unmount before resetting: the reset notifies the store and clock listeners, and a still-mounted
@@ -24,93 +24,95 @@ afterEach(() => {
 })
 
 describe('QuotaOverridePopover', () => {
-  it('edits limits as a draft, applies as a sparse override, and resets to global', () => {
+  it('edits limits as a draft, applies them to the profile, and resets to global', () => {
     seed()
     render(<QuotaOverridePopover terminal={terminal()} />)
     expect(screen.getByText('Using global settings')).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Weekly limit for this terminal'), { target: { value: '70' } })
+    fireEvent.change(screen.getByLabelText('Weekly limit for this profile'), { target: { value: '70' } })
     // Nothing commits until Apply — a slider drag can't misfire a suspend/resume decision.
-    expect(getQuotaState().overrides).toEqual({})
-    expect(screen.getByText('Custom settings for this session')).toBeInTheDocument()
+    expect(getQuotaState().config.profiles).toEqual({})
+    expect(screen.getByText('Custom settings, shared by every terminal on this profile')).toBeInTheDocument()
     const applyBtn = screen.getByRole('button', { name: 'Apply' })
     expect(applyBtn).toBeEnabled()
     fireEvent.click(applyBtn)
-    expect(getQuotaState().overrides['s1:10:100']).toEqual({ limits: { weekly: 70 } })
+    expect(sharedOverride()).toEqual({ limits: { weekly: 70 } })
     expect(screen.getByRole('status')).toHaveTextContent('Applied')
 
-    fireEvent.click(screen.getByRole('switch', { name: "Resume this terminal's agent after the reset" }))
+    fireEvent.click(screen.getByRole('switch', { name: "Resume this profile's agents after the reset" }))
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
-    expect(getQuotaState().overrides['s1:10:100']).toEqual({ limits: { weekly: 70 }, autoResume: false })
+    expect(sharedOverride()).toEqual({ limits: { weekly: 70 }, autoResume: false })
 
     fireEvent.click(screen.getByRole('button', { name: /Reset to global/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
-    expect(getQuotaState().overrides).toEqual({})
+    expect(getQuotaState().config.profiles).toEqual({})
   })
 
   it('Cancel discards the draft without touching the committed override', () => {
     seed()
-    act(() => setOverride('s1:10:100', { limits: { weekly: 60 } }))
+    act(() => shareGuardrails({ limits: { weekly: 60 } }))
     render(<QuotaOverridePopover terminal={terminal()} />)
-    fireEvent.change(screen.getByLabelText('Weekly limit for this terminal'), { target: { value: '90' } })
+    fireEvent.change(screen.getByLabelText('Weekly limit for this profile'), { target: { value: '90' } })
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    expect(getQuotaState().overrides['s1:10:100']).toEqual({ limits: { weekly: 60 } })
+    expect(sharedOverride()).toEqual({ limits: { weekly: 60 } })
     expect(getQuotaState().editing).toBeNull()
   })
 
   it('asks before turning suspend off in the draft, applied only on confirm', () => {
     seed()
     render(<QuotaOverridePopover terminal={terminal()} />)
-    const suspend = screen.getByRole('switch', { name: "Suspend this terminal's agent at its limit" })
+    const suspend = screen.getByRole('switch', { name: "Suspend this profile's agents at the limit" })
     fireEvent.click(suspend)
     expect(getQuotaState().confirm?.title).toBe('Turn off auto-suspend?')
-    expect(getQuotaState().overrides).toEqual({})
+    expect(getQuotaState().config.profiles).toEqual({})
     act(() => getQuotaState().confirm?.onConfirm())
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
-    expect(getQuotaState().overrides['s1:10:100']).toEqual({ suspendAtLimit: false })
+    expect(sharedOverride()).toEqual({ suspendAtLimit: false })
     fireEvent.click(suspend)
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
-    expect(getQuotaState().overrides).toEqual({})
+    expect(getQuotaState().config.profiles).toEqual({})
   })
 
-  it('configures a terminal wake schedule separately from the global settings, only once applied', () => {
+  it('configures a profile wake schedule separately from the global settings, only once applied', () => {
     seed()
     render(<QuotaOverridePopover terminal={terminal()} />)
-    fireEvent.click(screen.getByRole('switch', { name: 'Enable scheduled wake-up for this terminal' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Enable scheduled wake-up for this profile' }))
     fireEvent.change(screen.getByLabelText('Terminal wake-up schedule'), { target: { value: 'timeOfDay' } })
     fireEvent.change(screen.getByLabelText('Terminal wake time'), { target: { value: '05:30' } })
     fireEvent.change(screen.getByLabelText('Terminal wake prompt'), { target: { value: 'check status' } })
-    expect(getQuotaState().overrides).toEqual({})
+    expect(getQuotaState().config.profiles).toEqual({})
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
-    expect(getQuotaState().overrides['s1:10:100']).toMatchObject({
+    expect(sharedOverride()).toMatchObject({
       wake: { mode: 'timeOfDay', time: '05:30', prompt: 'check status' },
     })
-    expect(screen.getByText('Custom settings for this session')).toBeInTheDocument()
+    expect(screen.getByText('Custom settings, shared by every terminal on this profile')).toBeInTheDocument()
   })
 
   it('refuses to apply an unsafe wake prompt', () => {
     seed()
     render(<QuotaOverridePopover terminal={terminal()} />)
-    fireEvent.click(screen.getByRole('switch', { name: 'Enable scheduled wake-up for this terminal' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Enable scheduled wake-up for this profile' }))
     fireEvent.change(screen.getByLabelText('Terminal wake prompt'), { target: { value: 'hi & $(rm -rf ~)' } })
     expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled()
-    expect(getQuotaState().overrides).toEqual({})
+    expect(getQuotaState().config.profiles).toEqual({})
   })
 
   it('offers resume while held, and Close discards the draft like Cancel', () => {
     const resume = vi.fn()
     seed({ profiles: [profile(undefined)], guards: { 's1:10:100': { phase: 'suspended', lastAttemptAt: NOW, risingCount: 0 } } })
     registerQuotaCommands({ resume })
-    act(() => setOverride('s1:10:100', { limits: { session: 50 } }))
+    act(() => shareGuardrails({ limits: { session: 50 } }))
     render(<QuotaOverridePopover terminal={terminal()} />)
-    expect(screen.getByLabelText('Session (5h) limit for this terminal')).toHaveValue('50')
+    expect(screen.getByLabelText('Session (5h) limit for this profile')).toHaveValue('50')
     fireEvent.click(screen.getByRole('button', { name: /Resume now/ }))
     expect(getQuotaState().confirm?.title).toBe('Resume process now?')
     act(() => getQuotaState().confirm?.onConfirm())
     expect(resume).toHaveBeenCalledWith('s1')
-    expect(getQuotaState().overrides['s1:10:100']).toMatchObject({ limits: { session: 50 }, suspendAtLimit: false })
+    // Only this process is paused; the profile keeps its guardrails for its other panes.
+    expect(getQuotaState().overrides['s1:10:100']).toEqual({ enabled: false })
+    expect(sharedOverride()).toEqual({ limits: { session: 50 } })
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(getQuotaState().editing).toBeNull()
-    expect(getQuotaState().overrides['s1:10:100']).toEqual({ enabled: false, limits: { session: 50 }, suspendAtLimit: false })
+    expect(getQuotaState().overrides['s1:10:100']).toEqual({ enabled: false })
   })
 })
 
@@ -120,8 +122,11 @@ describe('QuotaQuickPopover', () => {
     seed()
     registerQuotaCommands({ saveConfig })
     render(<QuotaQuickPopover />)
-    fireEvent.click(screen.getByRole('switch', { name: 'Agent Quota on' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Agent Quota' }))
     expect(saveConfig).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }))
+    // Applied to the store at once, so work already in flight sees it.
+    expect(getQuotaState().config.enabled).toBe(false)
+    act(() => updateQuota((state) => ({ ...state, config: { ...state.config, enabled: true } })))
     fireEvent.click(screen.getByRole('switch', { name: 'Monitor Codex' }))
     expect(saveConfig.mock.lastCall?.[0].agents.codex.enabled).toBe(false)
     fireEvent.click(screen.getByRole('button', { name: 'Unpin from activity bar' }))

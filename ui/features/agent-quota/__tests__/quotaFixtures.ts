@@ -1,9 +1,11 @@
 import type { QuotaSnapshot } from '../usage/types'
+import type { ProfileOverride } from '../profileGuardrails'
 import type { GuardState } from '../quotaGuard'
 import type { ProfileQuota, TerminalAgent } from '../quotaStore'
 
+import { profileOverrideOf } from '../profileGuardrails'
 import { DEFAULT_QUOTA_CONFIG, type QuotaConfig } from '../quotaConfig'
-import { setQuotaNow, updateQuota } from '../quotaStore'
+import { getQuotaState, setQuotaNow, updateQuota } from '../quotaStore'
 
 export const NOW = Date.UTC(2026, 8, 25, 3, 0)
 
@@ -53,6 +55,19 @@ interface Seed {
   profiles?: ProfileQuota[]
   guards?: Record<string, GuardState>
   available?: boolean
+}
+
+export const WORK_KEY = 'claude:c:\\p\\work'
+
+/** The guardrails `key`'s panes share, without the entry's bookkeeping. */
+export const sharedOverride = (key = WORK_KEY): ProfileOverride | undefined => profileOverrideOf(getQuotaState().config.profiles[key])
+
+/** Store guardrails for one profile as a pane (or a settings.json written earlier) would. */
+export function shareGuardrails(override: ProfileOverride, key = WORK_KEY, profileDir = 'C:\\p\\work'): void {
+  updateQuota((state) => ({
+    ...state,
+    config: { ...state.config, profiles: { ...state.config.profiles, [key]: { ...override, agent: 'claude', profileDir, updatedAt: NOW } } },
+  }))
 }
 
 /** Put the store into a known state for a component test. */

@@ -15,7 +15,7 @@ vi.mock('../BookmarksPanel', () => ({ default: () => null }))
 const profiles = vi.hoisted(() => ({ list: vi.fn() }))
 vi.mock('../../features/agent-quota/agentQuotaAPI', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  listAgentProfiles: () => profiles.list(),
+  scanAgentProfiles: () => profiles.list(),
 }))
 
 import { registerQuotaCommands, resetQuotaStore, updateQuota } from '../../features/agent-quota/quotaStore'
@@ -50,6 +50,13 @@ function setup(workspaces: Workspace[] = [workspace]) {
     />,
   )
   return { onStart, onShowTab }
+}
+
+/** Opening a start menu waits for the profile scan: let it settle. */
+async function openMenu(open: () => void): Promise<void> {
+  await act(async () => {
+    open()
+  })
 }
 
 const lastMenu = () => menu.show.mock.calls.at(-1)![1] as MenuItem[]
@@ -94,13 +101,13 @@ describe('Sessions panel labels', () => {
 
 describe('Sessions panel menus', () => {
   // Regression: a project row had no way to start a terminal or an agent in its folder.
-  it('starts a terminal or an agent from a project row', () => {
+  it('starts a terminal or an agent from a project row', async () => {
     const { onStart } = setup()
-    fireEvent.contextMenu(screen.getByRole('button', { name: /^app/, expanded: true }))
+    await openMenu(() => fireEvent.contextMenu(screen.getByRole('button', { name: /^app/, expanded: true })))
     expect(labels(lastMenu())).toContain('New Terminal')
     run(lastMenu(), 'New Claude Session')
     expect(onStart).toHaveBeenCalledWith({ key: 'dir:d:/work/app', label: 'app', cwd: 'D:/work/app', workspaceId: 'w1' }, 'claude')
-    fireEvent.click(screen.getByRole('button', { name: 'New session in app' }))
+    await openMenu(() => fireEvent.click(screen.getByRole('button', { name: 'New session in app' })))
     run(lastMenu(), 'New Terminal')
     expect(onStart).toHaveBeenLastCalledWith(expect.objectContaining({ cwd: 'D:/work/app' }), null)
   })
@@ -142,7 +149,7 @@ describe('Sessions panel Claude link', () => {
       { agent: 'claude', profileName: 'claude-work', profileDir: null, launcher: 'claude-work' },
       { agent: 'codex', profileName: 'codex-alt', profileDir: null, launcher: 'codex-alt' },
     ])
-    fireEvent.contextMenu(screen.getByRole('button', { name: 'Claude' }))
+    await openMenu(() => fireEvent.contextMenu(screen.getByRole('button', { name: 'Claude' })))
     expect(labels(lastMenu())).toEqual(['Start Claude with profile', 'claude (default)', 'claude-work'])
     run(lastMenu(), 'claude-work')
     expect(onStart).toHaveBeenCalledWith(expect.objectContaining({ cwd: 'D:/work/lib' }), 'claude-work')
@@ -151,7 +158,7 @@ describe('Sessions panel Claude link', () => {
   // Without launchers only the default is offered: the menu still opens so the right-click is not lost.
   it('offers just the default profile when no other profile is found', async () => {
     const { onStart } = await setupEmptyProject([])
-    fireEvent.contextMenu(screen.getByRole('button', { name: 'Claude' }))
+    await openMenu(() => fireEvent.contextMenu(screen.getByRole('button', { name: 'Claude' })))
     expect(labels(lastMenu())).toEqual(['Start Claude with profile', 'claude (default)'])
     run(lastMenu(), 'claude (default)')
     expect(onStart).toHaveBeenCalledWith(expect.objectContaining({ cwd: 'D:/work/lib' }), 'claude')

@@ -1,11 +1,15 @@
 import { isSafePrompt } from './usage/prompt'
 import type { AgentKind, WindowKind } from './usage/types'
+import type { ProfileGuardrails } from './profileGuardrails'
+import { bool, MAX_LIMIT, MIN_LIMIT, num, oneOf, record, TIME } from './configParse'
+import { parseProfileGuardrails } from './profileGuardrails'
 import { parseQuotaDock, type QuotaDock } from './quotaDock'
 
 /**
- * Agent Quota settings: one global object under `settings.agentQuota`, validated here because the
- * settings file is user-editable and outlives versions. Per-terminal overrides are deliberately not
- * part of it — they live in memory, keyed to one agent process, and die with it.
+ * Agent Quota settings: one object under `settings.agentQuota`, validated here because the
+ * settings file is user-editable and outlives versions. Guardrails changed from a pane are shared
+ * by every pane running the same agent profile and persisted under `profiles` (profileGuardrails.ts).
+ * Only the per-process monitoring pause stays out of it — in memory, keyed to one agent process.
  */
 
 export const AGENT_KINDS: readonly AgentKind[] = ['claude', 'codex', 'agy']
@@ -106,9 +110,14 @@ export interface QuotaConfig {
   dock: QuotaDock
   display: DisplayConfig
   agents: Record<AgentKind, AgentConfig>
+  /** Guardrails one agent profile shares across panes, keyed by `profileKeyOf` (profileKey.ts). */
+  profiles: Record<string, ProfileGuardrails>
 }
 
-/** What a single terminal may change for its own agent instance. */
+/**
+ * Fields layered over the global agent settings. `enabled` is the per-process monitoring pause;
+ * every other field is a per-profile guardrail (see `ProfileOverride`).
+ */
 export interface AgentOverride {
   /** Pause quota reads and guard actions for this exact agent process. */
   enabled?: boolean
@@ -166,28 +175,10 @@ export const DEFAULT_QUOTA_CONFIG: QuotaConfig = {
     revision: DISPLAY_REVISION,
   },
   agents: { claude: defaultAgent(true, true), codex: defaultAgent(true, false), agy: defaultAgent(true, false) },
+  profiles: {},
 }
 
-export const MIN_LIMIT = 5
-export const MAX_LIMIT = 100
-
-export function clampLimit(value: number): number {
-  return Math.min(MAX_LIMIT, Math.max(MIN_LIMIT, Math.round(value)))
-}
-
-const record = (value: unknown): Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
-
-const bool = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback)
-
-const num = (value: unknown, fallback: number, min: number, max: number) =>
-  typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback
-
-function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
-  return typeof value === 'string' && (allowed as readonly string[]).includes(value) ? (value as T) : fallback
-}
-
-const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
+export { clampLimit, MAX_LIMIT, MIN_LIMIT } from './configParse'
 
 function parseAgent(value: unknown, fallback: AgentConfig): AgentConfig {
   const source = record(value)
@@ -288,6 +279,7 @@ export function parseQuotaConfig(value: unknown): QuotaConfig {
       codex: parseAgent(agents.codex, base.agents.codex),
       agy: parseAgent(agents.agy, base.agents.agy),
     },
+    profiles: parseProfileGuardrails(source.profiles),
   }
 }
 

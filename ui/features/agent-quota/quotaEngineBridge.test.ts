@@ -44,7 +44,7 @@ function setup(rows: SessionAgent[] = [agent()]) {
     await engine.tick()
     await engine.settle()
   }
-  return { api, engine, run, report: (reading: QuotaSnapshot | null) => { bridge = reading } }
+  return { api, engine, run, report: (reading: QuotaSnapshot | null) => { bridge = reading }, setNow: (at: number) => { now = at } }
 }
 
 const profile = () => getQuotaState().profiles[KEY]
@@ -155,5 +155,39 @@ describe('QuotaEngine following the status line bridge', () => {
     const { api, run } = setup([agent({ agent: 'codex', profileDir: 'C:\\c', profileName: 'codex' })])
     await run(T0)
     expect(api.readBridge).not.toHaveBeenCalled()
+  })
+
+  it('keeps following the bridge while a process scan has not answered', async () => {
+    const { api, engine, run, report, setNow } = setup()
+    await run(T0)
+    // A scan that never answers, as a slow process table walk under memory pressure looks.
+    api.detect.mockImplementation(() => new Promise<SessionAgent[]>(() => {}))
+    for (let step = 1; step <= 3; step += 1) {
+      const at = T0 + 60_000 * step
+      setNow(at)
+      report(snapshot(20 + step, at - 10, 'statusline'))
+      await Promise.race([engine.tick(), new Promise((resolve) => setTimeout(resolve, 20))])
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(profile()?.lastGood?.windows[0].usedPct).toBe(20 + step)
+    }
+    expect(api.detect).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps following the bridge while a released agent is still being thawed', async () => {
+    const { api, engine, run, report, setNow } = setup()
+    await run(T0)
+    const instance = Object.values(getQuotaState().terminals)[0]!.instanceKey
+    updateQuota((state) => ({
+      ...state,
+      config: { ...state.config, agents: { ...state.config.agents, claude: { ...state.config.agents.claude, suspendAtLimit: false } } },
+      guards: { ...state.guards, [instance]: { phase: 'suspended', lastAttemptAt: 0, risingCount: 0 } },
+    }))
+    api.resume.mockImplementation(() => new Promise<number>(() => {}))
+    setNow(T0 + 2_000)
+    report(snapshot(33, T0 + 1_990, 'statusline'))
+    await Promise.race([engine.tick(), new Promise((resolve) => setTimeout(resolve, 20))])
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(api.resume).toHaveBeenCalled()
+    expect(profile()?.lastGood?.windows[0].usedPct).toBe(33)
   })
 })

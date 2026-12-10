@@ -64,3 +64,22 @@ fn describes_the_features_as_bundled_plugin_rows() {
         (json!("bundled"), json!("1.2.3"))
     );
 }
+
+#[test]
+fn agent_quota_works_only_while_the_feature_and_its_master_switch_are_on() {
+    assert!(agent_quota_active(&json!({})));
+    assert!(agent_quota_active(&json!({ "agentQuota": {} })));
+    assert!(agent_quota_active(
+        &json!({ "agentQuota": { "enabled": true } })
+    ));
+    // An unreadable switch counts as on, the default.
+    assert!(agent_quota_active(
+        &json!({ "agentQuota": { "enabled": "no" } })
+    ));
+    assert!(!agent_quota_active(
+        &json!({ "agentQuota": { "enabled": false } })
+    ));
+    assert!(!agent_quota_active(&json!({ SETTINGS_KEY: [AGENT_QUOTA] })));
+    // Another feature being off does not stop it.
+    assert!(agent_quota_active(&json!({ SETTINGS_KEY: [ALWAYS_AWAKE] })));
+}

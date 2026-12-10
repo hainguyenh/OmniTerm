@@ -208,6 +208,15 @@ describe('releaseUnguarded', () => {
     expect(getQuotaState().guards[KEY]).toEqual(INITIAL_GUARD)
     expect(notices()).toEqual(['info:Claude Code (work) resumed: its quota guard was switched off.'])
   })
+
+  it('marks the terminal released before its thaw answers, so a slow thaw holds nothing up', () => {
+    seed({ config: configWith({ suspendAtLimit: false }), guards: { [KEY]: held } })
+    const api = makeApi({ resume: vi.fn(() => new Promise<number>(() => {})) })
+    void releaseUnguarded(api)
+    expect(getQuotaState().guards[KEY]).toEqual(INITIAL_GUARD)
+    expect(api.resume).toHaveBeenCalledWith('s1')
+    expect(notices()).toEqual([])
+  })
 })
 
 describe('resumeByHand', () => {
@@ -218,13 +227,15 @@ describe('resumeByHand', () => {
     expect(api.resume).not.toHaveBeenCalled()
   })
 
-  it('pauses monitoring with an override and bypasses until the window resets', async () => {
+  it('pauses only this process and bypasses until the window resets, leaving profile guardrails alone', async () => {
     const resetsAt = NOW + 60_000
     seed({ guards: { [KEY]: { ...INITIAL_GUARD, phase: 'suspended', resetsAt } } })
-    setOverride(KEY, { autoResume: false })
+    setOverride(KEY, { enabled: true })
+    const before = getQuotaState().config
     const api = makeApi()
     await resumeByHand(api, 's1', NOW)
-    expect(getQuotaState().overrides[KEY]).toEqual({ enabled: false, suspendAtLimit: false, autoResume: false })
+    expect(getQuotaState().overrides[KEY]).toEqual({ enabled: false })
+    expect(getQuotaState().config).toBe(before)
     expect(getQuotaState().guards[KEY]).toMatchObject({ phase: 'active', bypassUntil: resetsAt })
     expect(api.resume).toHaveBeenCalledWith('s1')
     expect(recoveryMock).toHaveBeenCalledTimes(1)

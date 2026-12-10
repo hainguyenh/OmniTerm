@@ -122,7 +122,7 @@ describe('quotaStore', () => {
     // clearManualPause with no guard or no bypassUntil is no-op
     act(() => clearManualPause('missing-key'))
 
-    // clearManualPause with active bypass and pause overrides clears both
+    // clearManualPause clears the bypass and a pause override, and leaves an unpaused override alone
     act(() => {
       updateQuota((current) => ({
         ...current,
@@ -135,8 +135,8 @@ describe('quotaStore', () => {
           },
         },
         overrides: {
-          'k1': { enabled: false, suspendAtLimit: false },
-          'k2': { enabled: false, suspendAtLimit: false, limits: { session: 80 } },
+          'k1': { enabled: false },
+          'k2': { enabled: true },
         },
       }))
     })
@@ -147,7 +147,7 @@ describe('quotaStore', () => {
     expect(getQuotaState().overrides['k1']).toBeUndefined()
 
     act(() => clearManualPause('k2'))
-    expect(getQuotaState().overrides['k2']).toEqual({ limits: { session: 80 } })
+    expect(getQuotaState().overrides['k2']).toEqual({ enabled: true })
   })
 
   it('clearAllManualPauses clears pauses for all or specific agents', () => {
@@ -164,8 +164,8 @@ describe('quotaStore', () => {
           'k-agy': { phase: 'active', lastAttemptAt: 100, risingCount: 0, bypassUntil: 9999 },
         },
         overrides: {
-          'k-claude': { enabled: false, suspendAtLimit: false },
-          'k-agy': { enabled: false, suspendAtLimit: false },
+          'k-claude': { enabled: false },
+          'k-agy': { enabled: false },
         },
       }))
     })

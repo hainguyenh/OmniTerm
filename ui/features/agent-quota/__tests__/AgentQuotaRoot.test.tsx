@@ -138,4 +138,27 @@ describe('AgentQuotaRoot', () => {
     expect(api.resumeAll).toHaveBeenCalled()
     report.mockRestore()
   })
+
+  it('on the master switch: thaws and goes quiet when switched off, keeps quick settings reachable, resumes when on', async () => {
+    const api = fakeApi(true)
+    const props = { api, setAppSettings: vi.fn(), sessionIds: ['s1'], busy: {}, openSettings: vi.fn() }
+    const { rerender, unmount } = render(<AgentQuotaRoot {...props} appSettings={settings} />)
+    await waitFor(() => expect(api.detect).toHaveBeenCalled())
+    expect(api.resumeAll).not.toHaveBeenCalled()
+
+    rerender(<AgentQuotaRoot {...props} appSettings={{ ...settings, agentQuota: { enabled: false } }} />)
+    await waitFor(() => expect(api.resumeAll).toHaveBeenCalledTimes(1))
+    expect(getQuotaState().config.enabled).toBe(false)
+    const detects = vi.mocked(api.detect).mock.calls.length
+    // The plugin is still there, so the shortcut opens quick settings to turn quota back on.
+    expect(getQuotaState().available).toBe(true)
+    act(() => window.dispatchEvent(new CustomEvent(QUICK_SETTINGS_EVENT)))
+    expect(screen.getByRole('switch', { name: 'Agent Quota' })).toHaveAttribute('aria-checked', 'false')
+    expect(vi.mocked(api.detect).mock.calls.length).toBe(detects)
+
+    rerender(<AgentQuotaRoot {...props} appSettings={{ ...settings, agentQuota: { enabled: true } }} />)
+    await waitFor(() => expect(vi.mocked(api.detect).mock.calls.length).toBeGreaterThan(detects))
+    expect(api.resumeAll).toHaveBeenCalledTimes(1)
+    unmount()
+  })
 })

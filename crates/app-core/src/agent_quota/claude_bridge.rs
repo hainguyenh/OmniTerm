@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
+use crate::builtin_features::agent_quota_active;
+
 use super::types::{QuotaSnapshot, QuotaSource, QuotaWindow, WindowKind};
 
 /// The folder OmniTerm keeps its bridge files in, inside a Claude profile directory.
@@ -194,29 +196,92 @@ fn limit(value: Option<&Value>, fallback: f64) -> f64 {
         .map_or(fallback, |pct| pct.round().clamp(5.0, 100.0))
 }
 
-/// The Claude limits from OmniTerm's settings file, or `None` when the guard must not block: Agent
-/// Quota is off, Claude is not monitored, or the user turned "suspend at limit" off (they chose to
-/// keep working past it). A missing or unreadable file keeps the defaults the app itself uses.
-pub(crate) fn guard_limits(app_settings: Option<&str>) -> Option<GuardLimits> {
+/// Matches `normalizeDir` in ui/features/agent-quota/profileKey.ts, so a directory written by the
+/// app and the one the hook was installed with compare equal despite case or separators.
+fn normalize_dir(dir: &str) -> String {
+    let lower = dir.trim().to_lowercase();
+    let bytes = lower.as_bytes();
+    let drive = bytes.len() >= 3
+        && bytes[0].is_ascii_lowercase()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/');
+    let unified = if drive {
+        lower.replace('/', "\\")
+    } else {
+        lower
+    };
+    unified.trim_end_matches(['\\', '/']).to_string()
+}
+
+/// This profile's entry in `agentQuota.profiles`: the guardrails a pane set for every terminal
+/// running it. Entries are keyed by the app's profile key; the hook only knows the directory, so
+/// it matches on the entry's `profileDir`, the most recently written one winning.
+fn profile_entry<'a>(quota: Option<&'a Value>, profile: &Path) -> Option<&'a Value> {
+    let wanted = normalize_dir(&profile.to_string_lossy());
+    quota?
+        .get("profiles")?
+        .as_object()?
+        .values()
+        .filter(|entry| entry.get("agent").and_then(Value::as_str) == Some("claude"))
+        .filter(|entry| {
+            entry
+                .get("profileDir")
+                .and_then(Value::as_str)
+                .is_some_and(|dir| normalize_dir(dir) == wanted)
+        })
+        .max_by_key(|entry| {
+            entry
+                .get("updatedAt")
+                .and_then(Value::as_i64)
+                .unwrap_or_default()
+        })
+}
+
+/// The profile's value at `path` when it is valid, else the global Claude value.
+fn layered<'a>(
+    entry: Option<&'a Value>,
+    global: Option<&'a Value>,
+    path: &[&str],
+    valid: fn(&Value) -> bool,
+) -> Option<&'a Value> {
+    let at = |root: Option<&'a Value>| {
+        path.iter()
+            .try_fold(root?, |value, key| value.get(key))
+            .filter(|value| valid(value))
+    };
+    at(entry).or_else(|| at(global))
+}
+
+fn is_limit(value: &Value) -> bool {
+    value.as_f64().is_some_and(f64::is_finite)
+}
+
+/// The Claude limits for `profile` from OmniTerm's settings file: the profile's own guardrails
+/// where it has them, else the global Claude settings. `None` when the guard must not block:
+/// Agent Quota is off (its master switch, or the built-in feature in Plugins), Claude is not
+/// monitored, or "suspend at limit" is off for this profile (the user chose to keep working past
+/// it). A missing or unreadable file keeps the defaults the app itself uses.
+pub(crate) fn guard_limits(app_settings: Option<&str>, profile: &Path) -> Option<GuardLimits> {
     let doc = app_settings
         .and_then(|text| serde_json::from_str::<Value>(text).ok())
         .unwrap_or(Value::Null);
     let quota = doc.get("agentQuota");
     let claude = quota.and_then(|quota| quota.get("agents")?.get("claude"));
-    let on = flag(quota.and_then(|quota| quota.get("enabled")), true)
+    let entry = profile_entry(quota, profile);
+    let suspend = layered(entry, claude, &["suspendAtLimit"], Value::is_boolean);
+    let on = agent_quota_active(&doc)
         && flag(claude.and_then(|claude| claude.get("enabled")), true)
-        && flag(claude.and_then(|claude| claude.get("suspendAtLimit")), true);
+        && flag(suspend, true);
     if !on {
         return None;
     }
-    let limits = claude.and_then(|claude| claude.get("limits"));
     Some(GuardLimits {
         session: limit(
-            limits.and_then(|limits| limits.get("session")),
+            layered(entry, claude, &["limits", "session"], is_limit),
             DEFAULT_LIMITS.session,
         ),
         weekly: limit(
-            limits.and_then(|limits| limits.get("weekly")),
+            layered(entry, claude, &["limits", "weekly"], is_limit),
             DEFAULT_LIMITS.weekly,
         ),
     })

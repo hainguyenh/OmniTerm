@@ -6,10 +6,11 @@ import type { WindowKind } from './usage/types'
 import './agentQuota.css'
 import { QuotaOverridePopover } from './QuotaOverridePopover'
 import { QuotaLine } from './QuotaLine'
-import { effectiveConfig, pruneOverride, wakeConfigWithEnabled } from './quotaConfig'
+import { profileOverrideOf } from './profileGuardrails'
+import { wakeConfigWithEnabled } from './quotaConfig'
 import { isHeld } from './quotaGuard'
 import { isWeeklyVisible } from './quotaPolicy'
-import { clearManualPause, quotaCommands, setEditing, setOverride, setReviewSession, useCoarseNow, useQuota } from './quotaStore'
+import { clearManualPause, configFor, quotaCommands, setEditing, setProfileOverride, setReviewSession, useCoarseNow, useQuota } from './quotaStore'
 import { UsageReadCallout } from './UsageReadCallout'
 import { AGENT_PROBES } from './usageProbeCore'
 
@@ -54,9 +55,11 @@ export function QuotaPaneLines({ sessionId }: { sessionId: string }) {
   const terminal = useQuota((state) => state.terminals[sessionId])
   const enabled = useQuota((state) => state.config.enabled)
   const display = useQuota((state) => state.config.display)
-  const global = useQuota((state) => (terminal ? state.config.agents[terminal.agent] : undefined))
+  const quotaConfig = useQuota((state) => state.config)
   const profile = useQuota((state) => (terminal ? state.profiles[terminal.profileKey] : undefined))
-  const override = useQuota((state) => (terminal ? state.overrides[terminal.instanceKey] : undefined))
+  // Guardrails are shared by every pane of this profile; the pause belongs to this process alone.
+  const shared = useQuota((state) => (terminal ? state.config.profiles[terminal.profileKey] : undefined))
+  const pause = useQuota((state) => (terminal ? state.overrides[terminal.instanceKey] : undefined))
   const guard = useQuota((state) => (terminal ? state.guards[terminal.instanceKey] : undefined))
   const editing = useQuota((state) => state.editing === sessionId)
   const awaitingUsage = useQuota((state) => sessionId in state.awaitingUsage)
@@ -70,19 +73,14 @@ export function QuotaPaneLines({ sessionId }: { sessionId: string }) {
     undefined,
   )
   const now = useCoarseNow(nearestDeadline)
-  if (!display.paneStrip) return null
-  if (!enabled) {
-    return (
-      <div className="aq-monitor-off-strip" data-testid="aq-monitor-off" role="status">
-        <span className="aq-monitor-off-icon" aria-hidden="true"><ShieldOff /></span>
-        <span>Quota monitor off</span>
-      </div>
-    )
-  }
-  if (!terminal || !global) return null
+  // Switched off: no strip at all, not even a notice, so the pane keeps every row for its terminal.
+  if (!enabled || !display.paneStrip) return null
+  if (!terminal) return null
 
-  const config = effectiveConfig(global, override)
-  const customBadge = display.icons.overrideBadge && !!override
+  const global = quotaConfig.agents[terminal.agent]
+  const config = configFor(quotaConfig, terminal, pause)
+  const override = profileOverrideOf(shared)
+  const customBadge = display.icons.overrideBadge && (!!override || !!pause)
   const enableMonitoring = () => {
     clearManualPause(terminal.instanceKey)
     quotaCommands().refresh(terminal.profileKey)
@@ -94,7 +92,7 @@ export function QuotaPaneLines({ sessionId }: { sessionId: string }) {
           <span className="aq-monitor-off-icon" aria-hidden="true"><ShieldOff /></span>
           <span className="flex-1 min-w-0 truncate">Monitoring paused for this terminal</span>
           <button type="button" className="aq-monitor-enable" onClick={enableMonitoring}>Enable monitoring</button>
-          <button ref={pausedBtnRef} type="button" className={`aq-icon-button ${customBadge ? 'aq-override' : ''}`} aria-label="Quota settings for this terminal" onClick={() => setEditing(editing ? null : sessionId)}>
+          <button ref={pausedBtnRef} type="button" className={`aq-icon-button ${customBadge ? 'aq-override' : ''}`} aria-label="Quota settings for this profile" onClick={() => setEditing(editing ? null : sessionId)}>
             <SettingOverrideIcon custom={customBadge} />
           </button>
         </div>
@@ -110,11 +108,8 @@ export function QuotaPaneLines({ sessionId }: { sessionId: string }) {
     .filter((window) => (window.kind === 'weekly' ? !weeklyHidden : display.lines[window.kind]))
   const wakeEnabled = config.wake.mode !== 'off'
   const setLimit = (kind: WindowKind) => (limit: number) =>
-    setOverride(terminal.instanceKey, pruneOverride(global, { ...override, limits: { ...override?.limits, [kind]: limit } }))
-  const toggleWake = () => setOverride(
-    terminal.instanceKey,
-    pruneOverride(global, { ...override, wake: wakeConfigWithEnabled(global, config, !wakeEnabled) }),
-  )
+    setProfileOverride(terminal, { ...override, limits: { ...override?.limits, [kind]: limit } })
+  const toggleWake = () => setProfileOverride(terminal, { ...override, wake: wakeConfigWithEnabled(global, config, !wakeEnabled) })
   const held = isHeld(guard)
   const readUsageLabel = `Read quota from the ${AGENT_PROBES[terminal.agent].command} panel on screen`
 
@@ -177,9 +172,9 @@ export function QuotaPaneLines({ sessionId }: { sessionId: string }) {
           <button
             type="button"
             className={`aq-icon-button ${wakeEnabled ? 'text-theme-accent' : ''}`}
-            aria-label={`${wakeEnabled ? 'Disable' : 'Enable'} scheduled wake-up for this terminal`}
+            aria-label={`${wakeEnabled ? 'Disable' : 'Enable'} scheduled wake-up for this profile`}
             aria-pressed={wakeEnabled}
-            title={`${wakeEnabled ? 'Disable' : 'Enable'} scheduled wake-up for this terminal`}
+            title={`${wakeEnabled ? 'Disable' : 'Enable'} scheduled wake-up for this profile`}
             onClick={toggleWake}
           >
             <WakeClockIcon enabled={wakeEnabled} />
@@ -201,9 +196,9 @@ export function QuotaPaneLines({ sessionId }: { sessionId: string }) {
           ref={activeBtnRef}
           type="button"
           className={`aq-icon-button ${customBadge ? 'aq-override' : ''}`}
-          aria-label="Quota limits for this terminal"
-          aria-description={customBadge ? 'Custom settings for this terminal' : undefined}
-          title={customBadge ? 'Custom settings for this terminal' : undefined}
+          aria-label="Quota limits for this profile"
+          aria-description={customBadge ? 'Custom settings for this profile' : undefined}
+          title={customBadge ? 'Custom settings for this profile' : undefined}
           aria-expanded={editing}
           onClick={() => setEditing(editing ? null : sessionId)}
         >

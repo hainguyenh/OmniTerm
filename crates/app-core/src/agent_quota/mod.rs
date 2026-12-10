@@ -15,6 +15,7 @@ mod civil;
 mod claude_bridge;
 mod claude_bridge_install;
 mod claude_bridge_run;
+mod claude_unguarded;
 mod claude_provider;
 mod claude_usage;
 mod cli;
@@ -50,6 +51,7 @@ pub use claude_bridge_install::{
     bridge_profile_dir, bridge_status, install_bridge, remove_bridge, BridgeStatus,
 };
 pub use claude_bridge_run::{run_guard_mode, run_statusline_mode, GUARD_FLAG, STATUSLINE_FLAG};
+pub use claude_unguarded::{default_claude_profile, write_unguarded, UnguardedProcess};
 pub use deps::Platform;
 pub use passive_source::BridgeTarget;
 pub use service::{parse_fetch_request, parse_wake_request, QuotaService};

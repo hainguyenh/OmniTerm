@@ -1,10 +1,10 @@
 import type React from 'react'
 import { useRef } from 'react'
 
-import { DEFAULT_QUOTA_CONFIG, effectiveConfig } from './quotaConfig'
+import { DEFAULT_QUOTA_CONFIG } from './quotaConfig'
 import { resolvePaceArt, usePaceCustomArt } from './headerLoadingArt'
 import { HEADER_TIER_BOUNDS, headerLoadingTier } from './quotaPolicy'
-import { useQuota } from './quotaStore'
+import { configFor, useQuota } from './quotaStore'
 import { useArtDistanceFactor } from './artDistance'
 
 import './headerBusyArt.css'
@@ -36,14 +36,14 @@ export function HeaderBusyArt({
   const distanceFactor = useArtDistanceFactor(containerRef)
   const display = useQuota((state) => state.config.display)
   const terminal = useQuota((state) => state.terminals[sessionId])
-  const global = useQuota((state) => (terminal ? state.config.agents[terminal.agent] : undefined))
-  const override = useQuota((state) => (terminal ? state.overrides[terminal.instanceKey] : undefined))
+  const quotaConfig = useQuota((state) => state.config)
+  const pause = useQuota((state) => (terminal ? state.overrides[terminal.instanceKey] : undefined))
   const profile = useQuota((state) => (terminal ? state.profiles[terminal.profileKey] : undefined))
   const { paceArt } = usePaceCustomArt()
 
   if (!display.customArtSession || !display.animations) return <>{fallback}</>
 
-  const config = global && effectiveConfig(global, override)
+  const config = terminal && configFor(quotaConfig, terminal, pause)
   const session = profile?.lastGood?.windows.find((window) => window.kind === 'session')
   const limit = config?.limits.session ?? DEFAULT_QUOTA_CONFIG.agents.claude.limits.session
   const tier = headerLoadingTier(session, limit)

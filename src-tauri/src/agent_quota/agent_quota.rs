@@ -269,6 +269,10 @@ async fn blocking<R: Runtime, T: Send + 'static>(
 pub async fn agent_quota_detect<R: Runtime>(
     app: AppHandle<R>,
 ) -> Result<Vec<SessionAgent>, String> {
+    // Switched off: the process table is not walked at all.
+    if !crate::builtin_features::agent_quota_active(&app) {
+        return Ok(Vec::new());
+    }
     let shells = local_shells(&app);
     blocking(&app, move |state| Ok(state.detect(&shells))).await
 }
@@ -278,6 +282,9 @@ pub async fn agent_quota_detect<R: Runtime>(
 pub async fn agent_quota_profile_census<R: Runtime>(
     app: AppHandle<R>,
 ) -> Result<Vec<ProfileCensus>, String> {
+    if !crate::builtin_features::agent_quota_active(&app) {
+        return Ok(Vec::new());
+    }
     blocking(&app, |state| Ok(state.census())).await
 }
 

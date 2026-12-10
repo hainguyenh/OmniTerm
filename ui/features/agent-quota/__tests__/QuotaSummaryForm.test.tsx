@@ -30,7 +30,7 @@ describe('QuotaSummaryForm', () => {
   it('edits placement, animations and providers in the draft', () => {
     const onChange = vi.fn()
     const draft = config({ pinned: true, footer: false })
-    render(<QuotaSummaryForm draft={draft} onChange={onChange} />)
+    render(<QuotaSummaryForm draft={draft} onChange={onChange} onEnabledChange={vi.fn()} />)
     fireEvent.change(screen.getByRole('combobox', { name: 'Agent quota display' }), { target: { value: 'both' } })
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ pinned: true, footer: true }))
     fireEvent.click(screen.getByRole('checkbox', { name: /Show animations/ }))
@@ -44,7 +44,7 @@ describe('QuotaSummaryForm', () => {
     const draft = config()
     const monitored = Object.values(draft.agents).filter((agent) => agent.enabled)
     expect(monitored.length).toBeGreaterThan(0)
-    render(<QuotaSummaryForm draft={draft} onChange={onChange} />)
+    render(<QuotaSummaryForm draft={draft} onChange={onChange} onEnabledChange={vi.fn()} />)
     const guard = screen.getByRole('checkbox', { name: /Suspend the agent at its limit/ })
     expect(guard).toBeChecked()
     fireEvent.click(guard)

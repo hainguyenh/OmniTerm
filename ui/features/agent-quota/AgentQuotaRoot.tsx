@@ -8,7 +8,7 @@ import { diag } from '../../diag'
 import { onAgentLaunch } from '../../utils/agentLaunchSignal'
 import { readPaneScreen } from '../../utils/paneScreens'
 import { setDashboardOpen, useProfileDashboard } from './profileDashboard'
-import { clearOverrides, getQuotaState, registerQuotaCommands, setQuickOpen, updateQuota, useQuota } from './quotaStore'
+import { clearOverrides, getQuotaState, loadQuotaConfig, registerQuotaCommands, setQuickOpen, updateQuota, useQuota } from './quotaStore'
 import { parseQuotaConfig } from './quotaConfig'
 import { QuotaEngine } from './quotaEngine'
 import { holdForLaunch, LIVE_PROBE_IO, probeUsageInline, releaseLaunchHold } from './inlineUsageProbe'
@@ -83,12 +83,21 @@ export function AgentQuotaRoot({ api, appSettings, setAppSettings, sessionIds, b
   }, [api])
 
   const rawConfig = appSettings.agentQuota
+  const wasEnabled = useRef(true)
   useEffect(() => {
     const config = parseQuotaConfig(rawConfig)
-    updateQuota((state) => ({ ...state, config }))
-    // Switched back on: run now rather than at the switched-off loop's next, distant tick.
-    if (config.enabled) engineRef.current?.poke()
-  }, [rawConfig])
+    // Also how a guardrail changed in another window's pane reaches this one: every settings save
+    // is broadcast, re-read into `appSettings`, and lands here.
+    loadQuotaConfig(config)
+    // Either way, tick now rather than at the switched-off loop's next, distant one: on runs the
+    // quota work, off thaws what the engine froze.
+    engineRef.current?.poke()
+    // Off: also thaw natively, so nothing stays frozen even if the engine lost track of it.
+    if (wasEnabled.current && !config.enabled) {
+      void api.resumeAll().catch((error: unknown) => diag.error('[agentQuota] resume-all on switch-off failed', error))
+    }
+    wasEnabled.current = config.enabled
+  }, [rawConfig, api])
 
   useEffect(() => {
     if (!available) return
@@ -160,16 +169,17 @@ export function AgentQuotaRoot({ api, appSettings, setAppSettings, sessionIds, b
     return () => window.removeEventListener(QUICK_SETTINGS_EVENT, toggle)
   }, [])
 
-  // The dashboard belongs to the plugin: it closes with it rather than reopening stale later.
+  // The dashboard belongs to the plugin and reads quota: it closes with either off rather than reopening stale later.
+  const enabled = useQuota((state) => state.config.enabled)
   useEffect(() => {
-    if (!available) setDashboardOpen(false)
-  }, [available])
+    if (!available || !enabled) setDashboardOpen(false)
+  }, [available, enabled])
 
   if (!available) return null
   return (
     <>
       {quickOpen && <QuotaQuickPopover />}
-      {dashboardOpen && <QuotaProfilesDashboard />}
+      {dashboardOpen && enabled && <QuotaProfilesDashboard />}
       <FrozenProcessesDialog />
       <DangerConfirmDialog />
       <QuotaNotices />

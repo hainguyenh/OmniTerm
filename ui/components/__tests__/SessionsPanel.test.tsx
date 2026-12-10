@@ -14,7 +14,7 @@ import SessionsPanel, { type SessionsPanelChrome } from '../SessionsPanel'
 const profilesMock = vi.fn()
 vi.mock('../../features/agent-quota/agentQuotaAPI', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../features/agent-quota/agentQuotaAPI')>()),
-  listAgentProfiles: () => profilesMock(),
+  listAgentProfiles: () => profilesMock(), scanAgentProfiles: () => profilesMock(),
 }))
 vi.mock('../BookmarksPanel', () => ({ default: () => <div data-testid="bookmarks-panel" /> }))
 

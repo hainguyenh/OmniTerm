@@ -84,6 +84,8 @@ export async function applyReading(
   const live = !!resolved.live
   const profile = getQuotaState().profiles[key]
   if (!profile) return
+  // A read that finished after Agent Quota was switched off is dropped; only its in-flight mark is cleared.
+  if (!getQuotaState().config.enabled) return patchProfile(key, () => (live ? {} : { fetching: false }))
   const now = context.now()
   const session = windowOf(snapshot, 'session')
   const global = getQuotaState().config.agents[profile.agent]
@@ -134,4 +136,11 @@ export function mergeDetectedProfile(
     return { ...merged, risk: 'danger', nextFetchAt: targetAt }
   }
   return merged
+}
+
+/** Read one profile (or, without a key, every profile) at the next tick instead of on its schedule. */
+export function readProfilesNow(profileKey?: string): void {
+  for (const profile of Object.values(getQuotaState().profiles)) {
+    if (!profileKey || profile.key === profileKey) patchProfile(profile.key, () => ({ nextFetchAt: 0 }))
+  }
 }

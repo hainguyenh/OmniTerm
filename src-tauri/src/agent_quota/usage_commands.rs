@@ -40,6 +40,17 @@ fn ensure_enabled<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     }
 }
 
+/// Quota reads, wakes and the passive-source check: refused while the master switch is off too, so
+/// a call from a window that has not heard of the switch yet does no work.
+fn ensure_active<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    ensure_enabled(app)?;
+    if crate::builtin_features::agent_quota_active(app) {
+        Ok(())
+    } else {
+        Err("Agent Quota is switched off.".to_string())
+    }
+}
+
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, String> {
@@ -59,7 +70,7 @@ pub async fn agent_quota_fetch_usage<R: Runtime>(
     app: AppHandle<R>,
     request: Value,
 ) -> Result<QuotaSnapshot, String> {
-    ensure_enabled(&app)?;
+    ensure_active(&app)?;
     let request = parse_fetch_request(&request)?;
     blocking(move || service().fetch_usage(&request)).await
 }
@@ -71,7 +82,7 @@ pub async fn agent_quota_bridge_reading<R: Runtime>(
     app: AppHandle<R>,
     request: Value,
 ) -> Result<Option<QuotaSnapshot>, String> {
-    ensure_enabled(&app)?;
+    ensure_active(&app)?;
     let request = parse_fetch_request(&request)?;
     blocking(move || service().bridge_reading(&request)).await
 }
@@ -83,7 +94,7 @@ pub async fn agent_quota_ensure_passive<R: Runtime>(
     app: AppHandle<R>,
     request: Value,
 ) -> Result<bool, String> {
-    ensure_enabled(&app)?;
+    ensure_active(&app)?;
     let request = parse_fetch_request(&request)?;
     let exe = super::bridge_commands::exe()?;
     let settings = super::bridge_commands::app_settings(&app)?;
@@ -103,16 +114,18 @@ pub async fn agent_quota_wake<R: Runtime>(
     app: AppHandle<R>,
     request: Value,
 ) -> Result<WakeResult, String> {
-    ensure_enabled(&app)?;
+    ensure_active(&app)?;
     let request = parse_wake_request(&request)?;
     blocking(move || service().wake(&request)).await
 }
 
+/// The agent profiles on this machine. Not gated on Agent Quota: the session menus offer these
+/// profiles to start Claude with, which works whether or not quota is monitored. It only reads the
+/// home directory and `PATH`; it starts nothing.
 #[tauri::command]
 pub async fn agent_quota_list_profiles<R: Runtime>(
-    app: AppHandle<R>,
+    _app: AppHandle<R>,
 ) -> Result<Vec<DiscoveredProfile>, String> {
-    ensure_enabled(&app)?;
     blocking(|| service().list_profiles()).await
 }
 

@@ -109,8 +109,27 @@ fn reads_a_conversations_status_line_and_nothing_once_the_feature_is_off() {
     let mut settings = crate::settings::defaults();
     settings["disabledBuiltinFeatures"] = serde_json::json!([AGENT_QUOTA]);
     crate::settings::write_settings_raw(&handle, settings).expect("disable the feature");
-    let off = block_on(agent_quota_statusline_text(handle, dir, session));
+    let off = block_on(agent_quota_statusline_text(
+        handle.clone(),
+        dir.clone(),
+        session.clone(),
+    ));
     assert_eq!(off.expect("off"), None);
+
+    // The master switch alone stops it too, and switching it back on shows the record again.
+    let mut settings = crate::settings::defaults();
+    settings["agentQuota"] = serde_json::json!({ "enabled": false });
+    crate::settings::write_settings_raw(&handle, settings).expect("switch the quota off");
+    let quiet = block_on(agent_quota_statusline_text(
+        handle.clone(),
+        dir.clone(),
+        session.clone(),
+    ));
+    assert_eq!(quiet.expect("switched off"), None);
+    crate::settings::write_settings_raw(&handle, crate::settings::defaults())
+        .expect("switch the quota on");
+    let back = block_on(agent_quota_statusline_text(handle, dir, session));
+    assert!(back.expect("switched on").is_some());
 }
 
 #[test]
@@ -132,4 +151,32 @@ fn refuses_relative_folders_and_a_disabled_feature() {
         off.expect_err("disabled"),
         "Agent Quota is turned off in Plugins."
     );
+}
+
+#[test]
+fn records_paused_agents_only_in_a_bridged_profile_and_refuses_odd_requests() {
+    let _guard = crate::test_support::lock();
+    let app = app();
+    let handle = app.handle().clone();
+    let profile = tempfile::tempdir().expect("temp profile");
+    let dir = profile.path().to_string_lossy().into_owned();
+    let paused = vec![UnguardedProcess {
+        pid: 42,
+        start_time: 1_790_000_000,
+    }];
+
+    assert!(block_on(agent_quota_set_unguarded(Some(dir.clone()), paused.clone())).is_err());
+    block_on(agent_quota_claude_bridge_install(handle, dir.clone())).expect("install");
+    block_on(agent_quota_set_unguarded(Some(dir.clone()), paused.clone())).expect("record");
+    let saved = std::fs::read_to_string(profile.path().join("omniterm").join("unguarded.json"))
+        .expect("saved");
+    assert!(saved.contains("\"startTime\":1790000000"), "{saved}");
+
+    assert!(block_on(agent_quota_set_unguarded(
+        Some("relative".into()),
+        paused.clone()
+    ))
+    .is_err());
+    let too_many = vec![paused[0]; MAX_UNGUARDED + 1];
+    assert!(block_on(agent_quota_set_unguarded(Some(dir), too_many)).is_err());
 }

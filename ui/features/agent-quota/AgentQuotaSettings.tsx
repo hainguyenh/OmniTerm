@@ -10,7 +10,8 @@ import { ClaudeBridgeSettings } from './ClaudeBridgeSettings'
 import { LoadingArtSettings } from './LoadingArtSettings'
 import { QuotaLinesSettings } from './QuotaLinesSettings'
 import { AGENT_KINDS } from './quotaConfig'
-import { clearAllManualPauses, clearOverrides, quotaCommands, useCoarseNow, useQuota } from './quotaStore'
+import { clearAllManualPauses, clearOverrides, getQuotaState, quotaCommands, useCoarseNow, useQuota } from './quotaStore'
+import { setQuotaEnabled } from './quotaToggle'
 import { QuotaSummaryForm } from './QuotaSummaryForm'
 
 type SettingsGroup = 'agents' | 'lines' | 'artwork'
@@ -49,7 +50,7 @@ function promptsValid(config: QuotaConfig): boolean {
  */
 export default function AgentQuotaSettings({ refreshCustomArt = () => {}, scope = 'all' }: AgentQuotaSettingsProps) {
   const committed = useQuota((state) => state.config)
-  const overrideCount = useQuota((state) => Object.keys(state.overrides).length)
+  const overrideCount = useQuota((state) => Object.keys(state.config.profiles).length + Object.keys(state.overrides).length)
   const now = useCoarseNow()
   const [draft, setDraft] = useState<QuotaConfig>(committed)
   const groups = scope === 'shared' ? GROUPS.filter(({ id }) => id !== 'agents') : GROUPS
@@ -60,7 +61,9 @@ export default function AgentQuotaSettings({ refreshCustomArt = () => {}, scope 
   const appliedTimerRef = useRef<number | null>(null)
   useEffect(() => () => { if (appliedTimerRef.current !== null) window.clearTimeout(appliedTimerRef.current) }, [])
 
-  const dirty = JSON.stringify(draft) !== JSON.stringify(committed)
+  // Per-profile guardrails are edited from the panes, live: this form never owns them, so a pane
+  // change while it is open neither marks it dirty nor is overwritten by its Apply.
+  const dirty = JSON.stringify({ ...draft, profiles: committed.profiles }) !== JSON.stringify(committed)
   const canApply = dirty && promptsValid(draft)
   const saveAgent = (agent: AgentKind, next: AgentConfig) =>
     setDraft((prev) => ({ ...prev, agents: { ...prev.agents, [agent]: next } }))
@@ -68,23 +71,26 @@ export default function AgentQuotaSettings({ refreshCustomArt = () => {}, scope 
 
   const handleApply = () => {
     if (!canApply) return
-    if (draft.enabled && !committed.enabled) clearAllManualPauses()
     for (const agent of AGENT_KINDS) {
       if (draft.agents[agent].enabled && !committed.agents[agent].enabled) clearAllManualPauses(agent)
       if (draft.agents[agent].suspendAtLimit && !committed.agents[agent].suspendAtLimit) clearAllManualPauses(agent)
     }
-    quotaCommands().saveConfig(draft)
+    quotaCommands().saveConfig({ ...draft, profiles: resetOverridesToo ? {} : getQuotaState().config.profiles })
     if (resetOverridesToo) clearOverrides()
     setResetOverridesToo(false)
     setApplied(true)
     appliedTimerRef.current = window.setTimeout(() => setApplied(false), 2000)
     quotaCommands().refresh()
   }
+  const setEnabled = (enabled: boolean) => {
+    setDraft((prev) => ({ ...prev, enabled }))
+    setQuotaEnabled(enabled)
+  }
   const handleReset = () => { setDraft(committed); setResetOverridesToo(false) }
 
   return (
     <div className="p-5 flex flex-col gap-3 text-theme-fg">
-      {!oneAgent && <QuotaSummaryForm draft={draft} onChange={setDraft} />}
+      {!oneAgent && <QuotaSummaryForm draft={draft} onChange={setDraft} onEnabledChange={setEnabled} />}
 
       <div className="flex flex-wrap items-center gap-2 p-2 rounded-xl border border-theme-border text-xs sticky top-0 bg-theme-bg z-10">
         {applied
@@ -93,7 +99,7 @@ export default function AgentQuotaSettings({ refreshCustomArt = () => {}, scope 
         {overrideCount > 0 && (
           <label className="flex items-center gap-1.5 text-theme-dim">
             <input type="checkbox" checked={resetOverridesToo} onChange={() => setResetOverridesToo((v) => !v)} />
-            Also reset {overrideCount} terminal{overrideCount === 1 ? '' : 's'} with custom settings
+            Also reset {overrideCount} profile{overrideCount === 1 ? '' : 's'} or terminal{overrideCount === 1 ? '' : 's'} with custom settings
           </label>
         )}
         <button type="button" disabled={!dirty} onClick={handleReset}

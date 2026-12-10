@@ -1,5 +1,5 @@
 import { AlertTriangle, Bookmark, BookmarkX, ChevronDown, ChevronRight, Folder, Layers, Play, Plus, Terminal, X } from 'lucide-react'
-import type { MouseEvent } from 'react'
+import { useEffect, type MouseEvent } from 'react'
 
 import { removeStoredSession, setSessionBookmarked, type StoredAgentSession } from '../utils/agentSessionStorage'
 import type { SessionGroup, SessionNode, SessionSection } from '../utils/sessionsTree'
@@ -9,7 +9,7 @@ import { showContextMenu } from '../ide/ui/Menu'
 import type { QuickStartProject } from '../utils/sessionQuickStart'
 import { useWorkspaceStore } from '../platform/workspaceStore'
 import { workspaceMenuItems } from '../workbench/titlebar/workspaceMenu'
-import { currentClaudeProfiles, refreshClaudeProfiles } from '../utils/useClaudeProfiles'
+import { claudeProfilesForMenu, refreshClaudeProfiles } from '../utils/useClaudeProfiles'
 import { claudeProfileMenuItems, projectStartMenuItems } from '../workbench/sessions/sessionRowMenu'
 import { useTerminalDock } from '../workbench/terminalDock/terminalDockStore'
 import { SessionLiveRow } from './SessionLiveRow'
@@ -95,9 +95,8 @@ function EmptyProjectRow({ group, indent, project, onStart }: {
             onClick={() => onStart(project, 'claude')}
             onContextMenu={(event) => {
               event.preventDefault()
-              showContextMenu(event, claudeProfileMenuItems(project, onStart, currentClaudeProfiles()))
-              // The menu does not wait for the scan; a profile added since shows up the next time.
-              void refreshClaudeProfiles()
+              const at = { x: event.clientX, y: event.clientY }
+              void claudeProfilesForMenu().then((profiles) => showContextMenu(at, claudeProfileMenuItems(project, onStart, profiles)))
             }}
           >
             Claude
@@ -119,9 +118,8 @@ function SessionGroupView({ group, nested, ...rows }: RowsProps & { group: Sessi
   const project = group.cwd && onStart ? { key: group.key, label: group.label, cwd: group.cwd, workspaceId: workspaceId ?? '' } : null
   const openStartMenu = (event: MouseEvent) => {
     if (!project || !onStart) return
-    showContextMenu(event, projectStartMenuItems(project, onStart, currentClaudeProfiles()))
-    // The menu does not wait for the scan; a profile added since shows up the next time.
-    void refreshClaudeProfiles()
+    const at = { x: event.clientX, y: event.clientY }
+    void claudeProfilesForMenu().then((profiles) => showContextMenu(at, projectStartMenuItems(project, onStart, profiles)))
   }
   return (
     <section className="mb-1" data-testid="session-group">
@@ -194,6 +192,10 @@ function SessionGroupView({ group, nested, ...rows }: RowsProps & { group: Sessi
  */
 export function SessionSectionView({ section, titled, ...rows }: RowsProps & { section: SessionSection; titled: boolean }) {
   const workspace = useWorkspaceStore((state) => state.workspaces.find((item) => item.id === section.workspaceId))
+  // Scan early, so the first "+" or right-click already lists the Claude profiles.
+  useEffect(() => {
+    void refreshClaudeProfiles()
+  }, [])
   if (!titled) {
     return <>{section.groups.map(group => <SessionGroupView key={group.key} group={group} nested={false} {...rows} workspaceId={section.workspaceId ?? rows.workspaceId} />)}</>
   }

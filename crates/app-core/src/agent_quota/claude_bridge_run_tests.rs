@@ -185,6 +185,42 @@ fn follows_the_apps_own_limit_and_switches() {
 }
 
 #[test]
+fn follows_the_limit_shared_by_the_hooks_own_profile() {
+    let dir = guard_profile(93.0, None);
+    let settings = |session: u32| {
+        json!({ "agentQuota": { "profiles": { "claude:work": {
+            "agent": "claude",
+            "profileDir": dir.path().to_string_lossy(),
+            "limits": { "session": session },
+        } } } })
+        .to_string()
+    };
+    let app = dir.path().join("app-settings.json");
+    // Global default is 90%: 93% alone would be denied, but this profile allows up to 95%.
+    std::fs::write(&app, settings(95)).expect("write app settings");
+    assert_eq!(guard_reason(dir.path(), &hook("Agent"), NOW), None);
+    std::fs::write(&app, settings(80)).expect("write app settings");
+    let reason = guard_reason(dir.path(), &hook("Agent"), NOW).expect("denied");
+    assert!(reason.contains("limit 80%"), "{reason}");
+}
+
+#[test]
+fn allows_every_sub_agent_while_agent_quota_is_switched_off() {
+    for off in [
+        json!({ "agentQuota": { "enabled": false } }),
+        json!({ "disabledBuiltinFeatures": ["omniterm.agent-quota"] }),
+    ] {
+        let dir = guard_profile(99.0, Some(off));
+        for tool in SUB_AGENT_TOOLS {
+            assert_eq!(guard_reason(dir.path(), &hook(tool), NOW), None, "{tool}");
+        }
+    }
+    // Switched back on, the same record at the same limit is denied again, with no reinstall.
+    let on = json!({ "agentQuota": { "enabled": true } });
+    assert!(guard_reason(guard_profile(99.0, Some(on)).path(), &hook("Agent"), NOW).is_some());
+}
+
+#[test]
 fn denies_with_the_documented_pre_tool_use_json() {
     let output: Value = serde_json::from_str(&deny_output("why")).expect("JSON");
     assert_eq!(

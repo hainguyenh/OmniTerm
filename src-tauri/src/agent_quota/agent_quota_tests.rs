@@ -107,6 +107,9 @@ impl Fixture {
     fn new(rows: Vec<ProcRow>) -> Self {
         let guard = test_support::lock();
         let app = test_support::mock_app();
+        // Detection follows the settings file, which other tests switch Agent Quota off in.
+        crate::settings::write_settings_raw(app.handle(), crate::settings::defaults())
+            .expect("reset the settings");
         let calls: Calls = Arc::default();
         assert!(app.manage(PtyManager::new()));
         assert!(app.manage(AgentQuotaState {
@@ -168,6 +171,30 @@ fn census_counts_the_sessions_of_the_machine_without_any_pane() {
         (found[0].sessions, found[0].headless),
         (1, 0),
         "the `-p` sub-agent belongs to its session"
+    );
+}
+
+#[test]
+fn detection_and_census_walk_nothing_while_the_master_switch_is_off() {
+    let fixture = Fixture::new(table());
+    fixture.add_session("local", Some(SHELL), false);
+    let mut settings = crate::settings::defaults();
+    settings["agentQuota"] = serde_json::json!({ "enabled": false });
+    crate::settings::write_settings_raw(&fixture.handle(), settings.clone())
+        .expect("switch the quota off");
+    assert!(run(agent_quota_detect(fixture.handle()))
+        .expect("detect")
+        .is_empty());
+    assert!(run(agent_quota_profile_census(fixture.handle()))
+        .expect("census")
+        .is_empty());
+    settings["agentQuota"] = serde_json::json!({ "enabled": true });
+    crate::settings::write_settings_raw(&fixture.handle(), settings).expect("switch it on");
+    assert_eq!(
+        run(agent_quota_detect(fixture.handle()))
+            .expect("detect")
+            .len(),
+        1
     );
 }
 

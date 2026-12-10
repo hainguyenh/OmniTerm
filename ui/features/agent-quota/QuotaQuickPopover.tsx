@@ -9,7 +9,9 @@ import { AgentIcon } from './QuotaLine'
 import { AGENT_KINDS, AGENT_LABELS } from './quotaConfig'
 import { setDashboardOpen } from './profileDashboard'
 import { isHeld } from './quotaGuard'
+import { QuotaMasterSwitch } from './QuotaMasterSwitch'
 import { clearAllManualPauses, quotaCommands, setQuickOpen, useQuota } from './quotaStore'
+import { setQuotaEnabled } from './quotaToggle'
 
 function Switch({ checked, label, onChange }: { checked: boolean; label: string; onChange: () => void }) {
   return (
@@ -67,16 +69,7 @@ export function QuotaQuickPopover() {
       <div className="flex items-center gap-2">
         <Gauge className="w-4 h-4 text-theme-accent" />
         <span className="flex-1 font-bold tracking-wide">Agent Quota</span>
-        <Switch
-          checked={config.enabled}
-          label="Agent Quota on"
-          onChange={() => {
-            const next = !config.enabled
-            if (next) clearAllManualPauses()
-            save({ ...config, enabled: next })
-            if (next) quotaCommands().refresh()
-          }}
-        />
+        <QuotaMasterSwitch enabled={config.enabled} onChange={setQuotaEnabled} />
         <button type="button" aria-label={config.pinned ? 'Unpin from activity bar' : 'Pin to activity bar'} title={config.pinned ? 'Unpin from activity bar' : 'Pin to activity bar'}
           className="aq-icon-button" onClick={() => save({ ...config, pinned: !config.pinned })}
         >
@@ -87,43 +80,54 @@ export function QuotaQuickPopover() {
         </button>
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        {AGENT_KINDS.map((agent) => (
-          <div key={agent} className="flex items-center gap-2">
-            <AgentIcon agent={agent} className="w-3.5 h-3.5" />
-            <span className="flex-1">{AGENT_LABELS[agent]}</span>
-            <span className="text-theme-dim tabular-nums">{config.agents[agent].limits.session}% · {config.agents[agent].limits.weekly}%</span>
-            <Switch checked={config.agents[agent].enabled} label={`Monitor ${AGENT_LABELS[agent]}`} onChange={() => setAgent(agent, !config.agents[agent].enabled)} />
+      {config.enabled ? (
+        <>
+          <div className="flex flex-col gap-1.5">
+            {AGENT_KINDS.map((agent) => (
+              <div key={agent} className="flex items-center gap-2">
+                <AgentIcon agent={agent} className="w-3.5 h-3.5" />
+                <span className="flex-1">{AGENT_LABELS[agent]}</span>
+                <span className="text-theme-dim tabular-nums">{config.agents[agent].limits.session}% · {config.agents[agent].limits.weekly}%</span>
+                <Switch checked={config.agents[agent].enabled} label={`Monitor ${AGENT_LABELS[agent]}`} onChange={() => setAgent(agent, !config.agents[agent].enabled)} />
+              </div>
+            ))}
+            <div className="flex items-center gap-2">
+              <Snowflake className="w-3.5 h-3.5" />
+              <span className="flex-1">Suspend at limit (all agents)</span>
+              <Switch checked={AGENT_KINDS.every((agent) => config.agents[agent].suspendAtLimit)} label="Suspend every agent at its limit" onChange={toggleGlobalSuspend} />
+            </div>
           </div>
-        ))}
-        <div className="flex items-center gap-2">
-          <Snowflake className="w-3.5 h-3.5" />
-          <span className="flex-1">Suspend at limit (all agents)</span>
-          <Switch checked={AGENT_KINDS.every((agent) => config.agents[agent].suspendAtLimit)} label="Suspend every agent at its limit" onChange={toggleGlobalSuspend} />
-        </div>
-      </div>
 
-      <div className="flex flex-wrap gap-1.5">
-        <button type="button" disabled={rows.length === 0} onClick={() => quotaCommands().wake('all')}
-          className="flex items-center gap-1 px-2 py-1 rounded-lg border border-theme-border hover:border-theme-accent disabled:opacity-40"
-        >
-          <AlarmClock className="w-3 h-3" /> Wake all open profiles
-        </button>
-        {anyHeld && (
-          <button type="button" onClick={() => quotaCommands().resumeAll()} className="flex items-center gap-1 px-2 py-1 rounded-lg border border-theme-warning text-theme-warning">
-            <Play className="w-3 h-3" /> Resume all
+          <div className="flex flex-wrap gap-1.5">
+            <button type="button" disabled={rows.length === 0} onClick={() => quotaCommands().wake('all')}
+              className="flex items-center gap-1 px-2 py-1 rounded-lg border border-theme-border hover:border-theme-accent disabled:opacity-40"
+            >
+              <AlarmClock className="w-3 h-3" /> Wake all open profiles
+            </button>
+            {anyHeld && (
+              <button type="button" onClick={() => quotaCommands().resumeAll()} className="flex items-center gap-1 px-2 py-1 rounded-lg border border-theme-warning text-theme-warning">
+                <Play className="w-3 h-3" /> Resume all
+              </button>
+            )}
+            <button type="button" onClick={() => quotaCommands().refresh()} className="flex items-center gap-1 px-2 py-1 rounded-lg border border-theme-border hover:border-theme-accent">
+              <RefreshCw className="w-3 h-3" /> Refresh
+            </button>
+            <button type="button" onClick={() => { setQuickOpen(false); setDashboardOpen(true) }} className="flex items-center gap-1 px-2 py-1 rounded-lg border border-theme-border hover:border-theme-accent">
+              <Users className="w-3 h-3" /> Profiles
+            </button>
+            <button type="button" onClick={() => quotaCommands().openSettings()} className="flex items-center gap-1 px-2 py-1 rounded-lg border border-theme-border hover:border-theme-accent">
+              <Settings className="w-3 h-3" /> Settings
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="flex flex-col gap-2">
+          <p className="text-theme-dim">Off: no quota lines or chips, nothing is read in the background, and no agent is suspended. Turn it on to bring them back.</p>
+          <button type="button" onClick={() => quotaCommands().openSettings()} className="self-start flex items-center gap-1 px-2 py-1 rounded-lg border border-theme-border hover:border-theme-accent">
+            <Settings className="w-3 h-3" /> Settings
           </button>
-        )}
-        <button type="button" onClick={() => quotaCommands().refresh()} className="flex items-center gap-1 px-2 py-1 rounded-lg border border-theme-border hover:border-theme-accent">
-          <RefreshCw className="w-3 h-3" /> Refresh
-        </button>
-        <button type="button" onClick={() => { setQuickOpen(false); setDashboardOpen(true) }} className="flex items-center gap-1 px-2 py-1 rounded-lg border border-theme-border hover:border-theme-accent">
-          <Users className="w-3 h-3" /> Profiles
-        </button>
-        <button type="button" onClick={() => quotaCommands().openSettings()} className="flex items-center gap-1 px-2 py-1 rounded-lg border border-theme-border hover:border-theme-accent">
-          <Settings className="w-3 h-3" /> Settings
-        </button>
-      </div>
+        </div>
+      )}
     </div>
   )
 }
