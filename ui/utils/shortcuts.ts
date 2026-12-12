@@ -69,6 +69,16 @@ export const survivesTerminalFocus = (key: keyof ShortcutBindings, combo: string
   TERMINAL_SAFE_KEYS.has(key) || hasShiftOrAlt(combo) || isBareFunctionKey(combo)
 
 /**
+ * The fixed "new terminal in the next pane, same folder" shortcut: Ctrl+Alt+N or Ctrl+Shift+N. It is
+ * not user-configurable (Ctrl+Shift+N is also the default New Folder binding), so it lives outside
+ * the bindings table. The key must really be `n`: on Windows AltGr reports Ctrl+Alt and types a
+ * character instead.
+ */
+export const isNewPaneShortcut = (
+  e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey'>,
+): boolean => e.ctrlKey && !e.metaKey && e.altKey !== e.shiftKey && e.key.toLowerCase() === 'n'
+
+/**
  * Whether `e` matches any chrome shortcut that should fire — and, when `inTerminal` is true, is
  * allowed to override the shell/agent underneath it. Used both by the window-level shortcut handler
  * (to decide whether to preventDefault + act) and by TerminalView's custom key handler (to decide
@@ -80,7 +90,6 @@ export const matchesChromeShortcut = (
   shortcuts: ShortcutBindings,
   opts: { inTerminal: boolean },
 ): boolean => {
-  if (e.ctrlKey && e.altKey && !e.shiftKey && !e.metaKey && e.key.toLowerCase() === 'n') return true
   for (const key of Object.keys(shortcuts) as (keyof ShortcutBindings)[]) {
     const combo = shortcuts[key]
     if (!combo || !matchShortcut(e, combo)) continue

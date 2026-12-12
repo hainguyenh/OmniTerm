@@ -1,5 +1,72 @@
 # Changelog
 
+## [v0.2.0] — 2026-12-10
+
+### Added
+- **TLR theme restored**: The graphite-and-paper `terminal-paper` theme is a built-in again, offered in dark and light, with a scroll icon in the appearance menu.
+- **New terminal in the next pane**: `Ctrl+Alt+N` opens a new terminal in the next pane, and each pane title has a button for the same action.
+- **Agent Quota on/off switch**: Turn the Agent Quota feature off and on from its settings.
+- **Richer status bar and pane footer**: Shows the active model and effort, plus sub-agent, context and cache details; Claude pane footers also show a sub-agents button to inspect running sub-agents and their live transcripts, and compact `5H`/`7D` quota labels that hide bar tracks in narrow panes.
+- **Chat view for Claude Code panes**: A pane running Claude Code can switch to a chat view of the same session and back to its terminal, under the same Claude profile; switching back to chat reloads any turns the CLI added meanwhile, and imported sessions load their history right away.
+- **Shared quota guardrails per profile**: Guardrails set in one pane apply to every pane running the same agent profile, and they persist across restarts.
+- **Pick a folder for a new pane**: In a multi-folder workspace, the pane `+` button and Sessions quick-start popup offer a searchable project picker to choose which folder to open in.
+- **Ctrl+scroll zoom**: `Ctrl`+mouse wheel zooms the focused terminal pane.
+- **VS Code launch profiles in the Run tab**: A searchable list of every runnable `.vscode/launch.json` configuration in the workspace's projects, grouped by project; choosing one runs it (resolving `.env` files against each profile's project folder). Hidden when there are none.
+- **All columns / All rows layouts**: Two pane layouts that keep every pane you made (by dragging tabs to an edge) and line them all up side by side or stacked.
+- **Video and audio player**: Video (`.mp4`, `.webm`, `.mov`, …) and audio (`.mp3`, `.wav`, `.flac`, …) files open in a player tab instead of the hex view; images and GIFs keep the image viewer.
+- **Resizable Commit panel**: The Projects list, the changes list and the commit message area can be resized, and the sizes are remembered.
+- **IDE workbench**: A built-in IDE workbench (editor, tool windows, Problems, search, Git, run and debug) sits beside the terminal panes, with a footer Git widget, Connections and Sticky Notes tool windows, and web page preview. `Ctrl`+wheel zooms the editor pane or terminal under the pointer instead of the whole app.
+- **Project-scoped indexing and native file drop**: The IDE index covers only the active projects, each folder outside the project keeps its own index store shared across workspaces, and files dropped from the OS open in the editor.
+- **Clean Up tool window**: One place for the clean-ups. Sessions and Temp open their dialogs; Rust lists Cargo build folders and deletes their incremental caches or the whole `target`; Worktrees lists linked Git worktrees with uncommitted changes, remote state, merge state, idle time and size, suggests which are safe to remove, prunes missing ones and deletes merged branches; Test Data removes the `com.omniterm.tests.*` folders test runs leave in app data. Removals accept only what the last scan found, and discarding uncommitted changes needs its own confirmation.
+- **Clean Temp Files**: Shows, per kind, what is idle for 1, 3, 7 and 30 days, and what Delete removes at the chosen idle time.
+- **Terminal color schemes**: Settings → Terminal → Appearance offers iTerm-style schemes (iTerm2 Default, One Half, Dracula, Tokyo Night, Catppuccin Mocha, Gruvbox, Nord, Monokai, Solarized) or an imported `.itermcolors` file, minimum contrast, bold in bright colors, and colored URLs and file paths. "Program colors" maps the fixed 24-bit colors agent CLIs paint with onto the scheme.
+- **Agents report quota by themselves**: The Claude status line bridge installs automatically, an Antigravity status line bridge keeps the quota that CLI hands its status line, and Codex counts its session log. Those profiles are no longer frozen or typed into at launch; the inline `/usage` probe stays as a fallback.
+- **Always Awake for hours**: A third schedule keeps the machine awake for a set number of hours (10 by default, up to a week).
+- **Agent pane console buttons**: Export, Clear and Renew console beside Attach files.
+- **Antigravity logo**: Claude, Codex and Antigravity use one logo set everywhere; the empty editor and the empty pane launcher show an idle cat.
+- **Version control**:
+  - Branch operations follow the current root project, with a setting to run them on all of its repositories; common branches gain Rename and Checkout and Rebase onto Current with a rollback offer; the Git log lists each branch once with Group by Repository.
+  - Worktrees appear under their project in the Branches popup and open in a new window; the branch widget names the project it shows.
+  - The title-bar incoming and outgoing counts open a popup listing the commits, and each row opens its diff.
+  - Git staging area mode for the Commit tool window (Staged / Unstaged / Unversioned, Commit All when nothing is staged).
+  - Show All Files in One Diff View: one scrollable Combined Changes Diff tab.
+  - Shelve Silently (`Ctrl+Shift+H`) and Unshelve Silently (`Ctrl+Alt+U`); stash only the selected files.
+  - Annotate as of an earlier revision, skipping the commits in `blame.ignoreRevsFile`, with Ignore This Commit.
+  - Option to detect changes with the Git command line (`git status --porcelain=v2`) when file protection layers confuse the built-in reader; the working tree status refreshes incrementally.
+  - File › New Project from Version Control; folders of changed files are colored by default.
+- **Search ignored files**: Find in Files offers Include Ignored Files when nothing is found; Search Everywhere's "Include non-project items" covers ignored and excluded folders.
+- **Installer branding**: The Windows setup shows the app logo and branded banners.
+
+### Fixed
+- **Quota bars stay live**: A slow scan of running processes (for example on a machine short of memory) no longer freezes every quota bar until it finishes; usage reported by the agent's status line keeps showing within about a second.
+- **Turning a guardrail off reaches sub-agents**: Switching "suspend at limit" off from a pane is now saved for that profile, so the sub-agent hook stops blocking new sub-agents too. Pausing monitoring for one terminal ("Monitoring paused for this terminal") now lets that agent start sub-agents as well, while the profile's other agents stay guarded. Before, both switches only lived in the window's memory and the hook kept blocking.
+- **Claude profiles in the session "+" menu**: The menu sometimes offered only the default Claude profile. Profiles are now listed even when Agent Quota is off, a menu opened right after start-up waits briefly for the first scan, and a failed scan keeps the last list.
+- **Agent file paths open**: Paths with brackets, wrapped across two lines, or containing spaces are underlined on hover, open as one link, and resolve against every project; the clicked path opens, not a neighbor.
+- **SSH and RDP**: A failed SSH connect keeps its tab and a saved profile can reconnect; a saved profile whose user name quoting broke now connects; Connect opens a tab and RDP leaves no Recent entries; the Remote Desktop session docks into its pane.
+- **Connections rows**: Connect, Edit and Delete show on a hovered connection row.
+- **Sessions**: A running agent can be bookmarked from its row; a bookmark lands on the session the pane runs; two Claude panes in one folder no longer swap session files; a worktree agent is listed under the workspace shown.
+- **Language servers**: Marksman is no longer restarted for an unsaved Markdown tab, no longer crashes on a bad change range, and a server crash shows the message above the stack trace.
+- **Pane layout**: The pane button shows Restore while the pane is maximized.
+- **Terminal colors**: An agent's text color stays inside its own colored block.
+- **Light-theme dialog controls, weekly quota toggle, preview text selection and connection editing** are corrected.
+- **Workspace repositories and Send to Agent**: External workspace members stay in sync with the Commit and VCS repository lists while keeping the project's own repository primary; Send to Agent only targets panes with a running agent.
+- **Bundled themes in installers**: Built-in themes are compiled into the app binary so installers and portable builds always ship them.
+
+### Changed
+- **Settings revamp and lazy start-up**: Settings are reorganized and parts of the app load on demand; the agent header names the conversation or project, and the quota strip shrinks in split panes.
+- **Terminal output paint rate**: Fast output (agent spinners, `btop`) reaches the terminal through a shared gate; a terminal that is not on screen paints at most every 250 ms, and a "Maximum refresh rate" setting can cap visible terminals. Output queues of TTY and debug sessions are bounded with backpressure.
+- **New terminals start with your current environment** instead of the environment OmniTerm started with.
+- **Built-in plugins and folder structure**: Agent Quota and Always Awake are built into the app; the Node plugin sidecar, its plugins and six unshipped official IDE plugins are removed.
+- **Removed Gemini CLI as an agent and the Eclipse keymaps**: Antigravity keeps its `~/.gemini` home and Gemini model quota; IDEA keymaps based on Eclipse start from the IntelliJ preset.
+- **Double Ctrl+C keeps the pane**: A second `Ctrl+C` interrupts again instead of closing the session. Closing on double press is still available in settings.
+- **Toggle Sessions Panel (`Ctrl+B`)**: Renamed from "Toggle Side Panel" and wired to toggle the Sessions tool window.
+
+### Security
+- **Git runs restricted until trusted**: A repository starts in Restricted Mode and runs hooks, filters, diff drivers and signature verifiers only once a trusted scope allows it; MCP Git reads run restricted too.
+- **Plugin sandbox hardened**: Sandbox paths are judged before anything is opened (devices, pipes, alternate data streams, reserved names and untrusted network paths refused); writing Git's own files is refused; project-write is a high-risk capability; market reads are capped in size and time and cannot point back to this machine; plugin Git calls run restricted. Official plugins csv-editor, license-header, regex-tester, solidity and string-tools are hardened against crafted input.
+- **Share paths stay local**: Images are not read from a network share unless a project is open on it, and the editor follows no LSP link to another share. Mermaid diagrams render with secure settings as sanitized SVG.
+- **Dependencies and CSP**: `russh` 0.65.4 (RUSTSEC-2026-0495) and `wasmtime` 49.0.7; the app CSP adds `form-action 'none'`.
+
 ## [v0.1.15] — 2026-11-02
 
 ### Added

@@ -236,6 +236,7 @@ fn model_command_reads_the_profile_config_and_ignores_unknown_agents() {
         "claude".to_string(),
         profile.clone(),
         None,
+        None,
     ))
     .expect("model from the profile settings");
     assert_eq!(info.display, "Claude Opus");
@@ -244,6 +245,40 @@ fn model_command_reads_the_profile_config_and_ignores_unknown_agents() {
         "unknown-agent".to_string(),
         profile,
         Some("C:/work".to_string()),
+        None,
     ));
     assert!(unknown.is_none());
+}
+
+#[test]
+fn model_command_prefers_the_transcript_of_a_valid_session_id() {
+    let temp = tempdir().expect("tempdir");
+    fs::write(temp.path().join("settings.json"), r#"{"model": "opus"}"#).expect("write settings");
+    let project = temp.path().join("projects").join("D--work-proj");
+    fs::create_dir_all(&project).expect("create project dir");
+    let id = "55555555-5555-5555-5555-555555555555";
+    let reply = serde_json::json!({
+        "type": "assistant",
+        "effort": "medium",
+        "message": { "id": "m1", "model": "claude-opus-5-5", "usage": { "input_tokens": 4 } },
+    });
+    fs::write(project.join(format!("{id}.jsonl")), format!("{reply}\n")).expect("write transcript");
+    let profile = Some(temp.path().to_string_lossy().into_owned());
+    let ask = |session: Option<&str>| {
+        tauri::async_runtime::block_on(resolve_agent_model(
+            "claude".to_string(),
+            profile.clone(),
+            None,
+            session.map(str::to_string),
+        ))
+        .expect("a model")
+    };
+
+    assert_eq!(ask(Some(id)).display, "Opus 5.5 - Medium");
+    assert_eq!(
+        ask(Some("../latest")).display,
+        "Claude Opus",
+        "not a UUID: ignored"
+    );
+    assert_eq!(ask(None).display, "Claude Opus");
 }

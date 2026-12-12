@@ -4,6 +4,7 @@
 //! the active model name and reasoning effort level, formatted for UI display
 //! (e.g., `<Model Name - effort>`).
 
+use crate::claude_session_stats::StatsRegistry;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::env;
@@ -28,7 +29,7 @@ fn home_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-fn format_effort(effort: &str) -> String {
+pub(crate) fn format_effort(effort: &str) -> String {
     let lower = effort.trim().to_ascii_lowercase();
     match lower.as_str() {
         "high" => "High".to_string(),
@@ -46,7 +47,9 @@ fn format_effort(effort: &str) -> String {
 }
 
 pub fn format_model_name(raw: &str) -> String {
+    // `opus[1m]` is the same model with the 1M context window.
     let trimmed = raw.trim();
+    let trimmed = trimmed.strip_suffix("[1m]").unwrap_or(trimmed).trim_end();
     if let Some(rest) = trimmed.strip_prefix("gpt-") {
         let capitalized = rest
             .split(['-', '_'])
@@ -104,7 +107,7 @@ pub fn format_model_name(raw: &str) -> String {
     }
 }
 
-fn build_info(model: String, effort: Option<String>) -> AgentModelInfo {
+pub(crate) fn build_info(model: String, effort: Option<String>) -> AgentModelInfo {
     let display = match &effort {
         Some(e) if !e.is_empty() => format!("{model} - {e}"),
         _ => model.clone(),
@@ -213,7 +216,20 @@ fn resolve_claude_model(profile_dir: &Path) -> Option<AgentModelInfo> {
 pub fn resolve_agent_model(
     agent: &str,
     profile_dir: Option<&Path>,
+    cwd: Option<&Path>,
+) -> Option<AgentModelInfo> {
+    resolve_agent_model_for_session(agent, profile_dir, cwd, None, StatsRegistry::global())
+}
+
+/// Like [`resolve_agent_model`], but a Claude Code session whose transcript is known reports the
+/// model and effort it is really running (`Opus 5.5 - Medium`) instead of the configured alias
+/// (`Claude Opus`). Without a session, or before its first reply, the configured model is used.
+pub fn resolve_agent_model_for_session(
+    agent: &str,
+    profile_dir: Option<&Path>,
     _cwd: Option<&Path>,
+    session_id: Option<&str>,
+    registry: &StatsRegistry,
 ) -> Option<AgentModelInfo> {
     let lower_agent = agent.trim().to_ascii_lowercase();
     let home = home_dir();
@@ -227,6 +243,13 @@ pub fn resolve_agent_model(
             _ => None,
         }
     })?;
+
+    if lower_agent == "claude" {
+        let live = session_id.and_then(|id| registry.model_info(&resolved_dir, id));
+        if live.is_some() {
+            return live;
+        }
+    }
 
     match lower_agent.as_str() {
         "agy" | "gemini" => resolve_agy_model(&resolved_dir),
