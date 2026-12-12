@@ -40,7 +40,7 @@ export const shortcutLabels = {
   layout6: 'Layout: 3 x 2 grid (6 panes)',
   layout7: 'Layout: 4 x 2 grid',
   layout8: 'Layout: 4 x 2 grid (8 panes)',
-  toggleSidebar: 'Toggle Sidebar',
+  toggleSidebar: 'Toggle Sessions Panel',
   commandPalette: 'Command Palette',
   closeTab: 'Close Tab',
   toggleAppFullscreen: 'Toggle Full Screen',

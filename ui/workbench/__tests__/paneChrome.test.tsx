@@ -243,8 +243,8 @@ describe('session agent footer', () => {
         },
       }))
     })
-    expect(screen.getByTestId('agent-footer-meter-session').textContent).toBe('5h64%')
-    expect(screen.getByTestId('agent-footer-meter-weekly').textContent).toBe('wk12%')
+    expect(screen.getByTestId('agent-footer-meter-session').textContent).toBe('5H64%')
+    expect(screen.getByTestId('agent-footer-meter-weekly').textContent).toBe('7D12%')
     expect(screen.getAllByRole('meter').map((meter) => meter.getAttribute('aria-valuenow'))).toEqual(['64', '12'])
   })
 
@@ -281,7 +281,7 @@ describe('session agent footer', () => {
     render(<SessionAgentFooter sessionId="t1" />)
     const context = await screen.findByTestId('agent-footer-meter-context')
     expect(context.textContent).toBe('ctx42%')
-    expect(screen.getByTestId('agent-footer-meter-session').textContent).toBe('5h12%')
+    expect(screen.getByTestId('agent-footer-meter-session').textContent).toBe('5H12%')
     expect(screen.getByTestId('agent-footer-meters').getAttribute('title')).toBe('Opus 4 ~/work · 5h 4%')
     expect(screen.queryByTestId('agent-footer-statusline')).toBeNull()
     expect(invoke).toHaveBeenCalledWith('agent_quota_statusline_text', { profileDir: 'C:/Users/me/.claude', sessionId: conversation })
@@ -320,12 +320,12 @@ describe('session agent footer', () => {
     expect(invoke).toHaveBeenCalled()
     expect(screen.queryByTestId('agent-footer-statusline')).toBeNull()
     expect(screen.queryByTestId('agent-footer-meter-context')).toBeNull()
-    expect(screen.getByTestId('agent-footer-meter-session').textContent).toBe('5h12%')
+    expect(screen.getByTestId('agent-footer-meter-session').textContent).toBe('5H12%')
 
     invoke.mockClear()
     act(() => setPanePresence({ t1: presence }))
     expect(invoke).not.toHaveBeenCalled()
-    expect(screen.getByTestId('agent-footer-meter-session').textContent).toBe('5h12%')
+    expect(screen.getByTestId('agent-footer-meter-session').textContent).toBe('5H12%')
   })
 
   it('exports, clears and renews the console from beside the attachments list', () => {

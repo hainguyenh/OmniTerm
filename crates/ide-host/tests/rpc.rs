@@ -262,7 +262,9 @@ async fn serves_projects_files_documents_search_and_runs() {
     assert_eq!(found.last().unwrap()["type"], "done");
 
     // A run's output streams through a channel and its exit is an event.
-    let config = json!({ "id": "echo", "name": "echo", "kind": "shell", "command": "echo", "args": ["remote-hi"],
+    let (command, args): (&str, &[&str]) =
+        if cfg!(windows) { ("cmd", &["/C", "echo", "remote-hi"]) } else { ("echo", &["remote-hi"]) };
+    let config = json!({ "id": "echo", "name": "echo", "kind": "shell", "command": command, "args": args,
         "cwd": null, "env": {}, "detected": false, "isTest": false, "debugAdapter": null });
     invoke(&peer, "run_start", json!({ "config": config, "onOutput": { "$channel": 2 } })).await.unwrap();
     until("run exit", || client.events.lock().iter().any(|e| e.event_type() == "runExited")).await;

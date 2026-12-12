@@ -69,12 +69,13 @@ describe('openPaneQuickStartForFolders', () => {
     render(<PaneQuickStartHost />)
     act(() => { openPaneQuickStartForFolders() })
     expect(screen.getByRole('dialog', { name: 'Start a session' })).toBeTruthy()
-    // The picker lists the workspace's folders; the one that is not the default is chosen.
-    expect(screen.getAllByRole('menuitemradio').map((item) => item.textContent)).toEqual([
+    // The project dropdown lists the workspace's folders; the one that is not the default is chosen.
+    fireEvent.click(screen.getByRole('button', { name: 'Project' }))
+    expect(screen.getAllByRole('option').map((item) => item.textContent)).toEqual([
       expect.stringContaining('api'),
       expect.stringContaining('web'),
     ])
-    fireEvent.click(screen.getByRole('menuitemradio', { name: /web/ }))
+    fireEvent.click(screen.getByRole('option', { name: /web/ }))
     act(() => useTabs.setState((state) => ({ ...state, activePane: panes[0]! }), true))
     fireEvent.click(screen.getByRole('button', { name: 'Terminal' }))
     expect(onStart).toHaveBeenCalledTimes(1)

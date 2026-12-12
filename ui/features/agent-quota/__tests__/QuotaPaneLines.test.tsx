@@ -192,7 +192,7 @@ describe('QuotaPaneLines', () => {
     seed()
     render(<QuotaPaneLines sessionId="s1" />)
     expect(screen.queryByLabelText(/Usage pace/)).toBeNull()
-    expect(screen.getByText('5h')).toBeInTheDocument()
+    expect(screen.getByText('5H')).toBeInTheDocument()
   })
 
   it('auto-hides a barely-used weekly window with a distant reset, noted on the session tooltip', () => {
@@ -209,7 +209,7 @@ describe('QuotaPaneLines', () => {
     })
     render(<QuotaPaneLines sessionId="s1" />)
     expect(screen.getByTestId('aq-line-weekly')).toBeInTheDocument()
-    expect(screen.getByText('Week')).toBeInTheDocument()
+    expect(screen.getByText('7D')).toBeInTheDocument()
   })
 
   it('shows the weekly window in a terminal whose "Show weekly quota" override is on', () => {

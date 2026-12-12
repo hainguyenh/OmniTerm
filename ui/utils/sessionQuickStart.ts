@@ -82,3 +82,10 @@ export function claudeProfileChoices(profiles: readonly DiscoveredProfile[]): Cl
   const rest = [...named.values()].sort((a, b) => a.label.localeCompare(b.label))
   return [DEFAULT_CLAUDE_CHOICE, ...rest]
 }
+
+/** The projects whose name or folder contains `query`, ignoring case. */
+export function filterProjects(projects: readonly QuickStartProject[], query: string): QuickStartProject[] {
+  const needle = query.trim().toLowerCase()
+  if (!needle) return [...projects]
+  return projects.filter(item => item.label.toLowerCase().includes(needle) || item.cwd.toLowerCase().includes(needle))
+}

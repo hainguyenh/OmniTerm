@@ -342,6 +342,10 @@ struct TaskFile {
     /// (an imported Claude session's `CLAUDE_CONFIG_DIR`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     env: BTreeMap<String, String>,
+    /// The conversation shown is not the session's: the next `session/load` replaces it with
+    /// the history the agent replays (an imported session, or one the CLI continued since).
+    #[serde(default, skip_serializing_if = "is_false")]
+    adopt_history: bool,
 }
 
 struct TaskState {
@@ -362,6 +366,8 @@ struct TaskState {
     background_tasks: Vec<Value>,
     /// See `TaskFile::env`.
     env: BTreeMap<String, String>,
+    /// See `TaskFile::adopt_history`.
+    adopt_history: bool,
 }
 
 /// A running agent and its session.
@@ -390,6 +396,8 @@ struct Task {
     next_permission: AtomicU32,
     /// Set while `session/load` replays history we already have.
     replaying: AtomicBool,
+    /// Set while `session/load` replays history the task adopts (`TaskFile::adopt_history`).
+    adopting: AtomicBool,
     /// The current turn is being cancelled to send the first queued message right away.
     send_now: AtomicBool,
     /// The user stopped the current turn. A stop that reaches the agent before it took the
@@ -617,7 +625,7 @@ impl AgentManager {
         out
     }
 
-    /// Imports an external session as a task: its first turn loads and replays it (#312).
+    /// Imports an external session as a task, loading and replaying its history (#312).
     ///
     /// With `config_dir` (Claude Code only) the session is looked up in that Claude
     /// configuration directory and every launch of the task runs with
@@ -647,12 +655,26 @@ impl AgentManager {
         if config_dir.is_some() {
             // A pane hands the same session over again (its earlier link was lost, or a new pane
             // resumed it): the task already holding it under this account continues it.
-            let held = self.tasks.read().values().find_map(|t| {
-                let s = t.state.lock();
-                (s.session_id.as_deref() == Some(session_id) && s.env == env).then(|| s.task.clone())
-            });
-            if let Some(task) = held {
-                return Ok(task);
+            let held = self
+                .tasks
+                .read()
+                .values()
+                .find(|t| {
+                    let s = t.state.lock();
+                    s.session_id.as_deref() == Some(session_id) && s.env == env
+                })
+                .cloned();
+            if let Some(handle) = held {
+                // Not running, so the CLI may have continued the session since the task last
+                // held it: the task takes the session's history again, loaded right away.
+                let idle = handle.live.lock().as_ref().is_none_or(|l| l.peer.is_closed());
+                if idle && !handle.state.lock().busy {
+                    handle.state.lock().adopt_history = true;
+                    handle.persist();
+                    self.unarchive(&handle.id)?;
+                    handle.load_history();
+                }
+                return Ok(handle.state.lock().task.clone());
             }
         }
         if self.imported_session_ids().contains(session_id) {
@@ -706,11 +728,14 @@ impl AgentManager {
             pending_rollback: 0,
             title_renamed: true,
             env,
+            adopt_history: true,
         };
         let handle = Task::restore(file, self.shared.clone());
         self.tasks.write().insert(task.id.clone(), handle.clone());
         handle.emit_task();
         handle.persist();
+        // The conversation shows as soon as the task opens, not after its first message.
+        handle.load_history();
         Ok(task)
     }
 
@@ -816,6 +841,7 @@ impl AgentManager {
             pending_rollback: 0,
             title_renamed: false,
             env: BTreeMap::new(),
+            adopt_history: false,
         };
         let handle = Task::restore(file, self.shared.clone());
         handle.state.lock().busy = true;
@@ -1029,6 +1055,7 @@ impl AgentManager {
                 title_renamed: s.title_renamed,
                 // A copy of an imported session stays under the same account.
                 env: s.env.clone(),
+                adopt_history: false,
             }
         };
         let task = Task::restore(file, self.shared.clone());
@@ -1379,12 +1406,14 @@ impl Task {
                 busy: false,
                 background_tasks: Vec::new(),
                 env: file.env,
+                adopt_history: file.adopt_history,
             }),
             live: Mutex::new(None),
             connecting: tokio::sync::Mutex::new(()),
             permissions: Mutex::new(HashMap::new()),
             next_permission: AtomicU32::new(1),
             replaying: AtomicBool::new(false),
+            adopting: AtomicBool::new(false),
             send_now: AtomicBool::new(false),
             cancel_pending: AtomicBool::new(false),
             turn_started: AtomicBool::new(false),
@@ -1492,12 +1521,46 @@ impl Task {
                 pending_rollback: s.pending_rollback,
                 title_renamed: s.title_renamed,
                 env: s.env.clone(),
+                adopt_history: s.adopt_history,
             })
         };
         let path = self.shared.paths.store_dir.join(format!("{}.json", self.id));
         if let Err(e) = bytes.map_err(|e| e.to_string()).and_then(|b| write_file(&path, &b)) {
             tracing::warn!("saving agent task {}: {e}", self.id);
         }
+    }
+
+    /// A replayed update the conversation already holds: dropped, unless the task adopts it.
+    fn skips_replay(&self) -> bool {
+        self.replaying.load(Ordering::Acquire) && !self.adopting.load(Ordering::Acquire)
+    }
+
+    /// Empties the conversation (the task is about to adopt the session's history) and returns it.
+    fn take_conversation(&self) -> Conversation {
+        let previous = std::mem::take(&mut self.state.lock().conversation);
+        self.streamed.lock().clear();
+        self.shared.emit(AgentEvent::Truncated { task: self.id.clone(), length: 0 });
+        previous
+    }
+
+    /// Puts back what [`Self::take_conversation`] took (the history could not be loaded).
+    fn restore_conversation(self: &Arc<Self>, previous: Conversation) {
+        let shown = previous.main.entries.len();
+        self.state.lock().conversation = previous;
+        self.shared.emit(AgentEvent::Truncated { task: self.id.clone(), length: 0 });
+        self.mark_dirty((0..shown).map(|i| (None, i)));
+    }
+
+    /// Starts the agent now, so the session's history loads before the first message; the
+    /// agent stops again after the usual idle delay.
+    fn load_history(self: &Arc<Self>) {
+        let task = self.clone();
+        self.shared.runtime.spawn(async move {
+            match task.ensure_session().await {
+                Ok(_) => task.release_when_idle(),
+                Err(e) => tracing::info!("agent task {}: loading its history: {e}", task.id),
+            }
+        });
     }
 
     fn mark_dirty(self: &Arc<Self>, indices: impl IntoIterator<Item = (Session, usize)>) {
@@ -1829,14 +1892,30 @@ impl Task {
         let mut tried_auth = false;
         let mut session = None;
         if let (Some(id), true) = (saved, can_load) {
+            let adopt = self.state.lock().adopt_history;
+            // The replayed history becomes the conversation: what it showed before goes.
+            let previous = adopt.then(|| self.take_conversation());
+            self.adopting.store(adopt, Ordering::Release);
             self.replaying.store(true, Ordering::Release);
             let params = json!({ "sessionId": &id, "cwd": &cwd_s, "mcpServers": &mcp_servers });
             let loaded = self.request_with_auth(&peer, &init, &mut tried_auth, "session/load", params).await;
             tokio::time::sleep(REPLAY_GRACE).await;
             self.replaying.store(false, Ordering::Release);
+            self.adopting.store(false, Ordering::Release);
             match loaded {
-                Ok(v) => session = Some((id, v)),
-                Err(e) => tracing::info!("agent task {}: session/load failed, starting a new session: {e}", self.id),
+                Ok(v) => {
+                    if adopt {
+                        self.state.lock().adopt_history = false;
+                        self.persist();
+                    }
+                    session = Some((id, v));
+                }
+                Err(e) => {
+                    if let Some(previous) = previous {
+                        self.restore_conversation(previous);
+                    }
+                    tracing::info!("agent task {}: session/load failed, starting a new session: {e}", self.id)
+                }
             }
         }
         let resumed = session.is_some();
@@ -2018,7 +2097,7 @@ impl Task {
         let kind = update.get("sessionUpdate").and_then(Value::as_str).unwrap_or_default();
         // A subagent's title, settings and usage are its own, not the task's.
         if self.state.lock().conversation.owner(session).is_some() {
-            if !SESSION_STATE.contains(&kind) && !self.replaying.load(Ordering::Acquire) {
+            if !SESSION_STATE.contains(&kind) && !self.skips_replay() {
                 self.apply(session, kind, update);
             }
             return;
@@ -2114,6 +2193,9 @@ impl Task {
             return;
         }
         if self.replaying.load(Ordering::Acquire) {
+            if self.adopting.load(Ordering::Acquire) {
+                self.apply(session, kind, update);
+            }
             return;
         }
         // The first sign that the agent took the prompt: a stop sent before it is repeated.

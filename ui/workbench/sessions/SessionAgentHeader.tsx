@@ -13,6 +13,7 @@ import { usePanePresence } from '../../utils/agentPresenceStore'
 import { clearPaneConsole } from '../../utils/paneConsoles'
 import { dispatchTerminalSave } from '../../utils/terminalCopyExtract'
 
+import { SubAgentsFooterButton } from './SubAgentsFooterButton'
 import { useSessionBridge } from './sessionBridge'
 import { useRootDarkMode } from './useRootDarkMode'
 
@@ -96,13 +97,14 @@ export function SessionAgentFooter({ sessionId }: { sessionId: string }) {
       data-agent-footer=""
       data-testid="agent-footer"
     >
-      <span className="flex min-w-0 flex-1 items-center truncate">
+      <span className="aq-meters-host flex min-w-0 flex-1 items-center truncate">
         <FooterMeters
           sessionId={sessionId}
           contextPct={statusLine?.contextPct ?? null}
           title={statusText}
           fallback={statusText && <span className="truncate" title={statusText} data-testid="agent-footer-statusline">{statusText}</span>}
         />
+        <SubAgentsFooterButton sessionId={sessionId} />
       </span>
       {/* The font size controls are three small buttons 16px from the right edge. */}
       <div

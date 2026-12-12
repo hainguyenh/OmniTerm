@@ -58,6 +58,26 @@ fn lists_runnable_profiles_per_folder_and_skips_folders_without_any() {
 }
 
 #[test]
+fn env_files_resolve_in_the_profiles_folder_not_the_windows_project() {
+    let tmp = tempfile::tempdir().unwrap();
+    let app = folder(
+        tmp.path(),
+        "app",
+        Some(
+            r#"{ "configurations": [{ "type": "node", "request": "launch", "name": "Dev",
+                 "program": "${workspaceFolder}/main.js", "envFile": "${workspaceFolder}/.env" }] }"#,
+        ),
+    );
+
+    let groups = launch_profiles(std::slice::from_ref(&app), &BTreeMap::new());
+
+    let files: Vec<PathBuf> = groups[0].configs[0].extras.env_files.iter().map(PathBuf::from).collect();
+    // A relative `.env` would be read from the window's project: in a multi-folder
+    // workspace that is OmniTerm's container folder, where no `.env` exists.
+    assert_eq!(files, [app.join(".env")]);
+}
+
+#[test]
 fn ignores_relative_and_missing_folders() {
     let tmp = tempfile::tempdir().unwrap();
     let groups = launch_profiles(&[PathBuf::from("relative"), tmp.path().join("missing")], &BTreeMap::new());

@@ -5,6 +5,7 @@ import { resolveShortcuts } from '../utils/shortcuts'
 import { installOmniTermActions } from './omnitermActions'
 import { openGitToolWindow } from './openGitToolWindow'
 import { useProjectBridge } from './projectBridge'
+import { toggleSessionsToolWindow } from './toggleSessionsToolWindow'
 
 /** Context keys OmniTerm publishes for `when` clauses of workbench actions. */
 export const SHELL_CONTEXT_KEYS = ['terminalFocus', 'editorFocus', 'sessionCount'] as const
@@ -32,6 +33,12 @@ export function useWorkbenchBridge({ shortcuts, focusedKind, sessionCount, works
   useEffect(() => {
     window.addEventListener('omniterm:open-git', openGitToolWindow)
     return () => window.removeEventListener('omniterm:open-git', openGitToolWindow)
+  }, [])
+
+  // Toggle Sessions Panel (Ctrl+B) shows or hides the Sessions panel.
+  useEffect(() => {
+    window.addEventListener('omniterm:toggle-sidebar', toggleSessionsToolWindow)
+    return () => window.removeEventListener('omniterm:toggle-sidebar', toggleSessionsToolWindow)
   }, [])
 
   useEffect(() => {

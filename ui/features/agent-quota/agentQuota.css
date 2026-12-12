@@ -91,7 +91,7 @@
   flex: 1;
   min-width: 0;
   display: grid;
-  grid-template-columns: 2.8rem minmax(40px, 1fr) auto auto;
+  grid-template-columns: 1.3rem minmax(40px, 1fr) auto auto;
   align-content: center;
   column-gap: 5px;
   row-gap: 1px;
@@ -499,7 +499,7 @@
 /* Medium panes: short labels and shorter tracks; the reset countdown stays. */
 @container (max-width: 440px) {
   .aq-lines {
-    grid-template-columns: 2.4rem minmax(32px, 1fr) auto auto;
+    grid-template-columns: 1.2rem minmax(32px, 1fr) auto auto;
     column-gap: 4px;
   }
 
@@ -519,7 +519,7 @@
 /* Narrow panes: preserve the label and both percentages; hide only secondary controls. */
 @container (max-width: 240px) {
   .aq-lines {
-    grid-template-columns: 2.2rem minmax(56px, 1fr);
+    grid-template-columns: 1.2rem minmax(56px, 1fr);
     column-gap: 3px;
   }
 

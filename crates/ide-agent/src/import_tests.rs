@@ -171,3 +171,77 @@ async fn import_rejects_a_config_dir_for_other_agents() {
     assert!(mgr.import_session("codex", SESSION, Some(&dir)).is_err());
     mgr.shutdown();
 }
+
+/// The task's conversation as text, to look for what an entry says.
+fn conversation_text(mgr: &AgentManager, id: &str) -> String {
+    serde_json::to_string(&mgr.entries(id, None).unwrap()).unwrap()
+}
+
+async fn wait_for_text(mgr: &AgentManager, id: &str, text: &str) {
+    for _ in 0..500 {
+        if conversation_text(mgr, id).contains(text) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the conversation never showed {text:?}: {}", conversation_text(mgr, id));
+}
+
+async fn wait_for_adopted(mgr: &AgentManager, id: &str) {
+    for _ in 0..500 {
+        if !mgr.task(id).unwrap().state.lock().adopt_history {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("adopt_history was never cleared");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn import_shows_the_sessions_history_before_any_message() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = config_dir_with_session(tmp.path());
+    let rec = recorder();
+    let mgr = manager(tmp.path(), rec.clone(), Arc::default());
+    let task = mgr.import_session("claude", SESSION, Some(&dir)).unwrap();
+    // Loaded and replayed on import, and kept rather than dropped as history already shown.
+    wait_for_text(&mgr, &task.id, "replayed history").await;
+    wait_for_adopted(&mgr, &task.id).await;
+    assert_eq!(rec.loads.lock().first().map(String::as_str), Some(SESSION));
+    assert!(!mgr.task(&task.id).unwrap().state.lock().adopt_history);
+    mgr.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn importing_a_held_session_again_reloads_its_history() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = config_dir_with_session(tmp.path());
+    let rec = recorder();
+    let mgr = manager(tmp.path(), rec.clone(), Arc::default());
+    let task = mgr.import_session("claude", SESSION, Some(&dir)).unwrap();
+    wait_for_text(&mgr, &task.id, "replayed history").await;
+    wait_for_adopted(&mgr, &task.id).await;
+    mgr.prompt(&task.id, AgentPrompt { text: "again".into(), ..Default::default() }, false).await.unwrap();
+    wait_ready(&mgr, &task.id).await;
+    // The pane takes the session back to its terminal; the chat's process stops.
+    mgr.archive(&task.id).unwrap();
+    wait_ready(&mgr, &task.id).await;
+    let loads = rec.loads.lock().len();
+
+    // Handed to the chat again: the same task, active, with the session's history reloaded
+    // (what the CLI added meanwhile is only in the transcript) instead of the old chat.
+    let again = mgr.import_session("claude", SESSION, Some(&dir)).unwrap();
+    assert_eq!(again.id, task.id);
+    assert_ne!(again.status, AgentStatus::Archived);
+    for _ in 0..500 {
+        if rec.loads.lock().len() > loads && !mgr.task(&task.id).unwrap().state.lock().adopt_history {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(rec.loads.lock().len() > loads, "the history was not loaded again");
+    let text = conversation_text(&mgr, &task.id);
+    assert!(text.contains("replayed history"), "{text}");
+    assert!(!text.contains("second turn"), "the old chat stayed: {text}");
+    mgr.shutdown();
+}

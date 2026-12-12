@@ -80,7 +80,7 @@ describe('QuotaProfilesDashboard', () => {
 
     const row = screen.getByRole('listitem', { name: 'work profile' })
     expect(row).toHaveTextContent('Quota service timed out. · showing last good reading')
-    expect(within(row).getByLabelText('5h 40% used')).toBeInTheDocument()
+    expect(within(row).getByLabelText('5H 40% used')).toBeInTheDocument()
   })
 
   it('explains an empty active state and closes on Escape, the close button or the backdrop', async () => {
@@ -142,8 +142,8 @@ describe('QuotaProfilesDashboard', () => {
     })
 
     const { rerender } = await renderDashboard()
-    expect(screen.getByText('5h')).toBeInTheDocument()
-    expect(screen.getByText('Week —')).toBeInTheDocument()
+    expect(screen.getByText('5H')).toBeInTheDocument()
+    expect(screen.getByText('7D —')).toBeInTheDocument()
     expect(screen.getByText(/just now/)).toBeInTheDocument()
 
     act(() => seed({
@@ -268,8 +268,8 @@ describe('QuotaProfilesDashboard', () => {
     })
 
     expect(fetchUsage).toHaveBeenCalledWith({ agent: 'claude', profileDir: null, launcher: 'claude-alt' })
-    expect(screen.getByLabelText('5h 15% used')).toBeInTheDocument()
-    expect(screen.getByLabelText('Week 25% used')).toBeInTheDocument()
+    expect(screen.getByLabelText('5H 15% used')).toBeInTheDocument()
+    expect(screen.getByLabelText('7D 25% used')).toBeInTheDocument()
   })
 
   it('renders Fetch all button when profiles exist and fetches all profiles', async () => {

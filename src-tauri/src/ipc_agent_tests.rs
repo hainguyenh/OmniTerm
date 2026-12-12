@@ -297,7 +297,9 @@ fn ipc_agent_quota_usage_commands_follow_the_feature_switch() {
         .expect("switch Agent Quota off");
     assert_eq!(fixture.ok("agent_quota_info", json!({})), false);
     let off = "Agent Quota is turned off in Plugins.";
-    assert_eq!(fixture.error("agent_quota_list_profiles", json!({})), off);
+    assert!(fixture
+        .ok("agent_quota_list_profiles", json!({}))
+        .is_array());
     assert_eq!(fixture.error("agent_quota_probe_dir", json!({})), off);
     assert_eq!(
         fixture.error(

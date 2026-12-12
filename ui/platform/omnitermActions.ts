@@ -29,7 +29,7 @@ interface ActionInfo {
 export const OMNITERM_ACTIONS: Readonly<Record<OmniTermShortcut, ActionInfo>> = {
   newSession: { title: 'New Session', category: 'Sessions' },
   newFolder: { title: 'New Folder', category: 'Workspace' },
-  toggleSidebar: { title: 'Toggle Side Panel', category: 'View' },
+  toggleSidebar: { title: 'Toggle Sessions Panel', category: 'View' },
   commandPalette: { title: 'Command Palette', category: 'Navigate' },
   closeTab: { title: 'Close Tab', category: 'Sessions' },
   agentQuota: { title: 'Agent Quota', category: 'Sessions' },

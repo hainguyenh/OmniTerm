@@ -51,6 +51,11 @@ fn place(root: &Path, configs: Vec<RunConfig>) -> Vec<RunConfig> {
             }
             let dir = config.cwd.take().map_or_else(|| root.to_path_buf(), |cwd| root.join(cwd.into_path_buf()));
             config.cwd = Some(ide_core::IpcPath(dir));
+            // Run and Debug resolve `.env` files against the window's project, which in a
+            // multi-folder workspace is OmniTerm's container folder: name `root`'s files instead.
+            for file in &mut config.extras.env_files {
+                *file = ide_core::ipc_path::to_ipc(&root.join(&*file));
+            }
             config
         })
         .collect()

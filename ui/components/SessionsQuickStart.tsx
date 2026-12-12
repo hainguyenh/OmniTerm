@@ -9,6 +9,8 @@ import { useClaudeProfiles } from '../utils/useClaudeProfiles'
 import { useQuickStartProject } from '../workbench/sessions/useQuickStartProject'
 import { SESSIONS_ICON } from '../workbench/shellIcons'
 
+import { QuickStartProjectSelect } from './QuickStartProjectSelect'
+
 interface SessionsQuickStartProps {
   workspaces: readonly Workspace[]
   /** `project` is null when the workspace has no folders; the session then opens in the default place. */
@@ -37,20 +39,6 @@ function popupPosition(at: { x: number; y: number } | null | undefined): { left:
     left: Math.max(4, Math.min(anchor.x, window.innerWidth - POPUP_WIDTH - 4)),
     top: Math.max(4, anchor.y),
   }
-}
-
-/** Radio dot of the project list, drawn with the theme's accent. */
-function RadioMark({ on }: { on: boolean }) {
-  return (
-    <span
-      aria-hidden
-      className="h-3 w-3 flex-none rounded-full border"
-      style={{
-        borderColor: on ? 'var(--accent)' : 'var(--fg-muted)',
-        background: on ? 'radial-gradient(var(--accent) 38%, transparent 42%)' : 'transparent',
-      }}
-    />
-  )
 }
 
 /**
@@ -130,21 +118,9 @@ export const SessionsQuickStart: React.FC<SessionsQuickStartProps> = ({
         <>
           <div className="px-2 pb-0.5 pt-1.5 text-[11.5px] text-[var(--fg-muted)]">Project</div>
           {projects.length === 0 && <div className="px-2 py-1 text-[var(--fg-muted)]">No project folders</div>}
-          {projects.map(item => (
-            <button
-              key={item.key}
-              type="button"
-              role="menuitemradio"
-              aria-checked={item.key === project?.key}
-              onClick={() => setProjectKey(item.key)}
-              className={`${row}${item.key === project?.key ? ' bg-[var(--bg-selected)]' : ''}`}
-            >
-              <RadioMark on={item.key === project?.key} />
-              <Icon name="folder" size={16} className="flex-none text-[var(--fg-muted)]" />
-              <span className="flex-none">{item.label}</span>
-              <span className="min-w-0 truncate text-[var(--fg-muted)]">{item.cwd}</span>
-            </button>
-          ))}
+          {projects.length > 0 && (
+            <QuickStartProjectSelect projects={projects} value={project?.key ?? null} onChange={setProjectKey} />
+          )}
           {onAddProject && (
             <button type="button" className={row} onClick={() => { onAddProject(); onClose() }}>
               <Icon name="plus" size={16} className="flex-none text-[var(--fg-muted)]" />

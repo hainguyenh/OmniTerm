@@ -342,7 +342,7 @@ export const AGENT_LABELS: Record<AgentKind, string> = {
 }
 
 export const WINDOW_LABELS: Record<WindowKind, { long: string; short: string }> = {
-  session: { long: 'Session (5h)', short: '5h' },
-  weekly: { long: 'Weekly', short: 'Week' },
+  session: { long: 'Session (5h)', short: '5H' },
+  weekly: { long: 'Weekly', short: '7D' },
   monthly: { long: 'Monthly', short: 'Mo' },
 }

@@ -61,6 +61,20 @@
   line-height: 14px;
 }
 
+/*
+ * The footer slot is a size container: when the three bars no longer fit (about 400px with their
+ * labels and numbers), the tracks go and only each label and percentage stays.
+ */
+.aq-meters-host {
+  container-type: inline-size;
+}
+
+@container (max-width: 400px) {
+  .aq-meter-track {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .aq-meter-fill {
     transition: none;

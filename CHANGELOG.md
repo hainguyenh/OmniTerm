@@ -6,12 +6,12 @@
 - **TLR theme restored**: The graphite-and-paper `terminal-paper` theme is a built-in again, offered in dark and light, with a scroll icon in the appearance menu.
 - **New terminal in the next pane**: `Ctrl+Alt+N` opens a new terminal in the next pane, and each pane title has a button for the same action.
 - **Agent Quota on/off switch**: Turn the Agent Quota feature off and on from its settings.
-- **Richer status bar**: Shows the active model and effort, plus sub-agent, context and cache details.
-- **Chat view for Claude Code panes**: A pane running Claude Code can switch to a chat view of the same session and back to its terminal, under the same Claude profile.
+- **Richer status bar and pane footer**: Shows the active model and effort, plus sub-agent, context and cache details; Claude pane footers also show a sub-agents button to inspect running sub-agents and their live transcripts, and compact `5H`/`7D` quota labels that hide bar tracks in narrow panes.
+- **Chat view for Claude Code panes**: A pane running Claude Code can switch to a chat view of the same session and back to its terminal, under the same Claude profile; switching back to chat reloads any turns the CLI added meanwhile, and imported sessions load their history right away.
 - **Shared quota guardrails per profile**: Guardrails set in one pane apply to every pane running the same agent profile, and they persist across restarts.
-- **Pick a folder for a new pane**: In a multi-folder workspace, the pane `+` button asks which folder to open in.
+- **Pick a folder for a new pane**: In a multi-folder workspace, the pane `+` button and Sessions quick-start popup offer a searchable project picker to choose which folder to open in.
 - **Ctrl+scroll zoom**: `Ctrl`+mouse wheel zooms the focused terminal pane.
-- **VS Code launch profiles in the Run tab**: A searchable list of every runnable `.vscode/launch.json` configuration in the workspace's projects, grouped by project; choosing one runs it. Hidden when there are none.
+- **VS Code launch profiles in the Run tab**: A searchable list of every runnable `.vscode/launch.json` configuration in the workspace's projects, grouped by project; choosing one runs it (resolving `.env` files against each profile's project folder). Hidden when there are none.
 - **All columns / All rows layouts**: Two pane layouts that keep every pane you made (by dragging tabs to an edge) and line them all up side by side or stacked.
 - **Video and audio player**: Video (`.mp4`, `.webm`, `.mov`, …) and audio (`.mp3`, `.wav`, `.flac`, …) files open in a player tab instead of the hex view; images and GIFs keep the image viewer.
 - **Resizable Commit panel**: The Projects list, the changes list and the commit message area can be resized, and the sizes are remembered.
@@ -59,6 +59,7 @@
 - **Built-in plugins and folder structure**: Agent Quota and Always Awake are built into the app; the Node plugin sidecar, its plugins and six unshipped official IDE plugins are removed.
 - **Removed Gemini CLI as an agent and the Eclipse keymaps**: Antigravity keeps its `~/.gemini` home and Gemini model quota; IDEA keymaps based on Eclipse start from the IntelliJ preset.
 - **Double Ctrl+C keeps the pane**: A second `Ctrl+C` interrupts again instead of closing the session. Closing on double press is still available in settings.
+- **Toggle Sessions Panel (`Ctrl+B`)**: Renamed from "Toggle Side Panel" and wired to toggle the Sessions tool window.
 
 ### Security
 - **Git runs restricted until trusted**: A repository starts in Restricted Mode and runs hooks, filters, diff drivers and signature verifiers only once a trusted scope allows it; MCP Git reads run restricted too.

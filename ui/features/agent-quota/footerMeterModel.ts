@@ -16,8 +16,8 @@ export interface FooterMeter {
 }
 
 const WINDOW_METERS: ReadonlyArray<{ kind: 'session' | 'weekly'; label: string; name: string }> = [
-  { kind: 'session', label: '5h', name: '5-hour quota' },
-  { kind: 'weekly', label: 'wk', name: 'Weekly quota' },
+  { kind: 'session', label: '5H', name: '5-hour quota' },
+  { kind: 'weekly', label: '7D', name: 'Weekly quota' },
 ]
 
 const clampPct = (value: number) => Math.round(Math.min(100, Math.max(0, value)))

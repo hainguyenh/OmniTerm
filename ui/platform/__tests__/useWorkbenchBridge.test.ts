@@ -11,6 +11,8 @@ import { useWorkbenchBridge } from '../useWorkbenchBridge'
 
 const openGitToolWindow = vi.fn()
 vi.mock('../openGitToolWindow', () => ({ openGitToolWindow: () => openGitToolWindow() }))
+const toggleSessionsToolWindow = vi.fn()
+vi.mock('../toggleSessionsToolWindow', () => ({ toggleSessionsToolWindow: () => toggleSessionsToolWindow() }))
 
 describe('useWorkbenchBridge', () => {
   it('registers the OmniTerm actions with the configured shortcut and removes them on unmount', () => {
@@ -52,5 +54,15 @@ describe('useWorkbenchBridge', () => {
     unmount()
     window.dispatchEvent(new CustomEvent('omniterm:open-git'))
     expect(openGitToolWindow).toHaveBeenCalledTimes(1)
+  })
+
+  it('toggles the Sessions panel on the toggle-sidebar event (Ctrl+B) and stops listening on unmount', () => {
+    toggleSessionsToolWindow.mockClear()
+    const { unmount } = renderHook(() => useWorkbenchBridge({ shortcuts: undefined, focusedKind: null, sessionCount: 0 }))
+    window.dispatchEvent(new CustomEvent('omniterm:toggle-sidebar'))
+    expect(toggleSessionsToolWindow).toHaveBeenCalledTimes(1)
+    unmount()
+    window.dispatchEvent(new CustomEvent('omniterm:toggle-sidebar'))
+    expect(toggleSessionsToolWindow).toHaveBeenCalledTimes(1)
   })
 })

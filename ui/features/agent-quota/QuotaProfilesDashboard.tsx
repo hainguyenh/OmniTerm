@@ -78,8 +78,8 @@ function ProfileRow({ row, reading, advice, limits, now, onFetch }: {
         </span>
         <span className="text-theme-dim truncate" title={row.error ?? advice.reason}>{activity} · {detail}</span>
       </span>
-      <WindowCell label="5h" window={windowOf(reading, 'session')} limit={limits.session} now={now} />
-      <WindowCell label="Week" window={windowOf(reading, 'weekly')} limit={limits.weekly} now={now} />
+      <WindowCell label="5H" window={windowOf(reading, 'session')} limit={limits.session} now={now} />
+      <WindowCell label="7D" window={windowOf(reading, 'weekly')} limit={limits.weekly} now={now} />
       <span className="aq-pd-status-cell flex items-center gap-1.5 justify-end">
         <span className="aq-pd-status" title={advice.reason}>{status}</span>
         {onFetch && (

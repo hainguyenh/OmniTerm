@@ -112,7 +112,6 @@ async function runSwitchToChat(tabId: string, interrupt: boolean): Promise<Hando
     }
   }
 
-  const previous = chatViewLink(tabId)
   const link: ChatViewLink = {
     taskId: '',
     sessionId,
@@ -130,16 +129,11 @@ async function runSwitchToChat(tabId: string, interrupt: boolean): Promise<Hando
   if (!exited) return { ok: false, reason: 'error', message: 'Claude Code did not exit, so the chat was not started.' }
 
   try {
-    const reusable = previous?.sessionId === sessionId ? useAgents.getState().tasks.get(previous.taskId) : undefined
-    if (reusable) {
-      if (reusable.status === 'archived') await unarchiveTask(reusable.id)
-      link.taskId = reusable.id
-    } else {
-      // The native side hands back the task already holding this session, which may be archived.
-      const task = await importSessionTask('claude', sessionId, row.profileDir)
-      if (task.status === 'archived') await unarchiveTask(task.id)
-      link.taskId = task.id
-    }
+    // Always through the import, also when an earlier hand-over's task holds the session: the
+    // native side hands that task back and reloads its history, which the CLI has continued since.
+    const task = await importSessionTask('claude', sessionId, row.profileDir)
+    if (task.status === 'archived') await unarchiveTask(task.id)
+    link.taskId = task.id
   } catch (error) {
     // The CLI is gone and the chat did not start: give the session back to the terminal.
     await resumeInTerminal(tabId, link).catch(() => undefined)

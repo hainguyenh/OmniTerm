@@ -26,8 +26,8 @@ describe('footerMeters', () => {
   it('draws the 5-hour and weekly quota, then the context, coloured against their limits', () => {
     const meters = footerMeters(state([{ kind: 'weekly', usedPct: 94.6 }, { kind: 'session', usedPct: 41.2, resetsAt: NOW + 90 * 60_000 }]), 't1', 72.4, NOW)
     expect(meters.map(({ key, label, pct }) => [key, label, pct])).toEqual([
-      ['session', '5h', 41],
-      ['weekly', 'wk', 95],
+      ['session', '5H', 41],
+      ['weekly', '7D', 95],
       ['context', 'ctx', 72],
     ])
     expect(meters[0].zone).toBe('calm')

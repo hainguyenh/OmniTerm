@@ -578,7 +578,7 @@ mod tests {
         assert!(!specs.iter().any(|s| s.id == "broken"));
         assert_eq!(specs.iter().filter(|s| s.id == "claude").count(), 1);
         assert!(!installed("/definitely/not/here"));
-        assert!(installed("sh"));
+        assert!(installed(if cfg!(windows) { "cmd" } else { "sh" }));
     }
 
     #[test]

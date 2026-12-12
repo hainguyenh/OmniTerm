@@ -185,12 +185,13 @@ describe('switchToChat', () => {
     expect(chatViewLink('tab1')).toBeUndefined()
   })
 
-  it('reuses the task of an earlier hand-over of the same session', async () => {
+  it('imports again after an earlier hand-over, so the held task reloads what the CLI added', async () => {
     agents.tasks.set('task0', { id: 'task0', status: 'archived' })
     setChatViewLink('tab1', { taskId: 'task0', sessionId: SESSION, profileDir: PROFILE, showing: 'terminal' })
+    agents.importSessionTask.mockResolvedValueOnce({ id: 'task0', status: 'ready' })
     expect(await switchToChat('tab1')).toEqual({ ok: true, taskId: 'task0' })
-    expect(agents.unarchiveTask).toHaveBeenCalledWith('task0')
-    expect(agents.importSessionTask).not.toHaveBeenCalled()
+    expect(agents.importSessionTask).toHaveBeenCalledWith('claude', SESSION, PROFILE)
+    expect(agents.unarchiveTask).not.toHaveBeenCalled()
     expect(agents.openTaskTab).toHaveBeenCalledWith('task0')
   })
 
