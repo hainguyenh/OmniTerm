@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useLayoutEffect, useState } from 'react'
 
@@ -192,7 +192,10 @@ describe('Adversarial Stress Test: Custom Previews & CodeMirror 6 Retention', ()
       </PreviewWrapper>,
     )
 
-    expect(screen.getByText('Initial Heading')).toBeInTheDocument()
+    const editor = screen.getByTestId('cm-editor')
+    const outline = screen.getByRole('navigation', { name: 'On this page' })
+    expect(screen.getByRole('heading', { level: 1, name: 'Initial Heading' })).toBeInTheDocument()
+    expect(within(outline).getByRole('button', { name: 'Initial Heading' })).toBeInTheDocument()
 
     // Simulate CM6 document change
     act(() => {
@@ -202,8 +205,12 @@ describe('Adversarial Stress Test: Custom Previews & CodeMirror 6 Retention', ()
       }
     })
 
-    expect(screen.getByText('Updated Heading Live')).toBeInTheDocument()
-    expect(screen.queryByText('Initial Heading')).toBeNull()
+    expect(screen.getByRole('heading', { level: 1, name: 'Updated Heading Live' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Initial Heading' })).not.toBeInTheDocument()
+    expect(within(outline).getByRole('button', { name: 'Updated Heading Live' })).toBeInTheDocument()
+    expect(within(outline).queryByRole('button', { name: 'Initial Heading' })).not.toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'On this page' })).toBe(outline)
+    expect(screen.getByTestId('cm-editor')).toBe(editor)
   })
 
   // Test 3: Rapid mode toggling & editor state/undo stack preservation
