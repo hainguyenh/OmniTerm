@@ -8,12 +8,12 @@ summary: "Start in projectIndexing and ide-index for the build template, search 
 tags: ["index", "search", "cancel"]
 source_paths: ["crates/ide-core/src/event.rs", "crates/ide-core/src/settings.rs", "crates/ide-host/src/index_scope.rs", "crates/ide-host/src/ops/project.rs", "crates/ide-host/src/ops/search.rs", "crates/ide-host/src/project.rs", "crates/ide-host/tests/index_exclusions.rs", "crates/ide-index/src/filter.rs", "crates/ide-index/src/lib.rs", "crates/ide-index/src/tests.rs", "crates/ide-index/src/worker.rs", "crates/ide-search/src/engine.rs", "crates/ide-search/src/files.rs", "crates/ide-search/src/ignored.rs", "crates/ide-search/src/lib.rs", "crates/ide-search/src/mask.rs", "src-tauri/src/ide/project_bridge.rs", "ui/ide/features/settings/dialog/SettingsDialog.tsx", "ui/ide/features/settings/model/__tests__/indexSettings.test.ts", "ui/ide/features/settings/model/indexSchema.ts", "ui/ide/features/settings/model/schema.ts", "ui/ide/features/settings/pages/indexing.tsx", "ui/ide/workbench/StatusBar.module.css", "ui/ide/workbench/StatusBar.tsx", "ui/ide/workbench/__tests__/stopScan.test.tsx", "ui/ide/workbench/tasks.ts", "ui/platform/indexScope.ts", "ui/workbench/__tests__/projectIndexing.test.ts", "ui/workbench/projectIndexing.ts"]
 related_specs: ["architecture.workspace-storage", "feature.commit-projects"]
-last_doc_update_at: "2026-12-16T06:52:42+00:00"
-last_verified_at: "2026-12-16T06:52:42+00:00"
-last_verified_code_commit: "fddf984a47ada4c5c0fffa0c392e270220c3d1e7"
+last_doc_update_at: "2026-12-16T08:14:10+00:00"
+last_verified_at: "2026-12-16T08:14:10+00:00"
+last_verified_code_commit: "27c33178c60fafc5053089001052c8b8ff2d2c0c"
 last_source_change_commit: "f17bc1ea2ced20374a6432b22624dce918bb143d"
 last_source_change_at: "2026-12-16T11:31:50+07:00"
-source_fingerprint: "sha256:03b838e69d063f4615cf9bf70864c8ff6ee91075a95c18e04d9321044c127b20"
+source_fingerprint: "sha256:8582224bfa6cdd7b95cb04de05cfe804c92c32c56b2ce6d74a187a6bf7365857"
 ---
 
 # Index exclusions and scan cancellation

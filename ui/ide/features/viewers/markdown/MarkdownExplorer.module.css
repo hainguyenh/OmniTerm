@@ -1,0 +1,84 @@
+.reading {
+  --markdown-inline-padding: clamp(12px, 5%, 56px);
+  --markdown-line-height: 1.7;
+}
+
+.legacyReading {
+  padding-inline: clamp(12px, 5%, 56px);
+  line-height: 1.7;
+}
+
+.reading > :global([data-line]),
+.legacyReading > * {
+  max-inline-size: 76ch;
+  margin-inline: auto;
+}
+
+.legacyReading {
+  flex: 1 1 0;
+  min-inline-size: 0;
+}
+
+.outline {
+  flex: 0 0 min(24%, 16rem);
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 0;
+  padding: 12px 8px 8px;
+  border-inline-start: 1px solid var(--border);
+  background: var(--bg-app);
+  color: var(--fg-muted);
+  font-size: var(--fs-small);
+  scrollbar-width: thin;
+}
+
+.outline[data-collapsed="true"] {
+  flex-basis: min(24%, 8rem);
+}
+
+.outlineHeading,
+.outlineLink {
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.outlineHeading {
+  padding: 6px 8px;
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.outlineList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+}
+
+.outlineLink {
+  width: 100%;
+  min-width: 0;
+  padding-block: 4px;
+  padding-inline-end: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-inline-start: 2px solid transparent;
+}
+
+.outlineLink:hover,
+.outlineLink:focus-visible,
+.outlineHeading:hover {
+  background: var(--bg-elev);
+  color: var(--fg);
+}
+
+.outlineLink[aria-current="location"] {
+  border-inline-start-color: var(--accent);
+  color: var(--fg);
+}

@@ -220,7 +220,7 @@ export interface LanguagesValid {
     };
   };
   /** Preview font size in px; `null` follows the editor font size. */
-  markdown: { previewFontSize: number | null };
+  markdown: { previewFontSize: number | null; explorerPreview: boolean };
 }
 
 export interface ProjectStructureValid {
@@ -297,7 +297,7 @@ export const DEFAULT_LANGUAGES: LanguagesValid = {
       activeProfiles: "",
     },
   },
-  markdown: { previewFontSize: null },
+  markdown: { previewFontSize: null, explorerPreview: true },
 };
 
 export const DEFAULT_PROJECT_STRUCTURE: ProjectStructureValid = {
@@ -473,7 +473,7 @@ export function validateLanguages(raw: unknown): LanguagesValid {
         activeProfiles: text(maven.activeProfiles, d.java.maven.activeProfiles),
       },
     },
-    markdown: { previewFontSize: previewSize(markdown.previewFontSize) },
+    markdown: { previewFontSize: previewSize(markdown.previewFontSize), explorerPreview: markdown.explorerPreview !== false },
   };
 }
 
@@ -489,6 +489,11 @@ export function markdownPreviewFontSize(settings: unknown): number {
     // 13: the editor's default font size.
     (typeof editorSize === "number" && editorSize > 0 ? editorSize : 13)
   );
+}
+
+/** New and old preferences use the bundled reader unless explicitly switched off. */
+export function markdownExplorerPreview(settings: unknown): boolean {
+  return obj(obj(obj(settings).languages).markdown).explorerPreview !== false;
 }
 
 /** Reactive `markdownPreviewFontSize` of the open project. */

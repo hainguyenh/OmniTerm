@@ -1055,11 +1055,22 @@ pub struct ArduinoSettings {
 }
 
 /// Languages & Frameworks › Markdown. Like IDEA's, it is application-level only.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct MarkdownSettings {
     /// Preview (and notebook Markdown cell) font size in px; unset follows the editor font size.
     pub preview_font_size: Option<u32>,
+    /// Use the bundled Markdown Explorer reader rather than the standard preview.
+    pub explorer_preview: bool,
+}
+
+impl Default for MarkdownSettings {
+    fn default() -> Self {
+        Self {
+            preview_font_size: None,
+            explorer_preview: true,
+        }
+    }
 }
 
 impl LanguagesSettings {
@@ -1560,6 +1571,20 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn markdown_explorer_preference_defaults_on_and_keeps_explicit_off() {
+        assert!(MarkdownSettings::default().explorer_preview);
+        let legacy: MarkdownSettings =
+            serde_json::from_str(r#"{"previewFontSize":18}"#).expect("legacy Markdown settings");
+        assert!(legacy.explorer_preview);
+        assert_eq!(legacy.preview_font_size, Some(18));
+        let classic: MarkdownSettings =
+            serde_json::from_str(r#"{"explorerPreview":false}"#).expect("explicit preview setting");
+        assert!(!classic.explorer_preview);
+        assert_eq!(serde_json::to_value(classic).expect("round-trip")["explorerPreview"], false);
+    }
+
 
     #[test]
     fn index_and_server_idle_settings_default_and_parse() {

@@ -8,12 +8,12 @@ summary: "Find effective Claude context, 5H and 7D indicators, compaction and di
 tags: ["context", "quota", "suspend", "compact"]
 source_paths: ["crates/app-core/src/agent_quota/agy_bridge.rs", "crates/app-core/src/agent_quota/agy_bridge_install.rs", "crates/app-core/src/agent_quota/agy_bridge_install_tests.rs", "crates/app-core/src/agent_quota/agy_bridge_tests.rs", "crates/app-core/src/agent_quota/claude_bridge_run.rs", "crates/app-core/src/agent_quota/claude_bridge_run_tests.rs", "crates/app-core/src/agent_quota/iso_time.rs", "crates/app-core/src/agent_quota/mod.rs", "crates/app-core/src/agent_quota/statusline_store_tests.rs", "crates/app-core/src/claude_settings.rs", "crates/ide-agent/src/chat_profiles.rs", "crates/ide-agent/src/config.rs", "crates/ide-agent/src/lib.rs", "crates/ide-agent/src/model.rs", "crates/ide-agent/src/native/claude/cli.rs", "crates/ide-agent/src/native/claude/context.rs", "crates/ide-agent/src/native/claude/mod.rs", "crates/ide-agent/src/native/claude/tests.rs", "crates/ide-agent/src/native/claude/translate.rs", "crates/ide-agent/src/native/codex/mod.rs", "crates/ide-agent/src/native/codex/tests.rs", "crates/ide-agent/src/native/codex/translate.rs", "crates/ide-agent/src/tests.rs", "ui/ide/bindings.ts", "ui/ide/features/agents/Composer.module.css", "ui/ide/features/agents/Composer.tsx", "ui/ide/features/agents/ContextMeter.module.css", "ui/ide/features/agents/ContextMeter.tsx", "ui/ide/features/agents/DraftQuota.module.css", "ui/ide/features/agents/DraftQuota.tsx", "ui/ide/features/agents/HomeEditor.tsx", "ui/ide/features/agents/Session.module.css", "ui/ide/features/agents/SessionEditor.tsx", "ui/ide/features/agents/__tests__/contextMeter.test.tsx", "ui/ide/features/agents/__tests__/draftQuota.test.tsx", "ui/ide/features/agents/__tests__/sessionControls.test.tsx", "ui/ide/features/agents/__tests__/wrapperStop.test.ts", "ui/ide/features/agents/__tests__/wrapperUsage.test.ts", "ui/ide/features/agents/composerModel.ts", "ui/ide/features/agents/model.ts", "ui/ide/features/agents/profileIdentity.ts", "ui/ide/features/agents/quotaWindows.ts", "ui/ide/features/agents/store.ts", "ui/ide/features/agents/wrapperUsage.ts", "ui/ide/features/settings/pages/tools.tsx"]
 related_specs: ["workflow.agent-start", "workflow.process-confirmation"]
-last_doc_update_at: "2026-12-16T07:48:24+00:00"
-last_verified_at: "2026-12-16T07:48:24+00:00"
-last_verified_code_commit: "cd42a9b7dd053e5207bdf1475d4460e57cba541b"
+last_doc_update_at: "2026-12-16T08:14:10+00:00"
+last_verified_at: "2026-12-16T08:14:10+00:00"
+last_verified_code_commit: "27c33178c60fafc5053089001052c8b8ff2d2c0c"
 last_source_change_commit: "13016149aa6abbfb91009ca8aecfc27d44ebe27c"
 last_source_change_at: "2026-12-16T12:17:12+07:00"
-source_fingerprint: "sha256:4b3af1f7af477765e377a97aa0b91499ee8dfecee2d8293cd13133041468d56e"
+source_fingerprint: "sha256:b4b1505228ce8956339dc0ab97f04071d7a4afaacc82029028e0467d72fc914f"
 ---
 
 # Context budget, quota readings and suspension

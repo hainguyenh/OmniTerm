@@ -33,7 +33,7 @@
   min-width: 0;
   position: relative;
   overflow: auto;
-  padding: 16px 28px 40vh;
+  padding: 16px var(--markdown-inline-padding, 28px) 40vh;
   outline: none;
   /* The preview sits on the editor background, so its text comes from the
      editor scheme: with a light UI theme + dark editor scheme, the UI's
@@ -42,7 +42,7 @@
   color: var(--fg-editor, var(--fg));
   font-family: var(--font-ui);
   font-size: calc(var(--markdown-preview-font-size, 14px) + var(--markdown-font-zoom, 0px));
-  line-height: 1.6;
+  line-height: var(--markdown-line-height, 1.6);
   overflow-wrap: break-word;
 }
 .preview :global(h1),

@@ -12,7 +12,8 @@ vi.mock('react-markdown', () => ({
     const source = String(children)
     const match = /```(\w+)?\n([\s\S]*?)```/.exec(source)
     if (match) {
-      return <>{components.code({ className: match[1] ? `language-${match[1]}` : undefined, children: match[2] })}</>
+      const Code = components.code
+      return <Code className={match[1] ? `language-${match[1]}` : undefined}>{match[2]}</Code>
     }
     return <p>{source}</p>
   },
@@ -57,6 +58,24 @@ describe('MarkdownPreview complete behavior', () => {
     await waitFor(() => expect(document.querySelector('[data-testid="diagram"]')).toBeInTheDocument())
     expect(initialize).toHaveBeenCalledWith({ startOnLoad: false, securityLevel: 'strict' })
     expect(mermaidRender).toHaveBeenCalledWith(expect.stringMatching(/^mermaid-preview-/), 'graph TD; A-->B')
+    expect(fallback).not.toHaveBeenCalled()
+  })
+
+  it('keeps the same settled diagram when the Markdown Explorer layout is toggled', async () => {
+    const fallback = vi.fn()
+    const content = '```mermaid\ngraph TD; A-->B\n```'
+    const { rerender } = render(<MarkdownPreview content={content} onFallback={fallback} explorer />)
+    const diagram = await screen.findByTestId('diagram')
+    vi.useFakeTimers()
+    rerender(<MarkdownPreview content={content} onFallback={fallback} />)
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_001) })
+    expect(screen.getByTestId('diagram')).toBe(diagram)
+    expect(mermaidRender).toHaveBeenCalledTimes(1)
+    expect(fallback).not.toHaveBeenCalled()
+
+    vi.useRealTimers()
+    rerender(<MarkdownPreview content={`${content}\n\nEdited`} onFallback={fallback} />)
+    await waitFor(() => expect(mermaidRender).toHaveBeenCalledTimes(2))
     expect(fallback).not.toHaveBeenCalled()
   })
 

@@ -6188,6 +6188,8 @@ export type ManifestDependency = {
 export type MarkdownSettings = {
 	/**  Preview (and notebook Markdown cell) font size in px; unset follows the editor font size. */
 	previewFontSize?: number | null,
+	/**  Use the bundled Markdown Explorer reader rather than the standard preview. */
+	explorerPreview?: boolean,
 };
 
 /**  A marketplace entry with what is installed. */

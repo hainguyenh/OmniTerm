@@ -23,6 +23,7 @@ pub(crate) const BUILTIN_PLUGINS: &[&str] = &[
     "todo-finder",
     "string-tools",
     "csv-editor",
+    "markdown-explorer",
     "regex-tester",
     "material-icons",
     "harbor-night",

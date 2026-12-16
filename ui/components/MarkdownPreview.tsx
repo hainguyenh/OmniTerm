@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import ReactMarkdown from 'react-markdown'
+import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+
+import { MarkdownExplorerOutline } from '../ide/features/viewers/markdown/MarkdownExplorer'
+import explorerStyles from '../ide/features/viewers/markdown/MarkdownExplorer.module.css'
 
 /**
  * Rendered Markdown (with Mermaid fenced blocks) for the file editor's Preview mode.
@@ -15,6 +18,7 @@ const RENDER_TIMEOUT_MS = 10_000
 interface MarkdownPreviewProps {
   content: string
   onFallback: () => void
+  explorer?: boolean
 }
 
 /** Catches a render throw from ReactMarkdown/remark-gfm (e.g. pathological input) that a try/catch
@@ -80,9 +84,24 @@ const MermaidBlock: React.FC<{ code: string; onSettled: () => void }> = ({ code,
   return <div className="markdown-mermaid" dangerouslySetInnerHTML={{ __html: svg }} />
 }
 
-const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({ content, onFallback }) => {
-  const mermaidCount = useMemo(() => (content.match(/```mermaid\b/g) ?? []).length, [content])
+const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({ content, onFallback, explorer = false }) => {
+  const preview = useRef<HTMLDivElement>(null)
   const settledCount = useRef(0)
+  const handleSettled = useCallback(() => { settledCount.current += 1 }, [])
+
+  // ReactMarkdown uses the component function as the element type. A layout
+  // change must not remount settled diagrams. A source edit starts a new
+  // generation because the watchdog resets its settled count.
+  const { code, mermaidCount } = useMemo(() => {
+    const code: NonNullable<Components['code']> = ({ className, children }) => {
+      const lang = /language-(\w+)/.exec(className ?? '')?.[1]
+      if (lang === 'mermaid') {
+        return <MermaidBlock code={String(children).replace(/\n$/, '')} onSettled={handleSettled} />
+      }
+      return <code className={className}>{children}</code>
+    }
+    return { code, mermaidCount: (content.match(/```mermaid\b/g) ?? []).length }
+  }, [content, handleSettled])
 
   // One watchdog per render of this file's content: if any Mermaid block is still unsettled when it
   // fires, the preview as a whole is judged to have failed and the caller switches back to raw view.
@@ -95,28 +114,32 @@ const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({ content, onFallback }
     return () => clearTimeout(timer)
   }, [content, mermaidCount, onFallback])
 
-  const handleSettled = useCallback(() => { settledCount.current += 1 }, [])
+  const components = useMemo<Components>(() => ({
+    code,
+    // The classic renderer remains unchanged. The new workbench reader
+    // never fetches a document-supplied image URL.
+    ...(explorer && {
+      img: ({ alt }: { alt?: string }) => <span title="Image not loaded in the offline preview">{alt}</span>,
+    }),
+  }), [code, explorer])
 
   return (
-    <div className="markdown-preview w-full h-full overflow-auto p-4">
-      <MarkdownErrorBoundary onError={onFallback}>
-        <ReactMarkdown
-          remarkPlugins={[remarkGfm]}
-          components={{
-            code(props) {
-              const { className, children } = props
-              const lang = /language-(\w+)/.exec(className ?? '')?.[1]
-              if (lang === 'mermaid') {
-                return <MermaidBlock code={String(children).replace(/\n$/, '')} onSettled={handleSettled} />
-              }
-              return <code className={className}>{children}</code>
-            },
-          }}
-        >
-          {content}
-        </ReactMarkdown>
-      </MarkdownErrorBoundary>
-    </div>
+    <>
+      <div
+        ref={preview}
+        className={`markdown-preview w-full h-full overflow-auto p-4 ${explorer ? explorerStyles.legacyReading : ''}`.trim()}
+      >
+        <MarkdownErrorBoundary onError={onFallback}>
+          <ReactMarkdown
+            remarkPlugins={[remarkGfm]}
+            components={components}
+          >
+            {content}
+          </ReactMarkdown>
+        </MarkdownErrorBoundary>
+      </div>
+      {explorer && <MarkdownExplorerOutline preview={preview} revision={content} />}
+    </>
   )
 }
 

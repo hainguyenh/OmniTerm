@@ -78,6 +78,17 @@ In a workspace with multiple Git repositories, expand **Projects** in the
 Clean projects stay visible with a count of zero. Select a project with
 changes to review its files. Each commit targets one repository.
 
+## Markdown preview
+
+Markdown Explorer is bundled and on by default. Markdown Preview and Split
+views share the same renderer, with a reading column and **On this page**
+outline. Headings jump within the current document. Turn off **Use Markdown
+Explorer preview** under **Settings > Languages & Frameworks > Markdown**,
+or disable **Markdown Explorer** in **Settings > Plugins**, to use the
+standard preview. Existing links, offline Mermaid and local images already
+handled by the IDE reader still work. The workbench reader shows image
+descriptions without fetching their URLs.
+
 ## Plugins
 
 OmniTerm plugins are WebAssembly components built against the `wit/` worlds. Official plugins
