@@ -69,11 +69,11 @@ function Ring({ limit, now }: { limit: AgentLimit; now: number }) {
       aria-valuenow={label?.percent}
       data-tone={limit.usedPercent == null ? "missing" : quotaColor(limit.usedPercent)}
     >
-      <svg viewBox="0 0 44 44" fill="none" strokeWidth="3" aria-hidden="true">
-        <circle cx="22" cy="22" r="20" stroke="var(--border)" />
+      <svg width="16" height="16" viewBox="0 0 20 20" fill="none" strokeWidth="3" aria-hidden="true">
+        <circle cx="10" cy="10" r="8" stroke="var(--border)" />
         {label && (
-          <circle cx="22" cy="22" r="20" pathLength="100" stroke="currentColor"
-            strokeDasharray={`${label.percent} 100`} transform="rotate(-90 22 22)" />
+          <circle cx="10" cy="10" r="8" pathLength="100" stroke="currentColor"
+            strokeDasharray={`${label.percent} 100`} transform="rotate(-90 10 10)" />
         )}
       </svg>
       <span>{short}</span>

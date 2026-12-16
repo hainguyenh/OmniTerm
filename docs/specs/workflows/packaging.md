@@ -1,0 +1,51 @@
+---
+schema_version: 1
+id: "workflow.packaging"
+title: "Manual desktop packages and version checks"
+kind: "workflow"
+status: "verified"
+summary: "Use the manual-build workflow and release scripts to trace the selected packages, version and Windows logo."
+tags: ["actions", "version", "installer"]
+source_paths: [".github/workflows/manual-build.yml", "Cargo.lock", "assets/OmniTerm-Logo-Original.png", "crates/app-core/Cargo.toml", "crates/app-protocol/Cargo.toml", "crates/ide-agent/Cargo.toml", "crates/ide-app/src/commands/app.rs", "crates/ide-app/src/commands/window.rs", "crates/ide-core/Cargo.toml", "package.json", "scripts/ReleasePackaging.ps1", "scripts/__tests__/app-assets.test.mjs", "scripts/__tests__/manual-build-workflow.test.mjs", "scripts/__tests__/nsis-finish.test.mjs", "scripts/generate-app-assets.mjs", "scripts/sync-tauri-version.mjs", "src-tauri/Cargo.toml", "src-tauri/tauri.conf.json", "src-tauri/windows/installer-hooks.nsh"]
+related_specs: ["feature.workbench-controls"]
+last_doc_update_at: "2026-12-16T07:48:24+00:00"
+last_verified_at: "2026-12-16T07:48:24+00:00"
+last_verified_code_commit: "cd42a9b7dd053e5207bdf1475d4460e57cba541b"
+last_source_change_commit: "fddf984a47ada4c5c0fffa0c392e270220c3d1e7"
+last_source_change_at: "2026-12-16T13:09:41+07:00"
+source_fingerprint: "sha256:39bd601a2321cc56c322ee5c149b22acbb095958114eacf33fac20c5c1a9d5ef"
+---
+
+# Manual desktop packages and version checks
+
+## Purpose and boundaries
+
+Build artifacts from one selected ref without creating a release or tag. A checked platform controls whether its format flags are considered. The indented labels are ordinary independent Actions inputs.
+
+## Observable behavior
+
+1. **Manual Build & Package** defaults to Windows, the NSIS installer and portable ZIP. EXE only, Linux, AppImage, Debian and macOS start unchecked.
+2. Resolve the requested ref once. The planning job checks five app version declarations and selects a matrix at that commit. No platform or a Windows/Linux platform without a format is an error. Children of a disabled platform do not select it.
+3. Compile once per enabled platform. Request NSIS only when selected; portable-only Windows builds skip bundling. The ZIP supplies the executable and required resources. A standalone EXE needs an existing resource layout. Linux supports AppImage and DEB separately or together. macOS produces an Apple Silicon DMG.
+4. Generate the icon from the app logo before building. Both NSIS setup and uninstall use `icons/icon.ico`. About and app information display the host package version, not the embedded IDE version.
+5. On the interactive NSIS finish page, **Create desktop shortcut** is available but unchecked. The **Run OmniTerm** default and silent or passive installation behavior are unchanged.
+
+App versions belong to `package.json`, the Tauri config and manifest, and the app-core and app-protocol manifests. Keep the corresponding three local Cargo lock entries in sync. The version checker validates the five declarations, not the entire lockfile.
+
+## Code map
+
+- `.github/workflows/manual-build.yml`: defines the dispatch defaults, target plan, matrix and artifact upload conditions.
+- `scripts/ReleasePackaging.ps1`: assembles the portable layout in `New-PortablePackage`.
+- `scripts/sync-tauri-version.mjs`: defines the version inputs in `VERSION_FILES`.
+- `scripts/generate-app-assets.mjs`: produces the ICO used by `src-tauri/tauri.conf.json`.
+- `src-tauri/windows/installer-hooks.nsh`: sets only the desktop shortcut checkbox’s initial state.
+- `crates/ide-app/src/commands/app.rs`: reads the Tauri version for app information.
+- `crates/ide-app/src/commands/window.rs`: reads the Tauri version for About.
+
+## Verification
+
+Run `pnpm version:validate 0.2.1` and `pnpm test:quality`. On a Bash host, `manual-build-workflow.test.mjs` checks defaults and all 256 checkbox combinations against the planner. `app-assets.test.mjs` checks the generated asset contract, and `nsis-finish.test.mjs` verifies the checkbox configuration without rendering the installer. A rendered Windows installer, startup from a fresh ZIP and any timing improvement require actual platform builds.
+
+## Related documentation
+
+- [Project, appearance and Always Awake controls](../features/workbench-controls.md)

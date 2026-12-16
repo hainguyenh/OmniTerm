@@ -23,21 +23,14 @@
   margin-left: auto;
   gap: 2px;
 }
-.order button,
 .row {
   border-radius: var(--radius-row);
   padding: 4px 7px;
   min-height: var(--h-control);
 }
-.order button[aria-pressed="true"] {
-  color: var(--fg-strong);
-  background: var(--bg-toolbar-selected, var(--bg-tree-selected));
-}
-.order button:hover,
 .row:hover {
   background: var(--bg-toolbar-hover);
 }
-.order button:focus-visible,
 .row:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;

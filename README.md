@@ -30,6 +30,54 @@ browser engine for a single pane. OmniTerm takes a different approach:
 
 ---
 
+## AI agent sessions
+
+Open **Sessions > +**, choose a project and use **AI Session** to start an
+agent in a terminal or a separate chat. A new task does not stop a running
+CLI. To prefer chat, enable **Open new AI agent sessions in chat by default**
+under **AI Agents**. Named native Claude configurations can be used in chat;
+terminal-only launchers still open in a terminal.
+
+In **New Task**, search previous sessions in **Current folder** or **All**
+workspace folders. Choose a local branch and enable **Use worktree** to
+isolate work. The switch starts off. Selecting a different branch offers a
+worktree instead of changing your current checkout.
+
+With **Show usage limits** on, supported agents show 5H and 7D usage at
+the bottom right of a new task. A dash means no current reading. Open the
+context indicator in an active chat to see the available breakdown. Use the
+top-right header action to suspend or resume.
+
+See [Agent session checks](ui/workbench/AGENT_SESSIONS.md) and the
+[v0.2.1 implementation map](docs/specs/INDEX.md).
+
+## Project indexing
+
+When you open a workspace with no indexed projects, choose **Exclusions…**
+to review the filters before choosing **Index**. **Not Now** leaves indexing
+off. You can also use
+**Settings > Code > Analysis > Indexing > Index exclusions** at any time.
+
+The default build template skips Cargo `target` and caches, `node_modules`,
+`dist`, root-level `build`, and common framework and Python caches. Use one
+glob per row, for example `**/generated` or `/out`. **Add build template**
+restores missing defaults without replacing custom patterns. These filters
+apply to the project index and normal Find in Files searches, on top of
+File Types, Project Structure and ignore rules. They don't change the project
+tree, `.gitignore`, or language servers' own project configuration.
+
+Use **Stop Scan** in the status bar or Background Tasks to stop an active
+scan without closing the project. Completed work stays available. Choose
+**Index Project** to scan again. **Include ignored files** in Find in Files
+can explicitly search excluded folders without adding them to the index.
+
+## Git projects
+
+In a workspace with multiple Git repositories, expand **Projects** in the
+**Commit** panel to see every repository, its branch and its change count.
+Clean projects stay visible with a count of zero. Select a project with
+changes to review its files. Each commit targets one repository.
+
 ## Plugins
 
 OmniTerm plugins are WebAssembly components built against the `wit/` worlds. Official plugins

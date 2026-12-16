@@ -2,7 +2,7 @@ import { useId, useMemo, useState } from "react";
 import type { AgentTask } from "@/bindings";
 import { useTx } from "@/platform/i18n";
 import { basename } from "@/platform/project";
-import { Icon, SearchField, T, Tabs, Toggle } from "@/ui";
+import { Icon, IconButton, SearchField, T, Tabs, Toggle } from "@/ui";
 import { age, providerIcon } from "./model";
 import { isBoundProfile, matchesNamedProfile, verifiedDefaultProfile } from "./profileIdentity";
 import { openTask, useAgents } from "./store";
@@ -95,9 +95,14 @@ export function SessionHistory({ root, members, profileBindingKey }: {
           onChange={setQuery} className={styles.search} />
         <div role="group" aria-label={tx("Sort sessions")} className={styles.order}>
           {(["recent", "name"] as const).map((value) => (
-            <button type="button" key={value} aria-pressed={order === value} onClick={() => setOrder(value)}>
-              {value === "recent" ? tx("Recent") : tx("Name")}
-            </button>
+            <IconButton
+              key={value}
+              icon={value === "recent" ? "history" : "sort"}
+              title={value === "recent" ? "Recent" : "Name"}
+              iconSize={14}
+              pressed={order === value}
+              onClick={() => setOrder(value)}
+            />
           ))}
         </div>
       </div>

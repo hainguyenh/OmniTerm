@@ -75,3 +75,20 @@ it("honors usage settings, hides expired values, and never renames custom period
   act(() => useProject.setState({ settings: { agents: { showUsageLimits: false } } as typeof initialProject.settings }));
   expect(screen.queryByText("5H")).toBeNull();
 });
+
+it("renders compact, text-free SVG rings with each label beside its reading", () => {
+  reading("default", "claude", null, [five(89)]);
+  render(<DraftQuota provider="claude" />);
+  const known = screen.getByRole("meter", { name: /5-hour limit/ });
+  const missing = screen.getByRole("img", { name: /7D limit unavailable/ });
+  for (const [reading, period, value] of [[known, "5H", "89%"], [missing, "7D", "—"]] as const) {
+    const svg = reading.querySelector("svg");
+    expect(svg).toHaveAttribute("width", "16");
+    expect(svg).toHaveAttribute("height", "16");
+    expect(svg).toHaveTextContent(/^$/);
+    expect(reading.querySelector("svg + span")).toHaveTextContent(period);
+    expect(reading.querySelector("strong")).toHaveTextContent(value);
+  }
+  expect(known).toHaveAttribute("data-tone", "orange");
+  expect(missing.querySelectorAll("circle")).toHaveLength(1);
+});

@@ -92,12 +92,11 @@ Per Claude profile it adds:
 
 - `statusLine` → `omniterm --omniterm-claude-statusline --profile <dir>`. Claude Code hands it
   `rate_limits` (5-hour and 7-day used percentage and reset) after every reply; it keeps them in
-  `<profile>/omniterm/claude-usage.json` and prints the profile's earlier status line (kept in
-  `<profile>/omniterm/bridge.json` and run with the same input) or a short `ctx 18% · 5h 42% · wk 13%`
-  line: how full the context window is, then the quota windows. Before a session's first reply the
-  input carries no rate limits, so the line shows the profile's last record while a window of it
-  still holds. The text and the context share are kept per conversation (`statuslines/`) for the
-  pane footer, which draws the 5-hour and weekly quota and the context as bars (`FooterMeters.tsx`).
+  `<profile>/omniterm/claude-usage.json`. Only the profile's previous status line (recorded in
+  `<profile>/omniterm/bridge.json` and run with the same input) is printed to the terminal.
+  Otherwise the bridge stays silent. It still stores text and context share per conversation
+  (`statuslines/`) for OmniTerm's pane footer. When no earlier command supplies text, this
+  app-only summary can use the profile's last unexpired quota record before the first reply.
 - A `PreToolUse` hook on `Agent|Task` → `omniterm --omniterm-claude-guard --profile <dir>`. It denies
   a new sub-agent (hook JSON `permissionDecision: "deny"`) while the 5-hour or weekly window is at
   the Claude limit set here, as long as Claude is monitored and "suspend at limit" is on. Sub-agents
@@ -117,8 +116,8 @@ whenever the agent's state changes and hands it a `quota` map (per bucket such a
 `remaining_fraction`, `reset_time`). The bridge sets that command to
 `omniterm --omniterm-agy-statusline --profile <AGY_HOME>`, keeps the buckets in
 `antigravity-cli/omniterm/agy-usage.json`, and prints the earlier status line (run with `cmd /c` on
-Windows, `sh -c` elsewhere, as the CLI does) or a short `Quota 5h 18% · wk 6%` line under the
-built-in one (`stack_with_default`). Install, backup, Remove and the any-age record work as for
+Windows, `sh -c` elsewhere, as the CLI does) if present. Otherwise the bridge emits no text: the
+quota record is for OmniTerm, not a second line in the CLI. Install, backup, Remove and the any-age record work as for
 Claude. There is no sub-agent guard: the CLI's hooks have no stable home to install into.
 
 ## Profiles and launchers

@@ -147,12 +147,25 @@ describe('Sessions panel AI Session launcher', () => {
     await act(() => refreshClaudeProfiles())
     useWorkspaceStore.setState({ workspaces: [emptyWorkspace] })
     const result = setup([emptyWorkspace], [])
-    expect(screen.queryByTestId('session-group')).toBeNull()
+    expect(screen.getAllByTestId('session-group')).toHaveLength(2)
+    expect(screen.queryByText(/no (?:open )?sessions?/i)).toBeNull()
+    expect(screen.getByText('lib').closest('button')?.querySelector('.text-theme-accent')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'New session' }))
     expect(screen.getByRole('button', { name: 'Project' })).toHaveAttribute('aria-expanded', 'true')
     fireEvent.click(screen.getByRole('option', { name: /lib/ }))
     return result
   }
+
+  it('launches the first terminal directly from a visible empty project row', () => {
+    useWorkspaceStore.setState({ workspaces: [emptyWorkspace] })
+    const { onStart } = setup([emptyWorkspace], [])
+    expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getAllByTestId('session-group')).toHaveLength(2)
+    expect(screen.getByText('lib')).toHaveAttribute('title', 'D:/work/lib')
+    expect(screen.queryByText(/no (?:open )?sessions?/i)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Open terminal in lib' }))
+    expect(onStart).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ cwd: 'D:/work/lib', workspaceId: 'w1' }), null)
+  })
 
   it('lists the Claude profiles on right-click and starts the chosen one in the project', async () => {
     const { onStart } = await setupEmptyProject([

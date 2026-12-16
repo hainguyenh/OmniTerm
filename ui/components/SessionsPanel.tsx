@@ -126,7 +126,6 @@ const SessionsPanel: React.FC<SessionsPanelProps> = ({
         </div>
       )}
       <div className={`flex-1 min-h-0 overflow-y-auto px-1 pb-2${showBookmarks ? ' hidden' : ''}`}>
-        {sections.every(section => section.groups.length === 0) && <p className="px-3 py-2 text-xs text-theme-dim">No open sessions.</p>}
         {sections.map(section => (
           <SessionSectionView
             key={section.key}

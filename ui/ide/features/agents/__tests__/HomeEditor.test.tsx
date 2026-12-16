@@ -262,3 +262,20 @@ it("confirms before moving a named file-only draft to another agent's default", 
   expect(useAgents.getState().composers.get(HOME)?.files).toEqual(files);
   expect(create).not.toHaveBeenCalled();
 });
+
+it("sorts previous sessions with icon-only buttons that keep names and tooltips", async () => {
+  render(<HomeEditor />);
+  const group = await screen.findByRole("group", { name: "Sort sessions" });
+  const recent = within(group).getByRole("button", { name: "Recent", pressed: true });
+  const name = within(group).getByRole("button", { name: "Name", pressed: false });
+  for (const button of [recent, name]) {
+    expect(button).toHaveTextContent(/^$/);
+    expect(button).toHaveAttribute("data-tooltip", button.getAttribute("aria-label"));
+    expect(button.querySelector('svg[aria-hidden="true"] path')).not.toBeNull();
+  }
+  fireEvent.click(name);
+  expect(name).toHaveAttribute("aria-pressed", "true");
+  expect(recent).toHaveAttribute("aria-pressed", "false");
+  expect(within(screen.getByRole("tabpanel")).getAllByRole("button")
+    .map((button) => button.getAttribute("title"))).toEqual(["Alpha", "Beta", "Zebra"]);
+});

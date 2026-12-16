@@ -1,18 +1,15 @@
 .rings {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
   flex-shrink: 0;
 }
 
 .ring {
-  position: relative;
   display: inline-flex;
-  flex-direction: column;
-  justify-content: center;
   align-items: center;
-  width: 4.4em;
-  height: 4.4em;
+  gap: 4px;
+  white-space: nowrap;
   font-size: max(10px, var(--fs-small));
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
@@ -25,10 +22,7 @@
 }
 
 .ring svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  flex: none;
   color: var(--accent);
 }
 

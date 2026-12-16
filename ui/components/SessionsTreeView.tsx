@@ -101,7 +101,7 @@ function SessionGroupView({ group, nested, ...rows }: RowsProps & { group: Sessi
           className={`${headerButton} ${nested ? 'pl-5 pr-1' : 'px-1'}`}
         >
           <Chevron collapsed={collapsed} />
-          <Folder className="w-3.5 h-3.5 flex-shrink-0 text-theme-accent" />
+          <Folder className={`w-3.5 h-3.5 flex-shrink-0 ${group.sessions.length > 0 ? 'text-theme-accent' : 'text-theme-dim'}`} />
           <span className="truncate flex-1" title={group.cwd ?? group.label}>{group.label}</span>
           <span className={`text-[10px] text-theme-dim${project ? ' group-hover/project:invisible' : ''}`}>{group.sessions.length}</span>
         </button>
@@ -128,7 +128,7 @@ function SessionGroupView({ group, nested, ...rows }: RowsProps & { group: Sessi
           </button>
         )}
       </div>
-      {!collapsed && (
+      {!collapsed && group.sessions.length > 0 && (
         <ul>
           {group.sessions.map(session => {
             if (session.stored) {

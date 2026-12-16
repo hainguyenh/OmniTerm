@@ -51,8 +51,8 @@ export interface SessionsTreeInput {
   /** Agent sessions remembered by the app; only the ones without an open tab are listed. */
   stored?: readonly StoredAgentSession[]
   /**
-   * The workspace the tree shows: only its sessions, by project. Null shows every workspace,
-   * one section each, then the sessions that belong to no workspace.
+   * The workspace the tree shows: its sessions by project, including enabled projects without
+   * sessions under "All". Null shows every workspace with sessions, then sessions with no workspace.
    */
   scopeWorkspaceId: string | null
 }
@@ -165,8 +165,7 @@ function numbered(groups: readonly SessionGroup[]): SessionGroup[] {
 /**
  * Groups open terminal and agent sessions by workspace and project, in first-seen order, applying
  * the filter chip. Interrupted and bookmarked agent sessions without an open tab follow the open
- * ones. Empty groups are dropped in every view. The independent quick-start picker lists projects
- * that do not have sessions yet.
+ * ones. "All" in a scoped workspace also lists its enabled projects before they have a session.
  */
 export function buildSessionsTree(input: SessionsTreeInput): SessionSection[] {
   const scoped = input.scopeWorkspaceId === null ? null : input.workspaces.find((w) => w.id === input.scopeWorkspaceId) ?? null
@@ -176,7 +175,7 @@ export function buildSessionsTree(input: SessionsTreeInput): SessionSection[] {
   for (const workspace of shown) sections.set(sectionKey(workspace), new Map())
   if (!scoped) sections.set(NO_WORKSPACE_SECTION, new Map())
 
-  // Reserve workspace order under "All"; only populated folders will be returned.
+  // Seed enabled project rows under "All" in workspace order; filtered views only add matches.
   if (scoped && input.filter === 'all') {
     const groups = sections.get(sectionKey(scoped))
     for (const folder of scoped.folders ?? []) {
@@ -226,7 +225,6 @@ export function buildSessionsTree(input: SessionsTreeInput): SessionSection[] {
   const labels = new Map(shown.map((workspace) => [sectionKey(workspace), workspace]))
   return [...sections.entries()].flatMap(([key, groups]) => {
     const listed = [...groups.values()]
-      .filter((group) => group.sessions.length > 0)
       .sort((a, b) => Number(a.key === OTHERS.key) - Number(b.key === OTHERS.key))
     if (!listed.length && !scoped) return []
     const workspace = labels.get(key) ?? null
