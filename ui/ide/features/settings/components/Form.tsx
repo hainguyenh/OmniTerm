@@ -10,6 +10,7 @@ import { tx, useTx } from "@/platform/i18n";
 import { highlightIndices } from "../model/pages";
 import { HEX_COLOR } from "../model/schema";
 import { useLabelMatch, useSearchQuery, useSetting } from "./context";
+import { SettingHelp } from "./SettingHelp";
 import styles from "./Form.module.css";
 
 /** Text with search matches marked. */
@@ -70,6 +71,8 @@ export function FormGroup({
 export interface RowProps {
   label: string;
   hint?: ReactNode;
+  /** A full description behind a separate help button beside the label. */
+  help?: string;
   children: ReactNode;
   /** Id of the control the label describes. */
   htmlFor?: string;
@@ -78,16 +81,24 @@ export interface RowProps {
   className?: string;
 }
 
-export function Row({ label, hint, children, htmlFor, stacked, className }: RowProps) {
+export function Row({ label, hint, help, children, htmlFor, stacked, className }: RowProps) {
   const matched = useLabelMatch(label);
+  const caption = (
+    <label className={styles.label} htmlFor={htmlFor}>
+      <SearchLabel text={label} />
+    </label>
+  );
   return (
     <div
       className={clsx(styles.row, stacked && styles.stacked, matched && styles.matched, className)}
       data-search-match={matched || undefined}
     >
-      <label className={styles.label} htmlFor={htmlFor}>
-        <SearchLabel text={label} />
-      </label>
+      {help ? (
+        <div className={styles.labelWithHelp}>
+          {caption}
+          <SettingHelp label={label} description={help} />
+        </div>
+      ) : caption}
       <div className={styles.control}>{children}</div>
       {hint && <div className={styles.hint}>{typeof hint === "string" ? <T>{hint}</T> : hint}</div>}
     </div>
@@ -441,11 +452,13 @@ export function SettingNumber({
   k,
   label,
   hint,
+  help,
   ...limits
 }: {
   k: string;
   label: string;
   hint?: ReactNode;
+  help?: string;
   min: number;
   max: number;
   step?: number;
@@ -455,7 +468,7 @@ export function SettingNumber({
   const [value, set] = useSetting<number>(k);
   const id = useId();
   return (
-    <Row label={label} hint={hint} htmlFor={id}>
+    <Row label={label} hint={hint} help={help} htmlFor={id}>
       <NumberInput id={id} value={value} onChange={set} aria-label={label} {...limits} />
     </Row>
   );

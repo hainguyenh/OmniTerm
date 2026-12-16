@@ -18,6 +18,7 @@ export type OptionSpec =
       integer?: boolean;
       unit?: string;
       hint?: ReactNode;
+      help?: string;
     }
   | { kind: "select"; key: string; label: string; options: readonly SelectOption[]; hint?: ReactNode }
   | { kind: "text"; key: string; label: string; placeholder?: string; hint?: ReactNode }

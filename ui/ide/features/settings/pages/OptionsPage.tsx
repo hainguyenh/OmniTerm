@@ -12,6 +12,7 @@ function Option({ o }: { o: OptionSpec }) {
           k={o.key}
           label={o.label}
           hint={o.hint}
+          help={o.help}
           min={o.min}
           max={o.max}
           step={o.step}

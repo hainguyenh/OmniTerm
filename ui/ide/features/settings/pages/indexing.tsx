@@ -30,7 +30,7 @@ function SymbolLanguagesRow() {
     <Row
       label="Extract symbols for"
       htmlFor={id}
-      hint={`Language ids, comma-separated; "${ALL_SYMBOL_LANGUAGES}" for every language. Other files are still found by name.`}
+      help={`Language ids, comma-separated; "${ALL_SYMBOL_LANGUAGES}" for every language. Other files are still found by name.`}
     >
       <Input
         id={id}
@@ -53,7 +53,7 @@ function IndexExclusionsRow() {
     <Row
       label="Index exclusions"
       stacked
-      hint="Adds to File Types and Project Structure exclusions for indexing and search. Enter one glob per row without commas or leading !. Use **/name at any depth or /name at the root. The template keeps your patterns."
+      help="Adds to File Types and Project Structure exclusions for indexing and search. Enter one glob per row without commas or leading !. Use **/name at any depth or /name at the root. The template keeps your patterns."
     >
       <GlobListEditor value={exclude} onChange={set} aria-label="Index exclusions" />
       <Button
@@ -101,7 +101,7 @@ export const INDEXING_PAGE: PageSpec = {
           step: 500,
           integer: true,
           unit: "ms",
-          hint: "Lets the window finish starting before the index reads the project.",
+          help: "Lets the window finish starting before the index reads the project.",
         },
       ],
     },
@@ -116,7 +116,7 @@ export const INDEXING_PAGE: PageSpec = {
           max: SERVER_IDLE_MINUTES.max,
           integer: true,
           unit: "min",
-          hint: "Counted from when its last file closes. 0 keeps servers running until the project closes.",
+          help: "Counted from when its last file closes. 0 keeps servers running until the project closes.",
         },
       ],
     },
