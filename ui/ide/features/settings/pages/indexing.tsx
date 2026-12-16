@@ -4,11 +4,11 @@
  * an untrusted project is never indexed, and servers stop once their files are closed.
  */
 import { useEffect, useId, useState } from "react";
-import { Input } from "@/ui";
+import { Button, Input, T } from "@/ui";
 import { SERVER_IDLE_MINUTES } from "@/platform/languageSettings";
-import { Row } from "../components/Form";
+import { GlobListEditor, Row } from "../components/Form";
 import { useSetting } from "../components/context";
-import { ALL_SYMBOL_LANGUAGES, INDEX_LIMITS, parseLanguageList } from "../model/indexSchema";
+import { addBuildExcludes, ALL_SYMBOL_LANGUAGES, BUILD_EXCLUDES, INDEX_LIMITS, parseLanguageList } from "../model/indexSchema";
 import type { PageSpec } from "./spec";
 import { LANGUAGES_GROUP } from "./languages";
 import styles from "../components/Form.module.css";
@@ -47,6 +47,26 @@ function SymbolLanguagesRow() {
   );
 }
 
+function IndexExclusionsRow() {
+  const [exclude, set] = useSetting<string[]>("index.exclude");
+  return (
+    <Row
+      label="Index exclusions"
+      stacked
+      hint="Adds to File Types and Project Structure exclusions for indexing and search. Enter one glob per row without commas or leading !. Use **/name at any depth or /name at the root. The template keeps your patterns."
+    >
+      <GlobListEditor value={exclude} onChange={set} aria-label="Index exclusions" />
+      <Button
+        size="small"
+        disabled={BUILD_EXCLUDES.every((pattern) => exclude.includes(pattern))}
+        onClick={() => set(addBuildExcludes(exclude))}
+      >
+        <T>Add build template</T>
+      </Button>
+    </Row>
+  );
+}
+
 export const INDEXING_PAGE: PageSpec = {
   id: INDEXING_PAGE_ID,
   title: "Indexing",
@@ -64,6 +84,12 @@ export const INDEXING_PAGE: PageSpec = {
           key: "index.enabled",
           label: "Index projects",
           hint: "Go to File, Go to Symbol and Find Usages need the index. A project in Restricted Mode is not indexed until you trust it. Applies when the project is opened again.",
+        },
+        {
+          kind: "custom",
+          label: "Index exclusions",
+          keywords: ["build template", "exclude", "Cargo", "target", "node_modules", "dist", "glob"],
+          component: IndexExclusionsRow,
         },
         { kind: "custom", label: "Extract symbols for", keywords: ["symbol languages"], component: SymbolLanguagesRow },
         {

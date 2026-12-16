@@ -80,10 +80,10 @@ pub fn save_workspace(host: &Host, window: &str, name: &str, paths: Vec<std::pat
         return Err(ide_core::IdeError::invalid("The primary project cannot be detached"));
     }
     if !previous.is_container(&project.root) && paths == [project.root.clone()] {
-        std::fs::remove_file(project.root.join(ide_workspace::workspace::FILE))?;
+        // Tombstone hides legacy metadata without deleting the user's file.
+        ide_core::workspace_state::put(&project.root, ide_workspace::workspace::FILE, &[], false)?;
     } else {
-        let workspace = ide_workspace::workspace::Workspace::save(&project.root, name, paths, false)?;
-        keep_attachment_private(&project.root, &workspace)?;
+        ide_workspace::workspace::Workspace::save(&project.root, name, paths, false)?;
     }
     refresh_workspace(&project);
     Ok(info(&project))
@@ -92,13 +92,6 @@ pub fn save_workspace(host: &Host, window: &str, name: &str, paths: Vec<std::pat
 fn require_attachment_trust(host: &Host, path: &Path) -> IdeResult<()> {
     if !host.trust.trusted(path)? {
         return Err(ide_core::IdeError::invalid("Trust the project before attaching it"));
-    }
-    Ok(())
-}
-
-fn keep_attachment_private(root: &Path, workspace: &ide_workspace::workspace::Workspace) -> IdeResult<()> {
-    if !workspace.is_container(root) {
-        ide_vcs::changelists::ensure_ignored(&root.join(".omniterm"), &["/workspace.json"])?;
     }
     Ok(())
 }
@@ -127,12 +120,11 @@ pub fn attach_workspace(host: &Host, window: &str, path: &Path) -> IdeResult<ide
             save_workspace(host, window, &workspace.name, workspace.projects)?;
         }
     } else {
-        let workspace = ide_workspace::workspace::Workspace::attach(
+        ide_workspace::workspace::Workspace::attach(
             &project.root,
             &info(&project).name,
             vec![project.root.clone(), path],
         )?;
-        keep_attachment_private(&project.root, &workspace)?;
         refresh_workspace(&project);
     }
     Ok(project.root.clone().into())
@@ -250,7 +242,7 @@ pub fn set_settings(
         || "languages.java.gradle.linkedProjects".starts_with(key);
     // Content roots and excludes (files.exclude, ignored names, excluded folders) reach the
     // index and the watchers without reopening the project (the rescan runs in the background).
-    if roots_changed || key == "files" || key.starts_with("files.") {
+    if roots_changed || key == "files" || key.starts_with("files.") || key == "index" || key == "index.exclude" {
         let affected = affected();
         host.runtime.spawn_blocking(move || {
             for project in affected {

@@ -48,6 +48,13 @@
 .task {
   max-width: 320px;
 }
+.stopScan {
+  flex: none;
+  margin-left: 4px;
+}
+.stopScan:disabled {
+  opacity: 0.7;
+}
 .taskTitle {
   min-width: 0;
   overflow: hidden;

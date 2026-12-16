@@ -1,8 +1,4 @@
-//! Connection profiles stored per real folder root at `<folder>/.omniterm/connections.json`.
-//!
-//! Composite workspaces aggregate those files for the renderer. `parentId` is namespaced with the
-//! workspace-folder id while crossing IPC. The app only reads these files: they resolve saved
-//! sessions at launch and list a workspace's connections; nothing in the app writes them.
+//! Database-backed per-folder connection profiles, with legacy read fallback.
 
 use crate::connections::Connection;
 use crate::safepath;
@@ -28,6 +24,17 @@ fn connections_path(workspace_path: &str) -> Result<PathBuf, String> {
 }
 
 pub fn read_at(workspace_path: &str) -> Result<Vec<Connection>, String> {
+    let root = std::path::Path::new(workspace_path);
+    if !root.is_absolute() || !root.is_dir() {
+        return Ok(Vec::new());
+    }
+    if let Some(bytes) = ide_core::workspace_state::get(root, "connections.json")
+        .map_err(|e| e.to_string())?
+    {
+        return serde_json::from_slice::<WorkspaceConnectionsFile>(&bytes)
+            .map(|file| file.connections)
+            .map_err(|e| format!("Workspace connections are corrupt ({e})."));
+    }
     let Ok(path) = connections_path(workspace_path) else {
         return Ok(Vec::new());
     };

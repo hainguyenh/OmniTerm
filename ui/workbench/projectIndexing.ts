@@ -6,6 +6,8 @@ import { defaultFolder, indexedFolders, isIndexed, markIndexed } from '../platfo
 import { syncProject } from '../platform/projectBridge'
 import { selectedWorkspaceId, useWorkspaceStore } from '../platform/workspaceStore'
 
+import { openSettingsWindow } from './settings/openSettingsWindow'
+
 /**
  * Adds the project at `path` to what the index of `workspace` covers. When `workspace` is the open
  * one, the backend applies the new scope right away and indexes the project in the background.
@@ -30,7 +32,7 @@ export async function offerToIndexDefault(workspace: Workspace, path: string): P
   const name = basename(path)
   const yes = await confirm({
     title: 'Index Project?',
-    message: `"${name}" is not indexed yet. Index it now so search, navigation and code insight cover it? Indexing runs in the background and can be stopped from its task.`,
+    message: `"${name}" is not indexed yet. Index it now so search, navigation and code insight cover it? Build outputs are excluded by default. Use Stop Scan in the status bar to stop indexing.`,
     ok: 'Index',
     icon: 'question',
   })
@@ -49,12 +51,16 @@ export function offerToIndexOnOpen(workspace: Workspace): void {
   const path = defaultFolder(workspace)
   if (!path || indexedFolders(workspace).length > 0 || offeredOnOpen.has(workspace.id)) return
   offeredOnOpen.add(workspace.id)
+  showIndexOffer(workspace, path)
+}
+
+function showIndexOffer(workspace: Workspace, path: string): void {
   const key = `index-on-open-${workspace.id}`
   const close = () => notifications().remove?.(key)
   notifications().notify({
     level: 'info',
     title: 'Project not indexed',
-    body: `"${basename(path)}" is not indexed, so search, navigation and code insight do not cover it yet. Indexing runs in the background and can be stopped from its task.`,
+    body: `"${basename(path)}" is not indexed. By default, search and navigation skip build folders like target and node_modules. You can stop the scan from the status bar.`,
     key,
     sticky: true,
     actions: [
@@ -63,6 +69,16 @@ export function offerToIndexOnOpen(workspace: Workspace): void {
         run: () => {
           close()
           void indexWorkspaceProject(workspace, path)
+        },
+      },
+      {
+        label: 'Exclusions…',
+        run: () => {
+          const current = useWorkspaceStore.getState()
+          if (selectedWorkspaceId(current.selection) !== workspace.id) return
+          openSettingsWindow('languages.indexing')
+          // Clicking an action dismisses its balloon. Keep the decision available after Settings.
+          if (!isIndexed(workspace, path)) showIndexOffer(workspace, path)
         },
       },
       {

@@ -19,6 +19,7 @@ pub mod output_encoding;
 pub mod platform;
 pub mod process;
 pub mod project_dir;
+pub mod workspace_state;
 pub mod project_roots;
 pub mod proxy_settings;
 pub mod remote_settings;

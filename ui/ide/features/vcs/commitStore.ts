@@ -290,6 +290,7 @@ export function installPreparedMessage(): () => void {
         tab: "changes",
         selectedList: null,
         selectedShelf: null,
+        commitRepo: null,
       });
       if (PREPARED_MESSAGE_OPS.has(op(s) ?? "")) void load();
       else void loadTemplate();

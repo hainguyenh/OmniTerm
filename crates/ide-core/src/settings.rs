@@ -433,12 +433,14 @@ impl Default for Settings {
 }
 
 /// The project index: which files' symbols it extracts and when its first scan
-/// starts. Read when a project opens; a change applies after reopening it.
+/// starts. Exclusion edits also reach the open index.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct IndexSettings {
     /// Off: nothing is scanned or persisted, and Go to File / Go to Symbol find nothing.
     pub enabled: bool,
+    /// Extra globs skipped by the index and normal project searches, not hidden in the file tree.
+    pub exclude: Vec<String>,
     /// Language ids whose symbols are extracted; other files are still listed by
     /// name. [`ALL_SYMBOL_LANGUAGES`] (`"*"`) extracts every language's.
     pub symbol_languages: Vec<String>,
@@ -485,7 +487,33 @@ impl Default for IndexSettings {
             "jsonc",
             "markdown",
         ];
-        Self { enabled: true, symbol_languages: languages.map(String::from).to_vec(), scan_delay_ms: 10_000 }
+        // Mirrored by BUILD_EXCLUDES in indexSchema.ts. Keep source directories (src/bin,
+        // src/build), Cargo config and checked-in Yarn plugins visible. Root detection handles
+        // generic nested output names like build/ alongside the relevant build manifest.
+        let builds = [
+            "**/target",
+            "**/.cargo/registry",
+            "**/.cargo/git",
+            "**/node_modules",
+            "**/.pnpm-store",
+            "**/.yarn/cache",
+            "**/.next",
+            "**/.nuxt",
+            "**/.svelte-kit",
+            "**/.turbo",
+            "**/.gradle",
+            "**/.venv",
+            "**/__pycache__",
+            "**/CMakeFiles",
+            "/build",
+            "**/dist",
+        ];
+        Self {
+            enabled: true,
+            exclude: builds.map(String::from).to_vec(),
+            symbol_languages: languages.map(String::from).to_vec(),
+            scan_delay_ms: 10_000,
+        }
     }
 }
 
@@ -1521,6 +1549,12 @@ mod tests {
     fn index_and_server_idle_settings_default_and_parse() {
         let settings: Settings = serde_json::from_str("{}").unwrap();
         assert!(settings.index.enabled);
+        assert!(settings.index.exclude.iter().any(|p| p == "**/target"));
+        assert!(settings.index.exclude.iter().any(|p| p == "**/node_modules"));
+        let custom: Settings =
+            serde_json::from_str(r#"{"index":{"exclude":[]},"files":{"exclude":["generated"]}}"#).unwrap();
+        assert!(custom.index.exclude.is_empty());
+        assert_eq!(custom.files.exclude, ["generated"]);
         assert_eq!(settings.index.scan_delay_ms, 10_000);
         assert_eq!(settings.languages.server_idle_minutes, 10);
         let languages = settings.index.symbol_language_filter().unwrap();

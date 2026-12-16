@@ -615,6 +615,14 @@ export function ChangesTree({ mode }: { mode: "commit" | "local" | "dialog" }) {
   // A commit covers one project: with several, the Commit tab and dialog show only the chosen one's changes.
   const commitTarget = useCommitTarget();
   const target = mode === "local" ? null : commitTarget;
+  // Tree keys can be shared across projects. Never leave actions targeting the previous project's files.
+  const previousTarget = useRef(target);
+  useLayoutEffect(() => {
+    if (target === previousTarget.current) return;
+    previousTarget.current = target;
+    setSelected(new Set());
+    useCommit.setState({ selection: [], selectionKeys: [], selectedList: null });
+  }, [target]);
   const roots = useMemo(
     () =>
       target

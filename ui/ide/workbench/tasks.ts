@@ -1,7 +1,8 @@
 /** Background task progress (from `task` / `indexState` backend events). */
 import { create } from "zustand";
-import { commands, IpcError, onIdeEvent } from "@/platform/ipc";
+import { commands, IpcError, onIdeEvent, type TaskId } from "@/platform/ipc";
 import { tx } from "@/platform/i18n";
+import { showStatusInfo } from "./contributions";
 
 export interface BackgroundTask {
   id: number | string;
@@ -23,7 +24,7 @@ export interface BackgroundTask {
 
 interface TaskState {
   tasks: BackgroundTask[];
-  indexing: { files: number; symbols: number } | null;
+  indexing: { task: TaskId | null; files: number; symbols: number } | null;
 }
 
 export const useTasks = create<TaskState>(() => ({ tasks: [], indexing: null }));
@@ -31,7 +32,6 @@ export const useTasks = create<TaskState>(() => ({ tasks: [], indexing: null }))
 const DONE_LINGER_MS = 600;
 /** Backend tasks that finish sooner (a language server's per-keystroke work) never reach the status bar. */
 const SHOW_DELAY_MS = 500;
-export const INDEX_TASK_ID = "indexing";
 
 export type TaskUpdate = Omit<BackgroundTask, "startedAt" | "cancelling" | "queued">;
 
@@ -74,17 +74,16 @@ export function cancelTask(id: BackgroundTask["id"]) {
   t.cancel!();
 }
 
-export function setIndexing(indexing: boolean, files: number, symbols: number) {
-  useTasks.setState({ indexing: indexing ? { files, symbols } : null });
-  upsertTask({
-    id: INDEX_TASK_ID,
-    title: "Indexing",
-    message: indexing ? tx`${files.toLocaleString()} files · ${symbols.toLocaleString()} symbols` : null,
-    fraction: null,
-    done: !indexing,
-    // Stops the scan; what it indexed so far stays, and Index Project finishes it later.
-    cancel: () => void commands.cancelIndexing().catch(() => {}),
-  });
+async function stopScan(id: TaskId) {
+  // Never fall back to "current project": a late click must not stop the next scan.
+  if (await commands.cancelTask(id).catch(() => false)) return;
+  const task = useTasks.getState().tasks.find((t) => t.id === id);
+  if (!task?.cancelling || task.done) return;
+  const message = tx("Could not stop the scan. Try again.");
+  useTasks.setState((s) => ({
+    tasks: s.tasks.map((t) => (t.id === id ? { ...t, cancelling: false, message } : t)),
+  }));
+  showStatusInfo(message);
 }
 
 // ---------------------------------------------------------------------------
@@ -198,18 +197,31 @@ export function upsertTaskSoon(t: TaskUpdate) {
 
 export function installTaskEvents(): () => void {
   const notCancellable = tx("This task can't be cancelled");
-  const a = onIdeEvent("task", (e) =>
-    upsertTaskSoon({
+  const a = onIdeEvent("task", (e) => {
+    // The worker announces its ID before progress. A language server can use the same title.
+    const projectScan = e.id === useTasks.getState().indexing?.task;
+    const update = projectScan ? upsertTask : upsertTaskSoon;
+    update({
       id: e.id,
       title: e.title,
       message: e.message,
       fraction: e.fraction,
       done: e.done,
-      cancel: e.cancellable ? () => void commands.cancelTask(e.id).catch(() => {}) : undefined,
+      cancel: e.cancellable
+        ? () => void (projectScan ? stopScan(e.id) : commands.cancelTask(e.id).catch(() => {}))
+        : undefined,
       uncancellable: e.cancellable ? undefined : notCancellable,
+    });
+  });
+  // Counts are extra detail, not a second task with a window-wide cancel action.
+  const b = onIdeEvent("indexState", ({ indexing, task, files, symbols }) =>
+    useTasks.setState((s) => {
+      // The worker ends its task before going idle. An earlier project's detached
+      // shutdown can arrive late; it must not hide the new scan's Stop button.
+      if (!indexing && s.tasks.some((t) => t.id === s.indexing?.task && !t.done)) return s;
+      return { indexing: indexing ? { task, files, symbols } : null };
     }),
   );
-  const b = onIdeEvent("indexState", (e) => setIndexing(e.indexing, e.files, e.symbols));
   return () => {
     pending.forEach(clearTimeout);
     pending.clear();

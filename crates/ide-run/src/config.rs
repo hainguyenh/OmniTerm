@@ -28,7 +28,7 @@
 //! ```
 //!
 //! Configurations not stored as project files live in the same format in the
-//! workspace-local, git-ignored `run.local.toml`.
+//! workspace database, with fallback to legacy `run.local.toml`.
 
 use crate::BuildPolicy;
 use crate::{BeforeLaunchTask, RunConfig, RunExtras};
@@ -132,8 +132,24 @@ pub(crate) fn slug(s: &str) -> String {
     out.trim_matches('-').to_owned()
 }
 
+fn local_root(path: &Path) -> Option<&Path> {
+    if path.file_name()? == LOCAL_FILE {
+        return path.parent()?.parent();
+    }
+    None
+}
+
+fn read_text(path: &Path) -> std::io::Result<String> {
+    if let Some(root) = local_root(path)
+        && let Some(bytes) = ide_core::workspace_state::get(root, LOCAL_FILE).map_err(std::io::Error::other)?
+    {
+        return String::from_utf8(bytes).map_err(std::io::Error::other);
+    }
+    fs::read_to_string(path)
+}
+
 fn read_doc(path: &Path) -> IdeResult<Option<FileDoc>> {
-    let text = match fs::read_to_string(path) {
+    let text = match read_text(path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),
@@ -303,7 +319,7 @@ fn to_table(c: &RunConfig) -> Table {
 
 /// Replaces the `key` array of tables in the file at `path`, keeping unrelated keys and comments.
 fn write_array(path: &Path, key: &str, configs: &[&RunConfig], suppressed: Option<&[String]>) -> IdeResult<()> {
-    let existing = match fs::read_to_string(path) {
+    let existing = match read_text(path) {
         Ok(t) => Some(t),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(e.into()),
@@ -334,6 +350,9 @@ fn write_array(path: &Path, key: &str, configs: &[&RunConfig], suppressed: Optio
         return Ok(());
     }
 
+    if let Some(root) = local_root(path) {
+        return ide_core::workspace_state::put(root, LOCAL_FILE, text.as_bytes(), false);
+    }
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
@@ -345,33 +364,6 @@ fn write_array(path: &Path, key: &str, configs: &[&RunConfig], suppressed: Optio
     Ok(())
 }
 
-/// Keeps the workspace-local file out of version control (`.omniterm/.gitignore`).
-fn ignore_local(root: &Path) -> IdeResult<()> {
-    ignore_private(root, &format!("/{LOCAL_FILE}"))
-}
-
-/// Adds `entry` to `.omniterm/.gitignore` unless it is already listed.
-pub(crate) fn ignore_private(root: &Path, entry: &str) -> IdeResult<()> {
-    let file = project_dir::path(root, ".gitignore");
-    let current = fs::read_to_string(&file).unwrap_or_default();
-    if current.lines().any(|l| l.trim() == entry) {
-        return Ok(());
-    }
-    let mut text = current;
-    if text.is_empty() {
-        text.push_str("# Per-user IDE state\n");
-    } else if !text.ends_with('\n') {
-        text.push('\n');
-    }
-    text.push_str(entry);
-    text.push('\n');
-    if let Some(dir) = file.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    fs::write(file, text)?;
-    Ok(())
-}
-
 pub(crate) fn save(root: &Path, configs: &[RunConfig], removed_detected_ids: &[String]) -> IdeResult<()> {
     let mut suppressed = load_suppressed(root)?;
     suppressed.extend_from_slice(removed_detected_ids);
@@ -380,9 +372,6 @@ pub(crate) fn save(root: &Path, configs: &[RunConfig], removed_detected_ids: &[S
     suppressed.retain(|id| !configs.iter().any(|c| &c.id == id));
     let (local, shared): (Vec<&RunConfig>, Vec<&RunConfig>) = configs.iter().partition(|c| c.extras.local);
     write_array(&config_path(root), CONFIGURATIONS, &shared, None)?;
-    if !local.is_empty() || !suppressed.is_empty() {
-        ignore_local(root)?;
-    }
     write_array(&local_path(root), CONFIGURATIONS, &local, Some(&suppressed))
 }
 

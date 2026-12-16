@@ -149,17 +149,21 @@ fn extras_round_trip_and_local_file() {
 
     let project = fs::read_to_string(user_configs_path(dir.path())).unwrap();
     assert!(!project.contains("\"user:tests\"\n"), "{project}");
-    let private = fs::read_to_string(dir.path().join(".omniterm/run.local.toml")).unwrap();
+    let private =
+        String::from_utf8(ide_core::workspace_state::get(dir.path(), "run.local.toml").unwrap().unwrap()).unwrap();
     assert!(private.contains("id = \"user:tests\""), "{private}");
-    let ignore = fs::read_to_string(dir.path().join(".omniterm/.gitignore")).unwrap();
-    assert!(ignore.lines().any(|l| l == "/run.local.toml"), "{ignore}");
+    assert!(!dir.path().join(".omniterm/.gitignore").exists());
 
     // Making it a project file moves it back.
     let mut moved = configs.clone();
     moved[2].extras.local = false;
     save_user_configs(dir.path(), &moved).unwrap();
     assert_eq!(load_user_configs(dir.path()).unwrap(), moved);
-    assert!(!fs::read_to_string(dir.path().join(".omniterm/run.local.toml")).unwrap().contains("user:tests"));
+    assert!(
+        !String::from_utf8(ide_core::workspace_state::get(dir.path(), "run.local.toml").unwrap().unwrap())
+            .unwrap()
+            .contains("user:tests")
+    );
 
     // Templates share run.toml without disturbing configurations.
     let mut template = sample().remove(1);
@@ -232,7 +236,8 @@ fn suppression_round_trip_and_resaving() {
     restored.extras.local = true;
     save_user_configs(dir.path(), &[restored]).unwrap();
     assert_eq!(load_suppressed_config_ids(dir.path()).unwrap(), vec![ids[1].clone()]);
-    assert!(fs::read_to_string(dir.path().join(".omniterm/.gitignore")).unwrap().contains("/run.local.toml"));
+    assert!(!dir.path().join(".omniterm/.gitignore").exists());
+    assert!(!dir.path().join(".omniterm/run.local.toml").exists());
 }
 
 #[test]

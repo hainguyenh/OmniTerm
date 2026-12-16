@@ -41,7 +41,7 @@ fn is_subsequence(text: &str, needle: &str) -> bool {
 /// The directories a normal project walk visits (`.gitignore`d folders left out).
 fn walked_dirs(roots: &[PathBuf], cancel: &CancellationToken) -> HashSet<PathBuf> {
     let dirs = Mutex::new(HashSet::new());
-    walk_files(roots, false, || {
+    walk_files(roots, false, None, || {
         let dirs = &dirs;
         Box::new(move |path: &Path| {
             if cancel.is_cancelled() {
@@ -70,7 +70,7 @@ pub fn ignored_files(root: &Path, query: &str, limit: usize, cancel: &Cancellati
     let walked = walked_dirs(&roots, cancel);
     let visited = AtomicUsize::new(0);
     let found = Mutex::new(Vec::new());
-    walk_files(&roots, true, || {
+    walk_files(&roots, true, None, || {
         let (walked, visited, found, needle) = (&walked, &visited, &found, &needle);
         Box::new(move |path: &Path| {
             if cancel.is_cancelled() || visited.fetch_add(1, Relaxed) >= MAX_VISITED {

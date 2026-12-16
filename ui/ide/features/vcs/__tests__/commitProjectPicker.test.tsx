@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FileStatus } from "@/bindings";
 import { CommitProjectPicker } from "../CommitProjectPicker";
 import { ChangesTree } from "../CommitView";
+import { currentPlan, currentTarget } from "../commitSelection";
 import { useCommit } from "../commitStore";
 import { useVcs } from "../store";
 
@@ -46,6 +47,48 @@ afterEach(() => {
 const choice = (name: string) => screen.getByText(name).closest("label") as HTMLElement;
 
 describe("Commit tab project choice", () => {
+  it("lists clean projects with their branches and keeps only changed projects selectable", () => {
+    const path = `${B}/b.ts`;
+    useVcs.setState({ status: [file(path), file("/other/repo/x.ts")] });
+    render(<ChangesTree mode="commit" />);
+
+    expect(screen.getAllByRole("radio")).toHaveLength(2);
+    const clean = within(choice("app"));
+    expect(clean.getByText("main")).toBeTruthy();
+    expect(clean.getByText("0")).toBeTruthy();
+    expect(clean.getByRole("radio").hasAttribute("disabled")).toBe(true);
+    expect(within(choice("app-wt")).getByRole("radio", { checked: true })).toBeTruthy();
+    expect(currentPlan().included.map((f) => f.path)).toEqual([path]);
+
+    act(() => useVcs.setState({ status: [file(`${A}/a.ts`), file(path)] }));
+    expect(clean.getByRole("radio").hasAttribute("disabled")).toBe(false);
+    fireEvent.click(within(choice("app-wt")).getByRole("radio"));
+    expect(currentTarget()).toBe(B);
+    act(() => useCommit.setState({ selection: [path], selectionKeys: ["file:b.ts"], selectedList: "default" }));
+    act(() => useVcs.setState({ status: [file(`${A}/a.ts`)] }));
+    expect(currentTarget()).toBe(A);
+    expect(within(choice("app-wt")).getByText("0")).toBeTruthy();
+    expect(useCommit.getState()).toMatchObject({ selection: [], selectionKeys: [], selectedList: null });
+  });
+
+  it("keeps all-clean projects visible with no target and replaces them on workspace switch", () => {
+    render(<ChangesTree mode="commit" />);
+    act(() => useVcs.setState({ status: [] }));
+    expect(screen.getAllByRole("radio", { checked: false })).toHaveLength(2);
+    expect(screen.getAllByRole("radio").every((row) => row.hasAttribute("disabled"))).toBe(true);
+    expect(screen.getByText("No local changes")).toBeTruthy();
+    expect(currentTarget()).toBeNull();
+
+    const header = screen.getByRole("button", { name: /Projects/ });
+    fireEvent.click(header);
+    expect(header.textContent).not.toContain("app");
+    fireEvent.click(header);
+    act(() => useVcs.setState({ root: "/other", roots: ["/other/web", "/other/api"] }));
+    expect(screen.queryByText("app-wt")).toBeNull();
+    expect(within(choice("web")).getByText("0")).toBeTruthy();
+    expect(within(choice("api")).getByText("0")).toBeTruthy();
+  });
+
   it("shows each project's branch on its own line below the name", () => {
     render(<CommitProjectPicker />);
     const branch = within(choice("app")).getByTestId("commit-project-branch");

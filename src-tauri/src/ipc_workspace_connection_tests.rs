@@ -2,7 +2,6 @@
 
 use super::IpcApp;
 use serde_json::{json, Value};
-use std::fs;
 
 #[test]
 fn ipc_saves_edits_and_deletes_a_workspace_connection_without_a_password() {
@@ -21,8 +20,9 @@ fn ipc_saves_edits_and_deletes_a_workspace_connection_without_a_password() {
     );
     let id = saved["id"].as_str().expect("saved id").to_string();
     assert_eq!(saved["name"], "root@10.0.0.5");
-    let file = workspace_dir.path().join(".omniterm/connections.json");
-    assert!(!fs::read_to_string(&file).unwrap().contains("hunter2"));
+    assert!(!workspace_dir.path().join(".omniterm").exists());
+    let data = ide_core::workspace_state::get(workspace_dir.path(), "connections.json").unwrap().unwrap();
+    assert!(!String::from_utf8(data).unwrap().contains("hunter2"));
 
     let edited = json!({ "id": &id, "name": "box", "type": "SSH", "host": "box.test", "port": "", "user": "" });
     fixture.ok(

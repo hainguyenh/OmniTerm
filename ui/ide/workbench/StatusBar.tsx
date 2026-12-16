@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { useMemo } from "react";
 import clsx from "clsx";
-import { BarButton, IconButton, Popup, ProgressBar, showContextMenu, T, tooltipAttrs } from "@/ui";
+import { BarButton, Icon, IconButton, Popup, ProgressBar, showContextMenu, T, tooltipAttrs } from "@/ui";
 import { useContributions, useStatusInfo, type StatusItemContribution } from "./contributions";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { isStatusItemVisible, statusBarMenu, useStatusWidgetOverrides } from "./statusBarWidgets";
@@ -72,6 +72,21 @@ export function StatusInfo() {
   );
 }
 
+/** Available beside progress as well as in Background Tasks, including during the initial walk. */
+function StopScan({ task }: { task: BackgroundTask }) {
+  return (
+    <BarButton
+      className={styles.stopScan}
+      disabled={!canCancel(task)}
+      tooltip="Keep indexed files. Use Index Project to finish the scan later."
+      onClick={() => cancelTask(task.id)}
+    >
+      <Icon name="stop" size={12} />
+      <T>{task.cancelling ? "Stopping…" : "Stop Scan"}</T>
+    </BarButton>
+  );
+}
+
 /** A task's cancel button: working, "Cancelling…", or disabled with the reason it can't be stopped. */
 function TaskCancel({ task: t }: { task: BackgroundTask }) {
   if (t.done) return null;
@@ -96,11 +111,16 @@ export function showBackgroundTasks() {
 /** Built-in: background task progress; click lists all running tasks. */
 export function TaskStatus() {
   const tasks = useTasks((s) => s.tasks);
+  const counts = useTasks((s) => s.indexing);
   const open = useTaskPopup((s) => s.open);
   const running = tasks.filter((t) => !t.done);
-  // A task that is working wins over the queued ones waiting behind it.
-  const current = running.findLast((t) => !t.queued) ?? running[running.length - 1] ?? tasks[tasks.length - 1];
+  // Keep the scan and its Stop button together even while other jobs report progress.
+  const scan = running.find((t) => t.id === counts?.task);
+  const current = scan ?? running.findLast((t) => !t.queued) ?? running[running.length - 1] ?? tasks[tasks.length - 1];
   if (!current) return null;
+  const details = scan && counts && !scan.cancelling
+    ? tx`${counts.files.toLocaleString()} files · ${counts.symbols.toLocaleString()} symbols`
+    : null;
   const more = running.length - 1;
   return (
     <>
@@ -108,7 +128,7 @@ export function TaskStatus() {
         data-background-tasks
         aria-expanded={open}
         aria-label={tx`Background tasks: ${current.title}`}
-        tooltip={current.message ?? current.title}
+        tooltip={details ? [current.message, details].filter(Boolean).join(" · ") : current.message ?? current.title}
         onClick={() => useTaskPopup.setState({ open: !open })}
         className={styles.task}
       >
@@ -122,6 +142,7 @@ export function TaskStatus() {
         />
         {more > 0 && <span className={styles.taskMore}>+{more}</span>}
       </BarButton>
+      {scan && <StopScan task={scan} />}
     </>
   );
 }
@@ -129,6 +150,7 @@ export function TaskStatus() {
 export function BackgroundTasksHost() {
   const open = useTaskPopup((s) => s.open);
   const tasks = useTasks((s) => s.tasks);
+  const scanId = useTasks((s) => s.indexing?.task);
   const anchor = document.querySelector("[data-background-tasks]") ?? {
     x: window.innerWidth - 16,
     y: window.innerHeight - 16,
@@ -158,7 +180,7 @@ export function BackgroundTasksHost() {
                 <T>{t.title}</T>
               </span>
               {t.fraction != null && <span className={styles.taskPct}>{Math.round(t.fraction * 100)}%</span>}
-              <TaskCancel task={t} />
+              {t.id === scanId && !t.done ? <StopScan task={t} /> : <TaskCancel task={t} />}
             </div>
             <ProgressBar value={t.done ? 1 : t.fraction} aria-label={t.title} />
             {t.message && <div className={styles.taskMessage}>{t.message}</div>}

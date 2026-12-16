@@ -83,9 +83,25 @@ fn normalize_navigation_bar(mut layer: Json) -> Json {
     layer
 }
 
+const PROJECT_KEY: &str = ".omniterm/settings.toml";
+
+fn project_root(file: &Path) -> &Path {
+    file.parent().and_then(Path::parent).expect("project settings have a project root")
+}
+
+fn layer_text(scope: SettingsScope, file: &Path) -> std::io::Result<String> {
+    if scope == SettingsScope::Project
+        && let Some(bytes) = ide_core::workspace_state::get(project_root(file), PROJECT_KEY)
+            .map_err(std::io::Error::other)?
+    {
+        return String::from_utf8(bytes).map_err(std::io::Error::other);
+    }
+    std::fs::read_to_string(file)
+}
+
 /// Reads one layer; `None` when missing or invalid (logged).
-fn read_layer(file: &Path) -> Option<Json> {
-    let text = match std::fs::read_to_string(file) {
+fn read_layer(scope: SettingsScope, file: &Path) -> Option<Json> {
+    let text = match layer_text(scope, file) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
         Err(e) => {
@@ -222,7 +238,7 @@ impl SettingsStore {
     fn compute(&self) -> Settings {
         let mut merged = defaults_json();
         for (scope, file) in self.layers() {
-            let Some(mut layer) = read_layer(&file) else { continue };
+            let Some(mut layer) = read_layer(scope, &file) else { continue };
             if scope == SettingsScope::Project {
                 remove_global_settings(&mut layer);
             }
@@ -251,7 +267,7 @@ impl SettingsStore {
     pub fn layer(&self, scope: SettingsScope) -> Settings {
         let mut merged = defaults_json();
         if let Some(file) = self.file(scope)
-            && let Some(mut layer) = read_layer(file)
+            && let Some(mut layer) = read_layer(scope, file)
         {
             if scope == SettingsScope::Project {
                 remove_global_settings(&mut layer);
@@ -297,7 +313,7 @@ impl SettingsStore {
             }
         }
 
-        let text = match std::fs::read_to_string(&file) {
+        let text = match layer_text(scope, &file) {
             Ok(t) => t,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(e) => return Err(e.into()),
@@ -313,7 +329,7 @@ impl SettingsStore {
         let mut merged = defaults_json();
         for (layer_scope, layer_file) in self.layers() {
             let is_target = layer_scope == scope;
-            let layer = if is_target { parse_layer(&new_text).ok() } else { read_layer(&layer_file) };
+            let layer = if is_target { parse_layer(&new_text).ok() } else { read_layer(layer_scope, &layer_file) };
             let Some(mut layer) = layer else { continue };
             if layer_scope == SettingsScope::Project {
                 remove_global_settings(&mut layer);
@@ -325,10 +341,14 @@ impl SettingsStore {
             }
         }
 
-        if let Some(dir) = file.parent() {
-            std::fs::create_dir_all(dir)?;
+        if scope == SettingsScope::Project {
+            ide_core::workspace_state::put(project_root(&file), PROJECT_KEY, new_text.as_bytes(), false)?;
+        } else {
+            if let Some(dir) = file.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            ide_vfs::write_atomic(&file, new_text.as_bytes())?;
         }
-        ide_vfs::write_atomic(&file, new_text.as_bytes())?;
         Ok(self.reload())
     }
 
@@ -653,7 +673,7 @@ mod tests {
         // Project layer is created on demand and wins.
         let s = store.set(SettingsScope::Project, "editor.fontSize", json!(12)).unwrap();
         assert_eq!(s.editor.font_size, 12.0);
-        assert_eq!(std::fs::read_to_string(proj.join(".omniterm/settings.toml")).unwrap(), "[editor]\nfontSize = 12\n");
+        assert_eq!(layer_text(SettingsScope::Project, &proj.join(PROJECT_KEY)).unwrap(), "[editor]\nfontSize = 12\n");
         let s = store.set(SettingsScope::Project, "editor.fontSize", json!(null)).unwrap();
         assert_eq!(s.editor.font_size, 16.0);
 

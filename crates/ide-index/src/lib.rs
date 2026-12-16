@@ -78,6 +78,8 @@ pub struct ProjectIndex {
     shared: Arc<Shared>,
     worker: Mutex<Option<JoinHandle<()>>>,
     root: PathBuf,
+    /// Unlike a held index, a disabled index must never start work on refresh or release.
+    enabled: bool,
 }
 
 /// Folders indexed alongside the internal state root.
@@ -222,19 +224,22 @@ impl ProjectIndex {
                 .spawn(move || shared.run(scan))
                 .map_err(|e| ide_core::IdeError::internal(format!("cannot start indexer: {e}")))?
         };
-        Ok(Arc::new(Self { shared, worker: Mutex::new(Some(worker)), root }))
+        Ok(Arc::new(Self { shared, worker: Mutex::new(Some(worker)), root, enabled: scan }))
     }
 
     /// Changes what is indexed besides the root (content roots) and the exclude
     /// globs, rescanning in the background (unchanged files are not re-read).
     /// Returns whether anything changed.
     pub fn set_scope(&self, content_roots: impl Into<IndexRoots>, excludes: Vec<String>) -> bool {
+        if !self.enabled {
+            return false;
+        }
         let content_roots = content_roots.into();
         if self.shared.filter().same_config(&content_roots, &excludes) {
             return false;
         }
         self.shared.set_filter(filter::PathFilter::new(&self.root, &content_roots, &excludes));
-        self.shared.enqueue(Job::Rescan);
+        self.shared.enqueue(Job::ScopeChanged);
         true
     }
 
@@ -242,6 +247,9 @@ impl ProjectIndex {
     /// for [`Self::release`], and otherwise rescans the tree for files the watchers missed
     /// (unchanged files are not re-read).
     pub fn reindex(&self) {
+        if !self.enabled {
+            return;
+        }
         if self.shared.is_held() {
             self.shared.release();
         } else {
@@ -437,6 +445,9 @@ impl ProjectIndex {
     /// Incrementally re-indexes changed paths (called from the vfs watcher).
     /// Cheap: the work is queued for the indexing thread.
     pub fn update(&self, changed: &[PathBuf], removed: &[PathBuf]) {
+        if !self.enabled {
+            return;
+        }
         let changed: Vec<PathBuf> = changed.iter().filter_map(|p| self.normalize(p)).collect();
         let removed: Vec<PathBuf> = removed.iter().filter_map(|p| self.normalize(p)).collect();
         if !removed.is_empty() {
@@ -449,6 +460,9 @@ impl ProjectIndex {
 
     /// Refreshes ignore matchers and indexed entries in the affected subtrees.
     pub fn ignore_rules_changed(&self, dirs: &[PathBuf]) {
+        if !self.enabled {
+            return;
+        }
         let filter = self.shared.filter();
         let mut affected = Vec::new();
         for dir in dirs {
@@ -456,7 +470,11 @@ impl ProjectIndex {
             let path = dunce::canonicalize(&path).unwrap_or(path);
             for root in filter.roots() {
                 if path.starts_with(root) {
-                    affected.push(path.clone());
+                    // A watcher may report a .gitignore under an index-only exclusion.
+                    // A walk starting there would never visit the excluded ancestor.
+                    if path == root || !filter.is_excluded(&path, true) {
+                        affected.push(path.clone());
+                    }
                     break;
                 }
                 if root.starts_with(&path) {

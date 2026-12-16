@@ -176,7 +176,7 @@ function PageHost({
         {scope === "project" && (
           <div className={styles.scopeNote}>
             <Icon name="info" size={14} />
-            <T>Saved to .omniterm/settings.toml in this project; overrides the global value.</T>
+            <T>Saved in OmniTerm’s workspace database; overrides the global value.</T>
           </div>
         )}
         {globalNote && (

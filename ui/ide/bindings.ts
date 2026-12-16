@@ -5177,7 +5177,7 @@ uiMode: string | null } |
 /**  The UI may stop it with `cancel_task(id)` (see [`crate::task`]). */
 cancellable: boolean } | 
 /**  Project indexing state changed (dumb mode on/off). */
-{ type: "indexState"; indexing: boolean; files: number; symbols: number } | 
+{ type: "indexState"; indexing: boolean; files: number; symbols: number; task: TaskId | null } |
 /**  Git status / branch information should be refreshed. */
 { type: "vcsChanged"; root: IpcPath } | { type: "languageServer"; server: ServerId; name: string; status: ServerStatus; message: string | null } | 
 /**  A running server lacks a capability; the UI offers the managed tool as a replacement. */
@@ -5290,11 +5290,13 @@ export type IndexEntry = {
 
 /**
  *  The project index: which files' symbols it extracts and when its first scan
- *  starts. Read when a project opens; a change applies after reopening it.
+ *  starts. Exclusion edits also reach the open index.
  */
 export type IndexSettings = {
 	/**  Off: nothing is scanned or persisted, and Go to File / Go to Symbol find nothing. */
 	enabled?: boolean,
+	/**  Extra globs skipped by the index and normal project searches, not hidden in the file tree. */
+	exclude?: string[],
 	/**
 	 *  Language ids whose symbols are extracted; other files are still listed by
 	 *  name. [`ALL_SYMBOL_LANGUAGES`] (`"*"`) extracts every language's.

@@ -334,7 +334,7 @@
 .checkProblemLink:hover {
   text-decoration: underline;
 }
-/* The Commit tab's project choice (several repositories): a collapsible list, one radio per changed project. */
+/* The Commit tab's project choice (several repositories): a collapsible list, one radio per workspace repository. */
 .projectPicker {
   flex: none;
   display: flex;

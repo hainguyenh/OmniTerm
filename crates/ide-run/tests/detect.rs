@@ -911,8 +911,8 @@ fn go_default_build_output_is_ignored_by_version_control() {
     let mut config = detect(dir.path()).into_iter().find(|c| c.kind == "go" && !c.is_test).unwrap();
     config.extras.params.insert("goKind".into(), "package".into());
     assert!(ide_run::go::plan(dir.path(), &config).unwrap().is_some());
-    let ignore = fs::read_to_string(dir.path().join(".omniterm/.gitignore")).unwrap();
-    assert!(ignore.lines().any(|l| l == "/bin/"), "{ignore}");
+    assert!(!dir.path().join(".omniterm").exists());
+    assert!(ide_core::workspace_state::directory(dir.path()).unwrap().join("bin").is_dir());
 }
 
 #[test]

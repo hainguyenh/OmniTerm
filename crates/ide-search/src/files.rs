@@ -43,7 +43,7 @@ pub fn scope_files(
             on_disk.push(path);
         }
     }
-    walk_files(&on_disk, false, || {
+    walk_files(&on_disk, false, Some((root, mask)), || {
         let found = &found;
         let keep = &keep;
         Box::new(move |path| {

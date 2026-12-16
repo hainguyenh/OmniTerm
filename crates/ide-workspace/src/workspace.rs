@@ -1,9 +1,9 @@
 //! Explicit workspaces reference project folders without changing them.
-//! Attaching folders writes only the primary project's `.omniterm/` directory.
+//! Attachments are private database records; legacy files remain untouched.
+use ide_core::workspace_state;
 use ide_core::{IdeError, IdeResult};
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 pub const FILE: &str = ".omniterm/workspace.json";
@@ -42,11 +42,10 @@ impl Workspace {
     }
 
     pub fn load(root: &Path) -> IdeResult<Option<Self>> {
-        let bytes = match std::fs::read(root.join(FILE)) {
-            Ok(bytes) => bytes,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(e.into()),
-        };
+        let Some(bytes) = workspace_state::load(root, FILE)? else { return Ok(None) };
+        if bytes.is_empty() && workspace_state::get(root, FILE)?.is_some() {
+            return Ok(None);
+        }
         let mut workspace: Self =
             serde_json::from_slice(&bytes).map_err(|e| IdeError::invalid(format!("Invalid workspace: {e}")))?;
         if workspace.version != 1 {
@@ -97,13 +96,7 @@ impl Workspace {
         std::fs::create_dir_all(&root)?;
         let workspace = Self { version: 1, name, projects };
         let bytes = serde_json::to_vec_pretty(&workspace).map_err(|e| IdeError::internal(e.to_string()))?;
-        let file = root.join(FILE);
-        std::fs::create_dir_all(file.parent().expect("workspace metadata directory"))?;
-        if create {
-            std::fs::OpenOptions::new().write(true).create_new(true).open(file)?.write_all(&bytes)?;
-        } else {
-            ide_vfs::write_atomic(&file, &bytes)?;
-        }
+        workspace_state::put(&root, FILE, &bytes, create)?;
         Ok(workspace)
     }
 }
@@ -137,9 +130,12 @@ fn normalize_projects(root: &Path, projects: Vec<PathBuf>) -> IdeResult<Vec<Path
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => path,
             _ => return Err(IdeError::invalid(format!("Project folder does not exist: {}", path.display()))),
         };
-        if path != root && path.join(FILE).exists() {
-            let mut nested: Workspace = serde_json::from_slice(&std::fs::read(path.join(FILE))?)
-                .map_err(|e| IdeError::invalid(format!("Invalid workspace: {e}")))?;
+        if path != root
+            && let Some(bytes) = workspace_state::load(&path, FILE)?
+            && !bytes.is_empty()
+        {
+            let mut nested: Workspace =
+                serde_json::from_slice(&bytes).map_err(|e| IdeError::invalid(format!("Invalid workspace: {e}")))?;
             let primary = nested.projects.first().map(|p| if p.is_absolute() { p.clone() } else { path.join(p) });
             if let Some(primary) = primary.and_then(|p| dunce::canonicalize(p).ok()) {
                 nested.projects[0] = primary;
@@ -163,13 +159,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn attachment_updates_do_not_touch_legacy_files_or_ignore_rules() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(tmp.path()).unwrap();
+        let project = root.join("project");
+        std::fs::create_dir(&project).unwrap();
+        let legacy = root.join(FILE);
+        std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+        let initial =
+            serde_json::to_vec(&Workspace { version: 1, name: "Legacy".into(), projects: vec![root.clone()] }).unwrap();
+        std::fs::write(&legacy, &initial).unwrap();
+        std::fs::write(root.join(".gitignore"), "personal-rule").unwrap();
+        assert_eq!(Workspace::load(&root).unwrap().unwrap().name, "Legacy");
+        let saved = Workspace::save(&root, "Updated", vec![root.clone(), project], false).unwrap();
+        assert_eq!(Workspace::load(&root).unwrap(), Some(saved));
+        workspace_state::put(&root, FILE, &[], false).unwrap();
+        assert!(Workspace::load(&root).unwrap().is_none());
+        Workspace::attach(&root, "New", vec![root.clone()]).unwrap();
+        assert_eq!(std::fs::read(legacy).unwrap(), initial);
+        assert_eq!(std::fs::read_to_string(root.join(".gitignore")).unwrap(), "personal-rule");
+        assert!(!root.join(".omniterm/.gitignore").exists());
+    }
+
+    #[test]
     fn update_cannot_turn_a_container_into_an_attachment() {
         let tmp = tempfile::tempdir().unwrap();
         let root = dunce::canonicalize(tmp.path()).unwrap();
         Workspace::save(&root, "Container", vec![], true).unwrap();
-        let before = std::fs::read(root.join(FILE)).unwrap();
+        let before = workspace_state::get(&root, FILE).unwrap().unwrap();
         assert!(Workspace::save(&root, "Attached", vec![root.clone()], false).is_err());
-        assert_eq!(std::fs::read(root.join(FILE)).unwrap(), before);
+        assert_eq!(workspace_state::get(&root, FILE).unwrap().unwrap(), before);
     }
 
     #[test]
@@ -231,9 +250,9 @@ mod tests {
         std::fs::create_dir(&project).unwrap();
         let root = tmp.path().join("workspace");
         Workspace::save(&root, "Workspace", vec![project.clone()], true).unwrap();
-        let before = std::fs::read(root.join(FILE)).unwrap();
+        let before = workspace_state::get(&root, FILE).unwrap().unwrap();
         assert!(Workspace::save(&root, "Changed", vec![tmp.path().join("missing")], false).is_err());
-        assert_eq!(std::fs::read(root.join(FILE)).unwrap(), before);
+        assert_eq!(workspace_state::get(&root, FILE).unwrap().unwrap(), before);
         std::fs::remove_dir(project).unwrap();
         assert_eq!(Workspace::load(&root).unwrap().unwrap().projects.len(), 1);
         let missing = Workspace::load(&root).unwrap().unwrap().projects;

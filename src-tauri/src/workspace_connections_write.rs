@@ -1,5 +1,4 @@
-//! Saving and deleting the SSH and Remote Desktop profiles of a workspace, in the same
-//! `<folder>/.omniterm/connections.json` files `workspace_connections` reads.
+//! Save and delete workspace profiles in private application storage.
 //!
 //! **No credential is ever written:** `Connection` has no password field. The user types a
 //! password at the server's own prompt. Every field is validated here, not in the webview: the
@@ -7,10 +6,8 @@
 //! as an option.
 
 use crate::connections::Connection;
-use crate::safepath;
 use crate::workspace::find_workspace;
 use crate::workspace_connections::{read_at, WorkspaceConnectionsFile};
-use std::fs;
 use tauri::{AppHandle, Runtime};
 
 #[cfg(test)]
@@ -96,10 +93,13 @@ pub(crate) fn validated(connection: Connection) -> Result<Connection, String> {
 }
 
 fn write_at(folder_path: &str, connections: Vec<Connection>) -> Result<(), String> {
-    let dir = safepath::safe_subdir(folder_path, ".omniterm", true)?;
+    let root = std::path::Path::new(folder_path);
+    if !root.is_absolute() || !root.is_dir() {
+        return Err("Workspace folder does not exist.".to_string());
+    }
     let json = serde_json::to_string_pretty(&WorkspaceConnectionsFile { connections })
         .map_err(|error| error.to_string())?;
-    fs::write(dir.join("connections.json"), json)
+    ide_core::workspace_state::put(root, "connections.json", json.as_bytes(), false)
         .map_err(|error| format!("Cannot save workspace connections: {error}"))
 }
 

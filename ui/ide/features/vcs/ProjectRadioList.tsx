@@ -20,8 +20,9 @@ const CONTENT_MIN_SIZE = "80px";
 export interface ProjectRadioListProps {
   /** The projects (repository roots) to choose among, in order. */
   repos: readonly string[];
-  /** The chosen one. */
-  target: string;
+  /** No target when all projects are clean in the Commit panel. */
+  target: string | null;
+  isDisabled?: (repo: string) => boolean;
   onChoose: (repo: string) => void;
   collapsed: boolean;
   onCollapsedChange: (collapsed: boolean) => void;
@@ -45,6 +46,7 @@ export interface ProjectRadioListProps {
 export function ProjectRadioList({
   repos,
   target,
+  isDisabled,
   onChoose,
   collapsed,
   onCollapsedChange,
@@ -70,7 +72,7 @@ export function ProjectRadioList({
       <Icon name={collapsed ? "chevron-right" : "chevron-down"} size={12} />
       <span className={styles.projectHeaderTitle}>{tx("Projects")}</span>
       <span className={styles.count}>{repos.length}</span>
-      {collapsed && <span className={styles.projectHeaderTarget}>{repoLabel(target, projectRoot)}</span>}
+      {collapsed && target && <span className={styles.projectHeaderTarget}>{repoLabel(target, projectRoot)}</span>}
     </button>
   );
   const list = (
@@ -88,6 +90,7 @@ export function ProjectRadioList({
             key={repo}
             name={name}
             checked={repo === target}
+            disabled={isDisabled?.(repo)}
             onChange={() => onChoose(repo)}
             className={styles.projectChoice}
             label={

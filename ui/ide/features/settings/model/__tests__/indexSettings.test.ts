@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_LANGUAGES, validateLanguages } from "@/platform/languageSettings";
-import { DEFAULT_INDEX, parseLanguageList, validateIndex } from "../indexSchema";
+import { addBuildExcludes, BUILD_EXCLUDES, DEFAULT_INDEX, parseLanguageList, validateIndex } from "../indexSchema";
 import { validateSettings } from "../schema";
 import { INDEXING_PAGE } from "../../pages/indexing";
 import { optionLabels } from "../../pages/registry";
@@ -16,6 +16,7 @@ describe("index settings", () => {
   it("keep valid values and clamp or drop the rest", () => {
     expect(validateIndex({ enabled: false, symbolLanguages: [" rust ", "", 3, "*"], scanDelayMs: 999_999 })).toEqual({
       enabled: false,
+      exclude: [...BUILD_EXCLUDES],
       symbolLanguages: ["rust", "*"],
       scanDelayMs: 60_000,
     });
@@ -23,6 +24,18 @@ describe("index settings", () => {
       ...DEFAULT_INDEX,
       scanDelayMs: 0,
     });
+  });
+
+  it("lets users edit, clear and reapply the template without replacing existing patterns", () => {
+    expect(DEFAULT_INDEX.exclude).toEqual(expect.arrayContaining(["**/target", "**/node_modules", "**/dist"]));
+    const custom = validateSettings({ index: { exclude: [" local ", 3, "", "**/target"] }, files: { exclude: ["mine"] } });
+    expect(custom.index.exclude).toEqual(["local", "**/target"]);
+    expect(custom.files.exclude).toEqual(["mine"]);
+    expect(validateIndex({ exclude: [] }).exclude).toEqual([]);
+    expect(validateIndex({ exclude: false }).exclude).toEqual(BUILD_EXCLUDES);
+    const merged = addBuildExcludes(custom.index.exclude);
+    expect(merged).toEqual(["local", ...BUILD_EXCLUDES]);
+    expect(addBuildExcludes(merged)).toEqual(merged);
   });
 
   it("parse a typed language list without blanks or repeats", () => {
@@ -39,7 +52,7 @@ describe("index settings", () => {
 
   it("are edited on the Indexing page, found by search", () => {
     const keys = (INDEXING_PAGE.sections ?? []).flatMap((s) => s.options.map((o) => ("key" in o ? o.key : o.label)));
-    expect(keys).toEqual(["index.enabled", "Extract symbols for", "index.scanDelayMs", "languages.serverIdleMinutes"]);
+    expect(keys).toEqual(["index.enabled", "Index exclusions", "Extract symbols for", "index.scanDelayMs", "languages.serverIdleMinutes"]);
     expect(optionLabels(INDEXING_PAGE.id)).toContain("Stop an idle language server after");
   });
 });

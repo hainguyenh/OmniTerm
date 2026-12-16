@@ -214,7 +214,9 @@ async fn serves_projects_files_documents_search_and_runs() {
     .await
     .unwrap();
     assert_eq!(settings["deployment"]["autoUpload"], "always");
-    assert!(std::fs::read_to_string(project.join(".omniterm/settings.toml")).unwrap().contains("autoUpload"));
+    assert!(!project.join(".omniterm/settings.toml").exists());
+    let data = ide_core::workspace_state::get(&project, ".omniterm/settings.toml").unwrap().unwrap();
+    assert!(String::from_utf8(data).unwrap().contains("autoUpload"));
     invoke(&peer, "vcs_init", json!({ "dir": project })).await.unwrap();
     until("git repository", || project.join(".git").is_dir()).await;
 
