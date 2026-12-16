@@ -91,6 +91,8 @@ export interface ComposerProps {
   autoFocus?: boolean;
   /** Left of the bottom row: agent / model / mode pickers. */
   toolbar?: ReactNode;
+  /** Usage indicators wrap separately from the pickers in a narrow session. */
+  meters?: ReactNode;
   /** Right of the bottom row: send / stop buttons. */
   actions?: ReactNode;
   className?: string;
@@ -615,6 +617,7 @@ export function Composer(props: ComposerProps) {
       </div>
       <div className={styles.bar} onClick={(e) => e.stopPropagation()}>
         <div className={styles.toolbar}>{props.toolbar}</div>
+        {props.meters}
         <div className={styles.actions}>
           <IconButton
             icon="paperclip"

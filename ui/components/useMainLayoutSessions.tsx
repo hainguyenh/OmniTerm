@@ -11,7 +11,7 @@ import { showSessionTab } from '../workbench/sessions/sessionTabActions'
 import { useSessionRecoveryState } from '../hooks/useSessionRecoveryState'
 
 export function useMainLayoutSessions(base: ReturnType<typeof useMainLayoutBase>) {
-  const { onActiveTerminalChange, layoutMode, setLayoutMode, activeTabs = [], setActiveTabs = () => {}, viewGroups = [], ephemeralConns = [], setEphemeralConns = () => {}, panes = [], setPanes = () => {}, focusedPane = 0, setFocusedPane = () => {}, activeTabId, setPendingCloseTabIds = () => {}, skipCloseConfirmRef, statuses = {}, setStatuses = () => {}, setReconnectKeys = () => {}, setLatencies = () => {}, detached = {}, setDetached = () => {}, poppedOut = {}, setPoppedOut = () => {}, setResumeMode = () => {}, setMetrics = () => {}, setConnectedAt = () => {}, setStatus = () => {}, setActivity = () => {}, activity = {}, connById = () => undefined, toggleDetach = () => {}, canDetachWindow = false, popOutTerminal = () => {}, reattachTerminal = () => {}, focusTerminal = () => {}, showAlert, showConfirm, dataMenuOpen = false, activeView, setActiveView = () => {}, editorTabs = {}, setEditorTabs = () => {}, editorDirty = {}, setEditorDirty = () => {}, previewTabId = null, setPreviewTabId = () => {}, handleConnectRef } = base
+  const { onActiveTerminalChange, layoutMode, setLayoutMode, activeTabs = [], setActiveTabs = () => {}, viewGroups = [], ephemeralConns = [], setEphemeralConns = () => {}, panes = [], setPanes = () => {}, focusedPane = 0, setFocusedPane = () => {}, activeTabId, setPendingCloseTabIds = () => {}, statuses = {}, setStatuses = () => {}, setReconnectKeys = () => {}, setLatencies = () => {}, detached = {}, setDetached = () => {}, poppedOut = {}, setPoppedOut = () => {}, setResumeMode = () => {}, setMetrics = () => {}, setConnectedAt = () => {}, setStatus = () => {}, setActivity = () => {}, activity = {}, connById = () => undefined, toggleDetach = () => {}, canDetachWindow = false, popOutTerminal = () => {}, reattachTerminal = () => {}, focusTerminal = () => {}, showAlert, showConfirm, dataMenuOpen = false, activeView, setActiveView = () => {}, editorTabs = {}, setEditorTabs = () => {}, editorDirty = {}, setEditorDirty = () => {}, previewTabId = null, setPreviewTabId = () => {}, handleConnectRef } = base
 
   const { clearPendingRestore, retryRestore, markRestoreReady, markRestoreFailed, restoreOutcomes } = useSessionRecoveryState({
     activeTabs,
@@ -153,7 +153,7 @@ export function useMainLayoutSessions(base: ReturnType<typeof useMainLayoutBase>
   const closeTabs = (sessionIds: string[], skipConfirm = false, sessionAlreadyClosed = false) => {
       if (sessionIds.length === 0)
           return;
-      if (!skipConfirm && !skipCloseConfirmRef.current) {
+      if (!skipConfirm) {
           const needsConfirm = sessionIds.some(id => {
               if (editorTabs[id])
                   return false;

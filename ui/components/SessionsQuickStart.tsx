@@ -2,20 +2,30 @@ import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Workspace } from '../domain'
 
+import { useChatProfiles } from '../ide/features/agents/chatProfiles'
+import type { ChatProfileSelection } from '../ide/features/agents/profileIdentity'
 import { Icon } from '../ide/ui'
+import { showContextMenu } from '../ide/ui/Menu'
 import { folderKey, recordAgentLaunch, useRecentLaunches } from '../utils/recentAgentLaunches'
 import { QUICK_START_AGENTS, type QuickStartProject } from '../utils/sessionQuickStart'
-import { useClaudeProfiles } from '../utils/useClaudeProfiles'
+import { claudeProfilesForMenu, useClaudeProfiles } from '../utils/useClaudeProfiles'
+import { useLaunchModePicker } from '../workbench/sessions/LaunchModePicker'
+import { launchAgent } from '../workbench/sessions/agentLauncher'
+import { launchProfiles } from '../workbench/sessions/launchProfiles'
+import { agentChatMenuItems, claudeProfileMenuItems } from '../workbench/sessions/sessionRowMenu'
 import { useQuickStartProject } from '../workbench/sessions/useQuickStartProject'
 import { SESSIONS_ICON } from '../workbench/shellIcons'
 
 import { QuickStartProjectSelect } from './QuickStartProjectSelect'
+import { Tooltip } from './Tooltip'
 
 interface SessionsQuickStartProps {
   workspaces: readonly Workspace[]
   /** `project` is null when the workspace has no folders; the session then opens in the default place. */
   onStart: (project: QuickStartProject | null, command: string | null) => void
   onClose: () => void
+  /** Show the searchable project list immediately in the Sessions header popup. */
+  expandProjects?: boolean
   /** The current workspace: only its projects are offered (all workspaces' when it has none). */
   workspaceId?: string | null
   /** Start in this folder: the project list is left out ("Start agent here…" of the Project view). */
@@ -46,11 +56,13 @@ function popupPosition(at: { x: number; y: number } | null | undefined): { left:
  * then the agent or the plain terminal to start in it.
  */
 export const SessionsQuickStart: React.FC<SessionsQuickStartProps> = ({
-  workspaces, onStart, onClose, workspaceId, project: fixedProject, onAddProject, at,
+  workspaces, onStart, onClose, workspaceId, project: fixedProject, onAddProject, at, expandProjects,
 }) => {
   const { projects, project: chosenProject, choose: setProjectKey } = useQuickStartProject(workspaces, workspaceId)
   const ref = useRef<HTMLDivElement>(null)
+  const { mode, picker } = useLaunchModePicker()
   const claudeProfiles = useClaudeProfiles()
+  const chatProfiles = useChatProfiles()
   const [profileMenu, setProfileMenu] = useState(false)
   // Measured once: a new anchor remounts the popup (see QuickStartOverlay).
   const [position] = useState(() => popupPosition(at))
@@ -61,9 +73,10 @@ export const SessionsQuickStart: React.FC<SessionsQuickStartProps> = ({
     const target = projects.find(item => item.key === folderKey(launch.cwd))
     return target ? [{ command: launch.command, project: target }] : []
   })
-  const start = (target: QuickStartProject | null, command: string | null) => {
-    if (command && target) recordAgentLaunch(command, target.cwd)
-    onStart(target, command)
+  const start = (target: QuickStartProject | null, command: string | null, profile?: ChatProfileSelection) => {
+    // Recents are shell commands, not account-bound chat launches.
+    if (command && target && profile == null) recordAgentLaunch(command, target.cwd)
+    launchAgent(target, command, onStart, mode, profile)
     onClose()
   }
 
@@ -119,7 +132,7 @@ export const SessionsQuickStart: React.FC<SessionsQuickStartProps> = ({
           <div className="px-2 pb-0.5 pt-1.5 text-[11.5px] text-[var(--fg-muted)]">Project</div>
           {projects.length === 0 && <div className="px-2 py-1 text-[var(--fg-muted)]">No project folders</div>}
           {projects.length > 0 && (
-            <QuickStartProjectSelect projects={projects} value={project?.key ?? null} onChange={setProjectKey} />
+            <QuickStartProjectSelect projects={projects} value={project?.key ?? null} onChange={setProjectKey} initiallyOpen={expandProjects} />
           )}
           {onAddProject && (
             <button type="button" className={row} onClick={() => { onAddProject(); onClose() }}>
@@ -130,9 +143,38 @@ export const SessionsQuickStart: React.FC<SessionsQuickStartProps> = ({
           <div className="mx-1.5 my-1 h-px bg-[var(--border-strong)]" />
         </>
       )}
-      <div className="px-2 pb-1 pt-1.5 text-[11.5px] text-[var(--fg-muted)]">
-        {project ? `Start in ${project.label}` : 'Start'}
+      <div className="flex items-center gap-2 px-2 pb-1 pt-1.5 text-[11.5px] text-[var(--fg-muted)]">
+        <span className="flex-1 truncate">{project ? `Start in ${project.label}` : 'Start'}</span>
+        {project && (
+          <Tooltip content="Start a new AI agent session">
+            <button
+              type="button"
+              aria-haspopup="menu"
+              aria-description="Start a new AI agent session"
+              className="inline-flex items-center gap-1 rounded px-1 text-[var(--fg)] hover:bg-[var(--bg-hover)]"
+              onClick={(event) => {
+                const rect = event.currentTarget.getBoundingClientRect()
+                onClose()
+                showContextMenu({ x: rect.left, y: rect.bottom }, agentChatMenuItems(project, onStart, false, chatProfiles, claudeProfiles))
+              }}
+              onContextMenu={(event) => {
+                event.preventDefault()
+                const at = { x: event.clientX, y: event.clientY }
+                onClose()
+                if (mode === 'chat') {
+                  showContextMenu(at, agentChatMenuItems(project, onStart, false, chatProfiles, claudeProfiles))
+                } else {
+                  void claudeProfilesForMenu().then(profiles => showContextMenu(at, claudeProfileMenuItems(project, onStart, profiles)))
+                }
+              }}
+            >
+              AI Session
+              <Icon name="chevron-down" size={12} />
+            </button>
+          </Tooltip>
+        )}
       </div>
+      {picker}
       <div className="flex flex-wrap gap-1.5 px-2 pb-2">
         {QUICK_START_AGENTS.map(agent => {
           const button = (
@@ -147,8 +189,8 @@ export const SessionsQuickStart: React.FC<SessionsQuickStartProps> = ({
               {agent.label}
             </button>
           )
-          // Hovering Claude offers the profiles found on this machine; clicking it starts the default.
-          if (agent.id !== 'claude' || claudeProfiles.length < 2) return button
+          const choices = launchProfiles(agent, mode, claudeProfiles, chatProfiles)
+          if (choices.length < 2) return button
           return (
             <div
               key={agent.id}
@@ -162,15 +204,15 @@ export const SessionsQuickStart: React.FC<SessionsQuickStartProps> = ({
               {profileMenu && (
                 <div
                   role="menu"
-                  aria-label="Claude profiles"
+                  aria-label={`${agent.label} profiles`}
                   className="absolute left-0 top-full z-10 flex min-w-[180px] flex-col rounded-md border border-[var(--border-popup)] bg-[var(--bg-popup)] p-1 shadow-[0_8px_24px_#0006]"
                 >
-                  {claudeProfiles.map(choice => (
+                  {choices.map(choice => (
                     <button
-                      key={choice.command}
+                      key={choice.profile ? JSON.stringify([choice.profile.profileId, choice.profile.profileBindingKey]) : choice.command}
                       type="button"
                       role="menuitem"
-                      onClick={() => start(project, choice.command)}
+                      onClick={() => start(project, choice.command, choice.profile)}
                       className={row}
                     >
                       {choice.label}

@@ -11,6 +11,7 @@ import type {
   AgentUsage,
 } from "@/bindings";
 import { tx } from "@/platform/i18n";
+import { contextWindow } from "./wrapperUsage";
 
 export interface FileRef {
   /** Absolute path (in the task's directory). */
@@ -194,7 +195,8 @@ export function modeIcon(mode: string): string {
   if (m.includes("bypass") || m === "yolo" || m.includes("fullaccess") || m === "dangerous") return "unlock";
   if (m.includes("readonly") || m === "ask" || m === "chat") return "eye";
   if (m.includes("edit") || m === "code") return "edit";
-  if (m === "auto" || m === "agent" || m.includes("autopilot")) return "run";
+  if (m === "auto") return "agent-auto";
+  if (m === "agent" || m.includes("autopilot")) return "run";
   return "lock";
 }
 
@@ -229,8 +231,9 @@ export function retryParts(r: AgentRetry, now: number): { attempt: string; wait:
 }
 
 export function usageLabel(u: AgentUsage): { short: string; detail: string } {
-  const pct = Math.min(100, Math.round((u.used / u.size) * 100));
-  return { short: `${pct}%`, detail: tx`${tokens(u.used)} / ${tokens(u.size)} tokens` };
+  const size = contextWindow(u);
+  const pct = Math.min(100, Math.round((u.used / size) * 100));
+  return { short: `${pct}%`, detail: tx`${tokens(u.used)} / ${tokens(size)} tokens` };
 }
 
 /** The usage-limit windows agents report, by the name they give them; others show that name. */

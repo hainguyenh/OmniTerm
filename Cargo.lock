@@ -4233,6 +4233,7 @@ checksum = "3d3067d79b975e8844ca9eb072e16b31c3c1c36928edf9c6789548c524d0d954"
 name = "ide-agent"
 version = "0.2.0"
 dependencies = [
+ "blake3",
  "dunce",
  "encoding_rs",
  "ide-core",
@@ -4241,6 +4242,7 @@ dependencies = [
  "ide-tools",
  "ide-vcs",
  "ide-vfs",
+ "omniterm-core",
  "parking_lot",
  "serde",
  "serde_json",
@@ -4251,6 +4253,7 @@ dependencies = [
  "tracing",
  "uuid",
  "which",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

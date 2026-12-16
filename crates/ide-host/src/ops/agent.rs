@@ -5,8 +5,8 @@ use crate::Host;
 use crate::rpc::Dispatcher;
 use ide_agent::registry::{AgentRegistry, RegistryPaths};
 use ide_agent::{
-    AgentChange, AgentCommand, AgentEntry, AgentEvent, AgentProbe, AgentPrompt, AgentProvider, AgentQueued, AgentTask,
-    ExternalSession, McpScope, McpServer, McpServerInput, NewAgentTask,
+    AgentChange, AgentChatProfile, AgentCommand, AgentEntry, AgentEvent, AgentProbe, AgentPrompt, AgentProvider,
+    AgentQueued, AgentTask, ExternalSession, McpScope, McpServer, McpServerInput, NewAgentTask,
 };
 use ide_core::error::ErrorKind;
 use ide_core::{IdeError, IdeEvent, IdeResult, IpcPath, RequestId, SharedSink, TaskId};
@@ -200,7 +200,19 @@ pub fn import_session(
     host.project(window)?.agents.import_session(&provider, &session_id, config_dir.as_deref())
 }
 
-pub async fn create(host: &Host, window: &str, mut request: NewAgentTask) -> IdeResult<AgentTask> {
+pub async fn chat_profiles(host: &Host, window: &str) -> IdeResult<Vec<AgentChatProfile>> {
+    host.require_trust(window)?;
+    let project = host.project(window)?;
+    host.blocking(move || Ok(project.agents.chat_profiles())).await
+}
+
+pub async fn create(
+    host: &Host,
+    window: &str,
+    mut request: NewAgentTask,
+    profile_id: Option<String>,
+    profile_binding_key: Option<String>,
+) -> IdeResult<AgentTask> {
     host.require_trust(window)?;
     let project = host.project(window)?;
     let root = project.root.clone();
@@ -208,7 +220,7 @@ pub async fn create(host: &Host, window: &str, mut request: NewAgentTask) -> Ide
     request.project_root = Some(IpcPath(
         host.blocking(move || validate_project_root(&root, requested.as_ref().map(|p| p.0.as_path()))).await?,
     ));
-    project.agents.create(request).await
+    project.agents.create_with_profile(request, profile_id, profile_binding_key).await
 }
 
 /// Sends a message; while the agent works it is queued, or with `now` it interrupts the turn.
@@ -226,6 +238,12 @@ pub fn unqueue(host: &Host, window: &str, task: String, queued: String) -> IdeRe
 pub fn send_queued_now(host: &Host, window: &str, task: String, queued: String) -> IdeResult<()> {
     host.require_trust(window)?;
     host.project(window)?.agents.send_queued_now(&task, &queued)
+}
+
+/// Holds or resumes prompt dispatch for a single task.
+pub fn set_paused(host: &Host, window: &str, task: String, paused: bool) -> IdeResult<()> {
+    host.require_trust(window)?;
+    host.project(window)?.agents.set_paused(&task, paused)
 }
 
 /// Changes a session setting (model, mode, thinking effort…).
@@ -260,6 +278,24 @@ pub fn cancel(host: &Host, window: &str, task: String, subagent: Option<String>)
 /// Stops one of the task's background tasks.
 pub async fn stop_background(host: &Host, window: &str, task: String, background: String) -> IdeResult<()> {
     host.project(window)?.agents.stop_background(&task, &background).await
+}
+
+/// Stop only the selected live subagent.
+pub async fn stop_subagent(host: &Host, window: &str, task: String, subagent: String) -> IdeResult<()> {
+    host.require_trust(window)?;
+    host.project(window)?.agents.stop_subagent(&task, &subagent).await
+}
+
+/// Send directly to a live child session.
+pub async fn message_subagent(
+    host: &Host,
+    window: &str,
+    task: String,
+    subagent: String,
+    message: String,
+) -> IdeResult<()> {
+    host.require_trust(window)?;
+    host.project(window)?.agents.message_subagent(&task, &subagent, message).await
 }
 
 /// Answers a permission request; `option: None` cancels it.
@@ -416,7 +452,10 @@ pub(crate) fn register(d: &mut Dispatcher) {
     d.add("agent_mcp_import", |c| async move { mcp_import(&c.host, &c.window) });
     d.add("agent_commands", |c| async move { commands(&c.host, &c.window, c.arg("provider")?, c.arg("task")?).await });
     d.add("agent_entries", |c| async move { entries(&c.host, &c.window, c.arg("task")?, c.arg("subagent")?) });
-    d.add("agent_create", |c| async move { create(&c.host, &c.window, c.arg("request")?).await });
+    d.add("list_agent_chat_profiles", |c| async move { chat_profiles(&c.host, &c.window).await });
+    d.add("agent_create", |c| async move {
+        create(&c.host, &c.window, c.arg("request")?, c.arg("profileId")?, c.arg("profileBindingKey")?).await
+    });
     d.add("agent_external_sessions", |c| async move { external_sessions(&c.host, &c.window) });
     d.add("agent_import_session", |c| async move {
         import_session(&c.host, &c.window, c.arg("provider")?, c.arg("sessionId")?, c.arg("configDir")?)
@@ -429,6 +468,7 @@ pub(crate) fn register(d: &mut Dispatcher) {
         "agent_send_queued_now",
         |c| async move { send_queued_now(&c.host, &c.window, c.arg("task")?, c.arg("queued")?) },
     );
+    d.add("agent_set_paused", |c| async move { set_paused(&c.host, &c.window, c.arg("task")?, c.arg("paused")?) });
     d.add("agent_set_config", |c| async move {
         set_config(&c.host, &c.window, c.arg("task")?, c.arg("option")?, c.arg("value")?).await
     });
@@ -438,6 +478,12 @@ pub(crate) fn register(d: &mut Dispatcher) {
     d.add("agent_cancel", |c| async move { cancel(&c.host, &c.window, c.arg("task")?, c.arg("subagent")?) });
     d.add("agent_stop_background", |call| async move {
         stop_background(&call.host, &call.window, call.arg("task")?, call.arg("background")?).await
+    });
+    d.add("agent_stop_subagent", |c| async move {
+        stop_subagent(&c.host, &c.window, c.arg("task")?, c.arg("subagent")?).await
+    });
+    d.add("agent_message_subagent", |c| async move {
+        message_subagent(&c.host, &c.window, c.arg("task")?, c.arg("subagent")?, c.arg("message")?).await
     });
     d.add("agent_respond", |c| async move {
         respond(&c.host, &c.window, c.arg("task")?, c.arg("permission")?, c.arg("option")?)

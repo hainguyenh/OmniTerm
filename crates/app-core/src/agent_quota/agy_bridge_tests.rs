@@ -96,19 +96,6 @@ fn an_old_record_still_stands_and_a_rolled_over_window_starts_unused() {
 }
 
 #[test]
-fn prints_a_short_line_or_waits() {
-    let record = agy_usage_record(&input(), now()).expect("record");
-    assert_eq!(
-        agy_status_text(Some(&record), now()),
-        "Quota 5h 60% · wk 25%"
-    );
-    assert_eq!(
-        agy_status_text(None, now()),
-        "Quota: waiting for Antigravity"
-    );
-}
-
-#[test]
 fn the_provider_uses_the_record_without_running_the_cli() {
     let record = agy_usage_record(&input(), now())
         .expect("record")

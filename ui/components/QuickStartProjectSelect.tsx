@@ -5,6 +5,7 @@ import { filterProjects, type QuickStartProject } from '../utils/sessionQuickSta
 
 interface QuickStartProjectSelectProps {
   projects: readonly QuickStartProject[]
+  initiallyOpen?: boolean
   /** The chosen project's key. */
   value: string | null
   onChange: (key: string) => void
@@ -31,10 +32,10 @@ function ProjectRow({ project }: { project: QuickStartProject }) {
  * The quick start's project choice: a button showing the chosen project that opens a searchable
  * list, at most five rows tall with the rest scrolled.
  */
-export const QuickStartProjectSelect: React.FC<QuickStartProjectSelectProps> = ({ projects, value, onChange }) => {
-  const [open, setOpen] = useState(false)
+export const QuickStartProjectSelect: React.FC<QuickStartProjectSelectProps> = ({ projects, value, onChange, initiallyOpen = false }) => {
+  const [open, setOpen] = useState(initiallyOpen)
   const [query, setQuery] = useState('')
-  const [active, setActive] = useState(0)
+  const [active, setActive] = useState(() => Math.max(0, projects.findIndex(item => item.key === value)))
   const listRef = useRef<HTMLDivElement>(null)
   const listId = useId()
   const matches = useMemo(() => filterProjects(projects, query), [projects, query])

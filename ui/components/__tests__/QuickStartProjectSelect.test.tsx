@@ -38,6 +38,24 @@ describe('filterProjects', () => {
 })
 
 describe('QuickStartProjectSelect', () => {
+  it('opens to the chosen project initially and stays closed after the user collapses it', () => {
+    const onChange = vi.fn()
+    const picker = <QuickStartProjectSelect projects={PROJECTS} value="k-billing" onChange={onChange} initiallyOpen />
+    const view = render(picker)
+    const button = screen.getByRole('button', { name: 'Project' })
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+    const search = screen.getByRole('combobox', { name: 'Search projects' })
+    expect(search).toHaveFocus()
+    expect(search).toHaveAttribute('aria-activedescendant', screen.getByRole('option', { name: /billing/ }).id)
+    fireEvent.click(button)
+    view.rerender(<QuickStartProjectSelect projects={[...PROJECTS]} value="k-billing" onChange={onChange} initiallyOpen />)
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(button)
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' })
+    expect(onChange).toHaveBeenCalledExactlyOnceWith('k-billing')
+  })
+
   it('shows the chosen project closed and opens a list five rows tall that scrolls', () => {
     render(<Harness />)
     expect(screen.getByRole('button', { name: 'Project' }).textContent).toContain('api')

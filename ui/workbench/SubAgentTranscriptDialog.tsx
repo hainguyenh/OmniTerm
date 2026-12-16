@@ -1,9 +1,11 @@
 import { useEffect, useRef } from 'react'
 
 import { Dialog } from '../ide/ui'
+import { Toggle } from '../ide/ui/Checkbox'
 import type { SubAgentSummary } from '../utils/claudeSessionStats'
 
 import { modelWithEffort, subAgentName } from './claudeSessionFormat'
+import { TranscriptMessages } from './TranscriptMessages'
 import { useSubAgentTranscript } from './useSubAgentTranscript'
 
 /** How close to the bottom still counts as "following" the live tail. */
@@ -47,7 +49,12 @@ export function SubAgentTranscriptDialog({ agent, profileDir, sessionId, onClose
       minWidth={420}
       minHeight={260}
       buttons={[{ label: 'Close', role: 'cancel' }]}
-      footerStart={<span className="text-[11px] opacity-70">Read-only. The agent keeps running undisturbed.</span>}
+      footerStart={
+        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+          <Toggle checked={false} onChange={() => {}} label="Enable chat" disabled />
+          <span className="opacity-70">Read-only. Claude CLI transcripts have no direct messaging channel.</span>
+        </div>
+      }
     >
       <div className="flex flex-col gap-2 min-h-0" data-testid="subagent-viewer">
         <div className="text-[11px] opacity-70" data-testid="subagent-viewer-details">{details}</div>
@@ -63,9 +70,7 @@ export function SubAgentTranscriptDialog({ agent, profileDir, sessionId, onClose
           ) : view.loading ? (
             <p className="text-[12px] opacity-70">Loading…</p>
           ) : (
-            <pre className="whitespace-pre-wrap break-words font-mono text-[12px] m-0" data-testid="subagent-viewer-text">
-              {view.text || 'No messages yet.'}
-            </pre>
+            <TranscriptMessages text={view.text} />
           )}
         </div>
       </div>

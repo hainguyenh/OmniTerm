@@ -17,10 +17,12 @@ import type {
 } from "@/bindings";
 import { useProject } from "@/platform/project";
 import { defaultTaskProject } from "./project";
+import { isBoundProfile, sameDraftProfile } from "./profileIdentity";
 import { call, commands, isTauri } from "@/platform/ipc";
 import { editorService, notifications, notifyTabTitlesChanged, toolWindowService } from "@/workbench/contributions";
 import { tx } from "@/platform/i18n";
 import { confirm } from "@/workbench/messages";
+import { confirmProcessStop } from "@/platform/confirmProcessStop";
 import { bypassDefaults, canSend, emptyDraft, toPrompt, type ComposerDraft, type FileRef } from "./composerModel";
 import { withQuote } from "./conversation";
 import {
@@ -40,6 +42,8 @@ import {
 export interface Draft {
   projectRoot?: string | null;
   provider: string;
+  profileId?: string | null;
+  profileBindingKey?: string | null;
   /** Settings chosen for the next task, by option id (reset when the agent changes). */
   config: Record<string, string>;
   /** Thinking-level choices by model value for this provider. */
@@ -70,7 +74,7 @@ interface AgentsState {
   /** Scroll position and follow-output preference by conversation, shared by both hosts. */
   scrollPositions: Map<string, { top: number; stick: boolean }>;
   providers: AgentProvider[];
-  /** The usage limits each agent last reported for its account, by provider. */
+  /** Last reading by task, never reused across sessions with different accounts. */
   limits: Map<string, AgentLimit[]>;
   draft: Draft;
   composers: Map<string, ComposerDraft>;
@@ -78,6 +82,8 @@ interface AgentsState {
   lastComposer: string;
   /** First messages of past tasks, newest first (New Task page ↑). */
   history: string[];
+  /** Local activity, keyed by opaque task id. Never used to discover or authorize sessions. */
+  lastOpened: Map<string, number>;
   /** Sessions on this machine that no task holds yet (#312). */
   external: ExternalSession[];
   /** Why the external sessions could not be listed. */
@@ -94,6 +100,8 @@ interface AgentsState {
 const DRAFT_KEY = "omniterm.agents.draft.v2";
 const HISTORY_KEY = "omniterm.agents.history.v1";
 const HISTORY_SIZE = 50;
+const OPENED_KEY = "omniterm.agents.lastOpened.v1";
+const OPENED_LIMIT = 512;
 const SESSION_LOCATION_KEY = "omniterm.agents.sessionLocation.v1";
 
 function load<T>(key: string, fallback: T): T {
@@ -143,6 +151,7 @@ export const useAgents = create<AgentsState>(() => ({
   composers: new Map(),
   lastComposer: HOME,
   history: load<string[]>(HISTORY_KEY, []),
+  lastOpened: loadVisits(),
   external: [],
   externalError: null,
   focus: null,
@@ -157,7 +166,7 @@ export function updateDraft(patch: Partial<Draft>) {
   const current = useAgents.getState().draft;
   const draft = {
     ...current,
-    ...(patch.provider && patch.provider !== current.provider ? { thoughtLevels: {} } : {}),
+    ...(patch.provider && patch.provider !== current.provider ? { thoughtLevels: {}, profileId: null, profileBindingKey: null } : {}),
     ...patch,
   };
   useAgents.setState({ draft });
@@ -362,6 +371,7 @@ export function disconnect() {
     entries: new Map(),
     entryLoads: new Map(),
     changes: new Map(),
+    limits: new Map(),
     docked: null,
     lastTask: null,
     homeOpen: false,
@@ -390,11 +400,14 @@ function onEvent(e: AgentEvent) {
       tasks.delete(e.id);
       const composers = new Map(s.composers);
       composers.delete(e.id);
+      const limits = new Map(s.limits);
+      limits.delete(e.id);
       const unread = new Set(s.unread);
       unread.delete(e.id);
       useAgents.setState({
         tasks,
         composers,
+        limits,
         unread,
         ...(s.docked === e.id ? { docked: null } : {}),
       });
@@ -415,9 +428,12 @@ function onEvent(e: AgentEvent) {
       break;
     }
     case "limits": {
-      useAgents.setState({
-        limits: new Map(s.limits).set(e.provider, e.limits),
-      });
+      // Preserve report order, not task creation or last message time. The
+      // draft uses the newest report matching its exact provider and profile.
+      const limits = new Map(s.limits);
+      limits.delete(e.task);
+      limits.set(e.task, e.limits);
+      useAgents.setState({ limits });
       break;
     }
     case "entry": {
@@ -581,7 +597,32 @@ export function useAgentCommands(
   return current ? found.list : offered;
 }
 
+function loadVisits(): Map<string, number> {
+  const saved = load<unknown>(OPENED_KEY, []);
+  const visits = new Map<string, number>();
+  if (!Array.isArray(saved)) return visits;
+  const now = Date.now();
+  for (const item of saved.slice(-OPENED_LIMIT)) {
+    if (!Array.isArray(item)) continue;
+    const [id, time] = item;
+    if (typeof id === "string" && typeof time === "number" && time > 0 && time <= now) visits.set(id, time);
+  }
+  return visits;
+}
+
+function rememberVisit(task: string) {
+  const state = useAgents.getState();
+  if (!state.tasks.has(task)) return;
+  const lastOpened = new Map(state.lastOpened);
+  lastOpened.delete(task);
+  lastOpened.set(task, Date.now());
+  if (lastOpened.size > OPENED_LIMIT) lastOpened.delete(lastOpened.keys().next().value!);
+  useAgents.setState({ lastOpened });
+  save(OPENED_KEY, [...lastOpened]);
+}
+
 export function openTask(task: string) {
+  rememberVisit(task);
   if (useAgents.getState().sessionLocation === "toolWindow") {
     showDockedTask(task);
     return;
@@ -660,15 +701,21 @@ export function openTaskInEditorLocation(task: string) {
 }
 
 /** Opens the New Task page; `prompt` pre-fills it. */
-export function openHome(prompt?: string) {
+export function openHome(prompt?: string, launch?: { provider: string; projectRoot: string; profileId?: string; profileBindingKey?: string; preserveDraft?: boolean }) {
   const project = useProject.getState().project;
   useAgents.setState({ lastComposer: HOME });
-  if (project?.workspace) {
+  if (launch) {
+    const { provider, projectRoot, profileId = null, profileBindingKey = null, preserveDraft } = launch;
+    const { draft } = useAgents.getState();
+    if (!preserveDraft || draft.provider !== provider || draft.projectRoot !== projectRoot || !sameDraftProfile(draft, { profileId, profileBindingKey })) {
+      updateDraft({ provider, projectRoot, profileId, profileBindingKey, config: {}, thoughtLevels: {}, base: null, isolation: "local" });
+    }
+  } else if (project?.workspace) {
     const previous = useAgents.getState().draft.projectRoot;
     const projectRoot = defaultTaskProject(project, editorService().activePath(), previous);
     updateDraft({
       projectRoot,
-      ...(projectRoot !== previous ? { base: null } : {}),
+      ...(projectRoot !== previous ? { base: null, isolation: "local", isolationChosen: false } : {}),
     });
   }
   if (prompt !== undefined) updateComposer(HOME, { text: prompt });
@@ -689,6 +736,9 @@ export async function startTask(
   const { draft, providers } = useAgents.getState();
   const composer = composerDraft(HOME);
   if (!canSend(composer)) return;
+  if (draft.profileId != null && !isBoundProfile(draft)) {
+    throw new Error(tx("That chat profile is no longer available for this agent. Select an available profile."));
+  }
   const options = draftConfig(
     providers.find((p) => p.id === draft.provider),
     draft,
@@ -702,21 +752,26 @@ export async function startTask(
     return value !== null && o.values.some((v) => v.value === value) ? [{ id: o.id, value }] : [];
   });
   const task = await call(
-    commands.agentCreate({
-      projectRoot,
-      prompt: toPrompt(composer),
-      provider: draft.provider,
-      config,
-      isolation,
-      base: isolation === "worktree" ? draft.base : null,
-    }),
+    commands.agentCreate(
+      {
+        projectRoot,
+        prompt: toPrompt(composer),
+        provider: draft.provider,
+        config,
+        isolation,
+        base: isolation === "worktree" ? draft.base : null,
+      },
+      draft.profileId ?? null,
+      draft.profileId == null ? null : draft.profileBindingKey ?? null,
+    ),
   );
   // Its events can arrive before this reply: keep the newer state they carried.
   useAgents.setState((s) => ({
     tasks: s.tasks.has(task.id) ? s.tasks : new Map(s.tasks).set(task.id, task),
     entries: new Map(s.entries).set(task.id, s.entries.get(task.id) ?? []),
   }));
-  updateDraft({ projectRoot });
+  // Isolation is a decision for one task, not a default for future starts.
+  updateDraft({ projectRoot, isolation: "local", isolationChosen: false, base: null });
   remember(composer.text.trim());
   updateComposer(HOME, emptyDraft());
   if ((await editorService().closeInput?.(HOME_KEY)) !== false) openTask(task.id);
@@ -757,6 +812,7 @@ export async function importSessionTask(
 
 /** Opens the task as an editor tab in the active pane, wherever conversations usually open. */
 export function openTaskTab(task: string) {
+  rememberVisit(task);
   useAgents.setState({ lastTask: task, homeOpen: false, lastComposer: task });
   openTaskInEditor(task);
 }
@@ -777,6 +833,8 @@ function remember(text: string) {
 export async function sendMessage(task: string, now: boolean): Promise<void> {
   const composer = composerDraft(task);
   if (!canSend(composer)) return;
+  // Even steering can fall back to interrupting a turn when the provider rejects it.
+  if (now && !(await confirmInterruption(task))) return;
   await call(commands.agentPrompt(task, toPrompt(composer), now));
   updateComposer(task, emptyDraft());
 }
@@ -814,10 +872,11 @@ function restoreComposer(task: string, text: string, images: AgentImage[]) {
 /** Waits until a running turn has stopped, so it can be dropped. */
 async function stopForEdit(task: string) {
   const busy = () => isBusy(useAgents.getState().tasks.get(task)?.status ?? "ready");
-  if (!busy()) return;
-  await cancelTask(task);
+  if (!busy()) return true;
+  if (!(await cancelTask(task))) return false;
   await settled(task);
   if (busy()) throw new Error(tx("The agent is still stopping. Try again once it has stopped."));
+  return true;
 }
 
 /**
@@ -838,7 +897,7 @@ export async function rerunFrom(task: string, turn: number, text: string, images
   )
     return false;
   try {
-    await stopForEdit(task);
+    if (!(await stopForEdit(task))) return false;
     await call(commands.agentRollback(task, turn));
     await call(commands.agentPrompt(task, { text, files: [], images }, false));
   } catch (e) {
@@ -851,7 +910,7 @@ export async function rerunFrom(task: string, turn: number, text: string, images
 /** Drops `turn` and the later turns, and puts the message back in the composer to edit. */
 export async function retractFrom(task: string, turn: number, text: string, images: AgentImage[] = []): Promise<void> {
   try {
-    await stopForEdit(task);
+    if (!(await stopForEdit(task))) return;
     const prompt = await call(commands.agentRollback(task, turn));
     // The agent only hands back the text; the images come from the message itself.
     restoreComposer(task, prompt?.text ?? text, images);
@@ -897,7 +956,10 @@ export async function editQueued(task: string, queued: string): Promise<void> {
 }
 
 export const removeQueued = (task: string, queued: string) => call(commands.agentUnqueue(task, queued));
-export const sendQueuedNow = (task: string, queued: string) => call(commands.agentSendQueuedNow(task, queued));
+export async function sendQueuedNow(task: string, queued: string) {
+  if (!(await confirmInterruption(task))) return;
+  await call(commands.agentSendQueuedNow(task, queued));
+}
 export const setTaskConfig = (task: string, option: string, value: string) =>
   call(commands.agentSetConfig(task, option, value));
 
@@ -951,9 +1013,33 @@ export function addReferences(refs: Array<{ path: string; rel: string; mention: 
 }
 
 /** Stops the task's turn, or with `subagent` only that subagent's work. */
-export const cancelTask = (task: string, subagent: string | null = null) => call(commands.agentCancel(task, subagent));
-export const stopBackgroundTask = (task: string, background: string) =>
-  call(commands.agentStopBackground(task, background));
+export async function cancelTask(task: string, subagent: string | null = null): Promise<boolean> {
+  const title = useAgents.getState().tasks.get(task)?.title || task;
+  if (!(await confirmProcessStop(subagent === null ? "agent" : "subagent", subagent ?? title))) return false;
+  try {
+    if (subagent !== null) await call(commands.agentStopSubagent(task, subagent));
+    else await call(commands.agentCancel(task, null));
+    return true;
+  } catch (error) {
+    notifications().notify({ level: "error", title: "Couldn’t stop the agent", body: String(error) });
+    return false;
+  }
+}
+
+export async function stopBackgroundTask(task: string, background: string) {
+  if (!(await confirmProcessStop("agent", background))) return;
+  await call(commands.agentStopBackground(task, background));
+}
+
+async function confirmInterruption(task: string): Promise<boolean> {
+  const current = useAgents.getState().tasks.get(task);
+  return !current || !isBusy(current.status) || confirmProcessStop("agent", current.title || task);
+}
+
+export async function changeSuspension(task: AgentTask) {
+  if (!task.paused && isBusy(task.status) && !(await confirmProcessStop("agent", task.title || task.id, "suspend"))) return;
+  await call(commands.agentSetPaused(task.id, !task.paused));
+}
 export const respond = (task: string, permission: number, option: string | null) =>
   call(commands.agentRespond(task, permission, option));
 export const unarchiveTask = (task: string) => call(commands.agentUnarchive(task));

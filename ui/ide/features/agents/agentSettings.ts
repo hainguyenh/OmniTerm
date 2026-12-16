@@ -6,6 +6,8 @@ import { useProject } from "@/platform/project";
 export type ResolvedAgentSettings = Required<AgentSettings>;
 
 export const AGENT_SETTINGS_DEFAULTS: ResolvedAgentSettings = {
+  transcriptView: "normal",
+  fullWidth: false,
   showContextUsage: true,
   showWorkTime: true,
   showUsageLimits: true,
@@ -23,7 +25,17 @@ export const AGENT_SETTINGS_DEFAULTS: ResolvedAgentSettings = {
 
 export function resolveAgentSettings(s: AgentSettings | null | undefined): ResolvedAgentSettings {
   const set = Object.fromEntries(Object.entries(s ?? {}).filter(([, v]) => v !== undefined && v !== null));
-  return { ...AGENT_SETTINGS_DEFAULTS, ...set };
+  const settings = { ...AGENT_SETTINGS_DEFAULTS, ...set };
+  switch (settings.transcriptView) {
+    case "focus":
+      return { ...settings, foldTurns: true, toolCalls: "grouped", thinking: "collapsed", expandToolOutput: false };
+    case "thinking":
+      return { ...settings, foldTurns: false, thinking: "expanded" };
+    case "verbose":
+      return { ...settings, foldTurns: false, thinking: "expanded", toolCalls: "each", expandToolOutput: true };
+    default:
+      return settings;
+  }
 }
 
 export function useAgentSettings(): ResolvedAgentSettings {

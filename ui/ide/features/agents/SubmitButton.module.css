@@ -1,4 +1,21 @@
-.submit {
+button.submit {
   width: var(--h-control);
   padding: 0;
+}
+
+/* Scope the palette to primary action tokens. Secondary Queue, disabled and
+   focus styling still come from Button; a theme may override the send pair. */
+.submit[data-agent] {
+  --bg-button-primary: var(--agent-send-background, var(--send-accent));
+  --bg-button-primary-hover: color-mix(in srgb, var(--bg-button-primary), black 10%);
+  --fg-button-primary: var(--agent-send-foreground, white);
+}
+.submit[data-agent="claude"] {
+  --button-radius: 7px;
+}
+.submit[data-agent="codex"] {
+  --button-radius: 50%;
+}
+.submit[data-agent="agy"] {
+  --button-radius: 9px;
 }

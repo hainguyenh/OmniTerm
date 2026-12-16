@@ -9,6 +9,7 @@ import {
   encodeWorkspaceSelection,
   type DefaultWorkspaceSetting,
 } from '../utils/workspaceSelection'
+import { DEFAULT_LAUNCH, setAgentViewMode, useAgentViewMode } from '../workbench/sessions/chatViewMode'
 import { Tooltip } from './Tooltip'
 import ToggleRow from './ToggleRow'
 import AttachmentsSettings from './AttachmentsSettings'
@@ -66,6 +67,7 @@ const GeneralSettings: React.FC<GeneralSettingsProps> = ({
   showAlert,
   sections = ALL_SECTIONS,
 }) => {
+  const launchMode = useAgentViewMode(DEFAULT_LAUNCH)
   const shows = (section: GeneralSettingsSection) => sections.includes(section)
   const patch = (fields: Record<string, unknown>) => {
     setAppSettings({ ...appSettings, ...fields })
@@ -204,6 +206,13 @@ const GeneralSettings: React.FC<GeneralSettingsProps> = ({
             <span>AI Agents</span>
           </div>
           <div className="flex flex-col gap-1.5">
+            <ToggleRow
+              label="Open new AI agent sessions in chat by default"
+              description="Quick start opens a new chat instead of a terminal. Named shell profiles still use a terminal."
+              checked={launchMode === 'chat'}
+              onChange={() => setAgentViewMode(DEFAULT_LAUNCH, launchMode === 'chat' ? 'terminal' : 'chat')}
+              ariaLabel="Open new AI agent sessions in chat by default"
+            />
             <label htmlFor="agent-renew-strategy" className={LABEL_CLS}>AI Agent Renew Strategy</label>
             <p className="text-[11px] text-theme-dim -mt-0.5">
               Choose action when clicking the refresh button on an active agent session.

@@ -96,9 +96,9 @@ fn the_status_line_mode_stores_the_quota_and_chains_the_earlier_line() {
     assert!(agy_usage_file(home.path()).exists());
 
     let failed = agy_statusline_output(home.path(), input, now(), &|_, _| None);
-    assert_eq!(
-        failed, "Quota 5h 0% · wk 50%\n",
-        "a failed chain shows our own line"
+    assert!(
+        failed.is_empty(),
+        "a failed chain should not add terminal output"
     );
 }
 

@@ -42,10 +42,10 @@ fn reads_the_profile_argument() {
 }
 
 #[test]
-fn stores_the_reading_and_prints_its_own_line_without_an_earlier_status_line() {
+fn stores_the_reading_and_stays_silent_without_an_earlier_status_line() {
     let dir = tempfile::tempdir().expect("temp dir");
     let output = statusline_output(dir.path(), &status_input(42.0), NOW, &no_chain);
-    assert_eq!(output, "5h 42%\n");
+    assert_eq!(output, "");
     let stored = std::fs::read_to_string(usage_file(dir.path())).expect("a stored record");
     assert!(parse_usage_record(&stored, NOW).is_some());
 }
@@ -56,7 +56,7 @@ fn keeps_the_last_record_when_the_input_has_no_rate_limits() {
     statusline_output(dir.path(), &status_input(42.0), NOW, &no_chain);
     // Before the session's first reply, the line shows what the profile reported last.
     let output = statusline_output(dir.path(), "{\"session_id\":\"s\"}", NOW, &no_chain);
-    assert_eq!(output, "5h 42%\n");
+    assert_eq!(output, "");
     let stored = std::fs::read_to_string(usage_file(dir.path())).expect("the earlier record");
     assert!(stored.contains("42"));
 }
@@ -65,11 +65,11 @@ fn keeps_the_last_record_when_the_input_has_no_rate_limits() {
 fn waits_for_the_first_reply_without_any_record() {
     let dir = tempfile::tempdir().expect("temp dir");
     let output = statusline_output(dir.path(), "{\"session_id\":\"s\"}", NOW, &no_chain);
-    assert_eq!(output, "Claude quota: waiting for the first reply\n");
+    assert_eq!(output, "");
 }
 
 #[test]
-fn shows_how_full_the_context_window_is() {
+fn keeps_context_out_of_the_terminal() {
     let dir = tempfile::tempdir().expect("temp dir");
     let input = json!({
         "context_window": { "used_percentage": 18.2 },
@@ -79,10 +79,7 @@ fn shows_how_full_the_context_window_is() {
         },
     })
     .to_string();
-    assert_eq!(
-        statusline_output(dir.path(), &input, NOW, &no_chain),
-        "ctx 18% · 5h 42% · wk 13%\n"
-    );
+    assert_eq!(statusline_output(dir.path(), &input, NOW, &no_chain), "");
 }
 
 #[test]
@@ -106,20 +103,17 @@ fn runs_the_earlier_status_line_with_the_same_input() {
 }
 
 #[test]
-fn falls_back_to_its_own_line_when_the_earlier_status_line_fails_or_prints_nothing() {
+fn stays_silent_when_the_earlier_status_line_fails_or_prints_nothing() {
     let dir = tempfile::tempdir().expect("temp dir");
     write_bridge(
         dir.path(),
         &json!({ "previousStatusLine": { "command": "broken" } }),
     );
     let input = status_input(7.0);
-    assert_eq!(
-        statusline_output(dir.path(), &input, NOW, &|_, _| None),
-        "5h 7%\n"
-    );
+    assert_eq!(statusline_output(dir.path(), &input, NOW, &|_, _| None), "");
     assert_eq!(
         statusline_output(dir.path(), &input, NOW, &|_, _| Some(" \n".into())),
-        "5h 7%\n"
+        ""
     );
 }
 

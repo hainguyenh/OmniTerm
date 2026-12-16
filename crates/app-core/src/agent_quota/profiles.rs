@@ -123,30 +123,13 @@ pub fn list_profiles(deps: &dyn ProviderDeps, platform: Platform) -> Vec<Discove
         }
     }
 
-    for entry in deps.list_dir(&home).unwrap_or_default() {
-        let Some(suffix) = entry
-            .strip_prefix(".claude-")
-            .filter(|suffix| is_profile_suffix(suffix))
-        else {
-            continue;
-        };
-        let dir = home.join(&entry);
-        if exists(deps, &dir) {
-            add_directory(&mut profiles, platform, format!("claude-{suffix}"), dir);
-        }
-    }
-
-    let profiles_dir = home.join("claude-profiles");
-    for sub in deps.list_dir(&profiles_dir).unwrap_or_default() {
-        let suffix = sub.strip_prefix("claude-").unwrap_or(&sub);
-        if !is_profile_suffix(suffix) {
-            continue;
-        }
-        let dir = profiles_dir.join(&sub);
-        if exists(deps, &dir) {
-            add_directory(&mut profiles, platform, format!("claude-{suffix}"), dir);
-        }
-    }
+    collect_profile_dirs(
+        &home,
+        platform,
+        &mut profiles,
+        |dir| deps.list_dir(dir).unwrap_or_default(),
+        |dir| exists(deps, dir),
+    );
 
     let mut sorted: Vec<DiscoveredProfile> = profiles.into_values().collect();
     sorted.sort_by(|left, right| by_name(&left.profile_name, &right.profile_name));
@@ -155,6 +138,81 @@ pub fn list_profiles(deps: &dyn ProviderDeps, platform: Platform) -> Vec<Discove
         .chain(sorted)
         .take(MAX_PROFILES)
         .collect()
+}
+
+fn collect_profile_dirs(
+    home: &Path,
+    platform: Platform,
+    profiles: &mut BTreeMap<String, DiscoveredProfile>,
+    read_dir: impl Fn(&Path) -> Vec<String>,
+    is_directory: impl Fn(&Path) -> bool,
+) {
+    for entry in read_dir(home) {
+        let Some(suffix) = entry
+            .strip_prefix(".claude-")
+            .filter(|suffix| is_profile_suffix(suffix))
+        else {
+            continue;
+        };
+        let dir = home.join(&entry);
+        if is_directory(&dir) {
+            add_directory(profiles, platform, format!("claude-{suffix}"), dir);
+        }
+    }
+
+    let profiles_dir = home.join("claude-profiles");
+    for sub in read_dir(&profiles_dir) {
+        let suffix = sub.strip_prefix("claude-").unwrap_or(&sub);
+        if !is_profile_suffix(suffix) {
+            continue;
+        }
+        let dir = profiles_dir.join(&sub);
+        if is_directory(&dir) {
+            add_directory(profiles, platform, format!("claude-{suffix}"), dir);
+        }
+    }
+}
+
+/// Directory-backed named Claude profiles for the native chat driver. Unlike the quota
+/// dashboard, this never looks up launchers or probes the CLI. The driver starts Claude
+/// directly, so a launcher by itself cannot identify its account.
+pub fn wrapper_profiles(home: &Path) -> Vec<DiscoveredProfile> {
+    let mut profiles = BTreeMap::new();
+    collect_profile_dirs(
+        home,
+        Platform::CURRENT,
+        &mut profiles,
+        |dir| {
+            std::fs::read_dir(dir)
+                .into_iter()
+                .flatten()
+                .filter_map(Result::ok)
+                .filter_map(|entry| entry.file_name().into_string().ok())
+                .collect()
+        },
+        Path::is_dir,
+    );
+    let default_dir = dunce::canonicalize(home.join(".claude")).ok();
+    let mut sorted: Vec<_> = profiles
+        .into_values()
+        .filter_map(|mut profile| {
+            if profile.profile_name["claude-".len()..]
+                .bytes()
+                .all(|b| b == b'.')
+            {
+                return None;
+            }
+            let dir = dunce::canonicalize(profile.profile_dir.as_ref()?).ok()?;
+            if Some(&dir) == default_dir.as_ref() || !dir.is_absolute() || dir.to_str().is_none() {
+                return None;
+            }
+            profile.profile_dir = Some(dir);
+            Some(profile)
+        })
+        .collect();
+    sorted.sort_by(|left, right| by_name(&left.profile_name, &right.profile_name));
+    sorted.truncate(MAX_PROFILES);
+    sorted
 }
 
 #[cfg(test)]

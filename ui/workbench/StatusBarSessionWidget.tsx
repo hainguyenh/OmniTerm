@@ -1,3 +1,4 @@
+import { confirmProcessStop } from '../ide/platform/confirmProcessStop'
 import { RotateCw, Sparkles, Unplug } from 'lucide-react'
 
 import { FrozenSessionStatus } from '../features/agent-quota/paneHosts'
@@ -52,7 +53,12 @@ export function StatusBarSessionWidget() {
         </button>
       )}
       {remote && !dead && api && (
-        <button type="button" className={action} onClick={() => api.killSession(sessionId)}>
+        <button type="button" className={action} onClick={async () => {
+          if (await confirmProcessStop('terminal', session.name, 'disconnect')) {
+            const current = useSessionBridge.getState()
+            if (current.sessions.some(item => item.id === sessionId && item.connId === session.connId)) current.api?.killSession(sessionId)
+          }
+        }}>
           <Unplug className="w-3 h-3" /> Disconnect
         </button>
       )}

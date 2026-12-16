@@ -168,7 +168,8 @@ export const commands = {
 	agentCommands: (provider: string, task: string | null) => typedError<AgentCommand[], IdeError>(__TAURI_INVOKE("agent_commands", { provider, task })),
 	/**  Entries of `task`'s conversation, or of its subagent `subagent`'s. */
 	agentEntries: (task: string, subagent: string | null) => typedError<AgentEntry[], IdeError>(__TAURI_INVOKE("agent_entries", { task, subagent })),
-	agentCreate: (request: NewAgentTask) => typedError<AgentTask, IdeError>(__TAURI_INVOKE("agent_create", { request })),
+	listAgentChatProfiles: () => typedError<AgentChatProfile[], IdeError>(__TAURI_INVOKE("list_agent_chat_profiles")),
+	agentCreate: (request: NewAgentTask, profileId: string | null, profileBindingKey: string | null) => typedError<AgentTask, IdeError>(__TAURI_INVOKE("agent_create", { request, profileId, profileBindingKey })),
 	/**  Sessions on this machine that no task holds yet, newest first (#312). */
 	agentExternalSessions: () => typedError<ExternalSession[], IdeError>(__TAURI_INVOKE("agent_external_sessions")),
 	/**
@@ -182,6 +183,8 @@ export const commands = {
 	agentUnqueue: (task: string, queued: string) => typedError<AgentQueued, IdeError>(__TAURI_INVOKE("agent_unqueue", { task, queued })),
 	/**  Sends a queued message now, interrupting the current turn. */
 	agentSendQueuedNow: (task: string, queued: string) => typedError<null, IdeError>(__TAURI_INVOKE("agent_send_queued_now", { task, queued })),
+	/**  Holds or resumes prompt dispatch for a single task. */
+	agentSetPaused: (task: string, paused: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("agent_set_paused", { task, paused })),
 	/**  Changes a session setting (model, mode, thinking effort…). */
 	agentSetConfig: (task: string, option: string, value: string) => typedError<null, IdeError>(__TAURI_INVOKE("agent_set_config", { task, option, value })),
 	/**  Copies the task's conversation into a new task, up to its first `turns` turns (all when `None`). */
@@ -201,6 +204,10 @@ export const commands = {
 	agentCancel: (task: string, subagent: string | null) => typedError<null, IdeError>(__TAURI_INVOKE("agent_cancel", { task, subagent })),
 	/**  Stops one of the task's background tasks. */
 	agentStopBackground: (task: string, background: string) => typedError<null, IdeError>(__TAURI_INVOKE("agent_stop_background", { task, background })),
+	/**  Stop only the selected live subagent. */
+	agentStopSubagent: (task: string, subagent: string) => typedError<null, IdeError>(__TAURI_INVOKE("agent_stop_subagent", { task, subagent })),
+	/**  Send directly to a live child session. */
+	agentMessageSubagent: (task: string, subagent: string, message: string) => typedError<null, IdeError>(__TAURI_INVOKE("agent_message_subagent", { task, subagent, message })),
 	/**  Answers a permission request; `option: null` cancels it. */
 	agentRespond: (task: string, permission: number, option: string | null) => typedError<null, IdeError>(__TAURI_INVOKE("agent_respond", { task, permission, option })),
 	agentArchive: (task: string) => typedError<null, IdeError>(__TAURI_INVOKE("agent_archive", { task })),
@@ -1587,6 +1594,9 @@ export type AgentBackgroundTask = {
 	/**  What it is, as the agent names it (`local_bash`, `local_agent`, `monitor`…). */
 	kind: string,
 	description: string,
+	toolUseId?: string | null,
+	command?: string | null,
+	output?: string | null,
 	/**  When the client first saw it (ms since the epoch). */
 	startedMs: number | null,
 };
@@ -1615,6 +1625,15 @@ export type AgentChange = {
 	kind: ChangeKind,
 	added: number,
 	removed: number,
+};
+
+/**  A named local configuration that the native wrapper can select; never a filesystem path. */
+export type AgentChatProfile = {
+	agent: string,
+	profileId: string,
+	/**  Proof that a named profile still identifies the same registered directory. */
+	profileBindingKey: string,
+	displayName: string,
 };
 
 export type AgentCommand = {
@@ -1664,6 +1683,16 @@ export type AgentConfigVia =
 "mode" | 
 /**  `session/set_model` (agents that report `models` instead of a model config option). */
 "model";
+
+export type AgentContext = {
+	model?: string | null,
+	autoCompactWindow?: number | null,
+	autoCompactThreshold?: number | null,
+	isAutoCompactEnabled?: boolean | null,
+	buffer?: number | null,
+	deferred?: { [key in string]: number } | null,
+	details?: { [key in string]: { [key in string]: number } } | null,
+};
 
 export type AgentCost = {
 	amount: number | null,
@@ -1726,8 +1755,8 @@ export type AgentEvent =
  *  `from` UTF-16 units of its text when the previous event for it was sent.
  */
 { type: "append"; task: string; subagent: string | null; index: number; from: number; text: string } | 
-/**  An agent reported the usage limits of its account (shared by every task of `provider`). */
-{ type: "limits"; provider: string; limits: AgentLimit[] } | 
+/**  Account limits from this task's session. Other tasks can use another profile. */
+{ type: "limits"; task: string; provider: string; limits: AgentLimit[] } |
 /**  The installed or configured agent providers changed. */
 { type: "providers" };
 
@@ -1889,6 +1918,8 @@ export type AgentSettings = AgentSettings_Serialize | AgentSettings_Deserialize;
 
 /**  Settings › Agents: what the conversation shows and how messages are sent. */
 export type AgentSettings_Deserialize = {
+	transcriptView?: TranscriptView,
+	fullWidth?: boolean,
 	/**  Context window use. */
 	showContextUsage?: boolean,
 	/**  Time the agent spent on the task. */
@@ -1922,6 +1953,8 @@ export type AgentSettings_Deserialize = {
 
 /**  Settings › Agents: what the conversation shows and how messages are sent. */
 export type AgentSettings_Serialize = {
+	transcriptView: TranscriptView,
+	fullWidth: boolean,
 	/**  Context window use. */
 	showContextUsage: boolean,
 	/**  Time the agent spent on the task. */
@@ -1984,6 +2017,10 @@ export type AgentTask = {
 	title: string,
 	/**  [`AgentProvider::id`]. */
 	provider: string,
+	/**  Named configuration, null for a known default, or absent when account identity is unknown. */
+	profileId?: string | null,
+	/**  Named directory proof, null for a known default, or absent when unknown. */
+	profileBindingKey?: string | null,
 	/**  Model the task runs on (its `model` setting), when known. */
 	model: string | null,
 	status: AgentStatus,
@@ -2005,12 +2042,20 @@ export type AgentTask = {
 	 *  user's choices applied.
 	 */
 	config: AgentConfigOption[],
+	/**  Names supplied at session start or load, not a report of connection health. */
+	sessionMcpServers?: string[] | null,
 	/**  Slash commands the agent offers. */
 	commands: AgentCommand[],
 	/**  Context window use, when the agent reports it. */
 	usage: AgentUsage | null,
 	/**  Messages waiting for the current turn to end, oldest first. */
 	queue: AgentQueued[],
+	/**  Hold new and queued prompts without ending this session. */
+	paused?: boolean,
+	/**  "quota" when the provider reported exhaustion; absent for a manual hold. */
+	pauseReason?: string | null,
+	/**  A live exhausted window has no reported reset; wait for a fresh reading. */
+	quotaBlocked?: boolean,
 	capabilities?: AgentCapabilities,
 	/**  When a [`AgentStatus::Limited`] task's limit resets (ms since the epoch), if the agent said. */
 	resetsMs?: number | null,
@@ -2031,7 +2076,11 @@ export type AgentToolDiff = {
 
 export type AgentToolStatus = "pending" | "running" | "completed" | "failed";
 
+export type TranscriptView = "normal" | "focus" | "thinking" | "verbose";
+
 export type AgentUsage = {
+	context?: AgentContext | null,
+	breakdown?: { [key in string]: number } | null,
 	/**  Tokens in the context window. */
 	used: number,
 	/**  Size of the context window. */

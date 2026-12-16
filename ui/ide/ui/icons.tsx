@@ -381,6 +381,7 @@ const ICONS = {
   info: "status/info",
   success: "status/success",
   // Run / debug
+  "agent-auto": "omniterm/general/agentAuto",
   run: "run/run",
   "test-passed": "run/testPassed",
   "test-failed": "run/testFailed",

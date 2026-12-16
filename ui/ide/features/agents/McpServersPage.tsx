@@ -1,7 +1,7 @@
 /**
  * Settings › Agents › External MCP Servers: configure, search, toggle, add, edit, remove,
  * and import MCP servers stored in OmniTerm's User (`settings.toml`) and Workspace
- * (`.omniterm/settings.toml`) settings, passed to coding agents over ACP.
+ * (OmniTerm database) settings, passed to coding agents over ACP.
  */
 import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import type { McpKeyValue, McpScope, McpServer, McpServerInput, McpTransport } from "@/bindings";
@@ -483,7 +483,7 @@ function McpServerModal({
             value={scope}
             options={[
               { value: "user", label: tx("User (Global settings)") },
-              { value: "workspace", label: tx("Workspace (.omniterm/settings.toml)") },
+              { value: "workspace", label: tx("Workspace (OmniTerm database)") },
             ]}
             onChange={(v) => setScope(v as McpScope)}
           />

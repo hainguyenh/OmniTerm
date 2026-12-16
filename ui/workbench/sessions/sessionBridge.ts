@@ -6,6 +6,8 @@ import type { SessionStatus } from '../../domain'
 export interface SessionInfo {
   id: string
   connId: string
+  /** Remount generation: reconnect can retain both tab and connection IDs. */
+  reconnectKey?: number
   name: string
   connType: string
   /** The workspace the session was opened for (its connection's, else by working folder). */

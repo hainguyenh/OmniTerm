@@ -108,6 +108,18 @@ describe('EmptyPaneLauncher', () => {
     expect(loadRecentLaunches()).toEqual([expect.objectContaining({ command: 'codex', cwd: 'D:/lib' })])
   })
 
+  it('lets a user override chat for a terminal launch without changing other sessions', () => {
+    const onStart = vi.fn()
+    publishSessions(onStart)
+    render(<EmptyPaneLauncher paneId="p" />)
+    const chat = screen.getByRole('button', { name: 'Wrapper chat' })
+    fireEvent.click(chat)
+    expect(chat.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Terminal CLI' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Codex' }))
+    expect(onStart).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ cwd: 'D:/app' }), 'codex')
+  })
+
   it('starts a plain terminal by default and moves between the choices with the arrow keys', () => {
     const onStart = vi.fn()
     publishSessions(onStart)

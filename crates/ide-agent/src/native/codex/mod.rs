@@ -214,8 +214,52 @@ fn from_codex(e: RpcError) -> ResponseError {
     }
 }
 
+fn prompt_request(session: &str, request: Value) -> (&'static str, Value) {
+    if request["input"] == json!([{"type":"text", "text":"/compact"}]) {
+        ("thread/compact/start", json!({"threadId":session}))
+    } else {
+        ("turn/start", request)
+    }
+}
+
 fn str_param<'a>(params: &'a Value, key: &str) -> Result<&'a str, ResponseError> {
     params.get(key).and_then(Value::as_str).ok_or_else(|| invalid(format!("missing {key}")))
+}
+
+/// Resolve a live descendant of exactly this root. Never steer the parent or a stale
+/// thread, including on cyclic or incomplete provider metadata.
+fn child_turn(state: &State, root: &str, child: &str) -> Result<String, ResponseError> {
+    if child.is_empty() || root == child || state.gone {
+        return Err(invalid("invalid subagent message"));
+    }
+    let mut current = child;
+    for _ in 0..state.threads.len() {
+        let Some(parent) = state.threads.get(current).and_then(|t| t.parent.as_deref()) else { break };
+        if parent == root && state.threads.get(root).is_some_and(|t| t.parent.is_none()) {
+            return state.threads[child].turn.clone().ok_or_else(|| invalid("subagent is not running"));
+        }
+        current = parent;
+    }
+    Err(invalid("subagent does not belong to this task"))
+}
+
+fn child_steer(state: &State, root: &str, child: &str, text: &str) -> Result<Value, ResponseError> {
+    if text.trim().is_empty() {
+        return Err(invalid("empty message"));
+    }
+    let turn = child_turn(state, root, child)?;
+    Ok(json!({ "threadId": child, "expectedTurnId": turn, "input": [{ "type": "text", "text": text }] }))
+}
+
+fn child_parent(thread: &Value) -> Option<&str> {
+    [
+        "/parentThreadId",
+        "/source/subAgent/thread_spawn/parent_thread_id",
+        "/source/subAgent/threadSpawn/parentThreadId",
+        "/source/sub_agent/thread_spawn/parent_thread_id",
+    ]
+    .into_iter()
+    .find_map(|key| thread.pointer(key).and_then(Value::as_str).filter(|p| !p.is_empty()))
 }
 
 impl CodexShim {
@@ -236,6 +280,22 @@ impl CodexShim {
             "session/set_config_option" => self.set_config(&params).await,
             "session/prompt" => self.prompt(&params).await,
             "_omniterm/steer" => self.steer(&params).await,
+            "_omniterm/stop_subagent" => {
+                let child = str_param(&params, "child")?;
+                let turn = child_turn(&self.state.lock(), str_param(&params, "sessionId")?, child)?;
+                self.call("turn/interrupt", json!({ "threadId": child, "turnId": turn })).await?;
+                Ok(json!({}))
+            }
+            "_omniterm/message_subagent" => {
+                let request = child_steer(
+                    &self.state.lock(),
+                    str_param(&params, "sessionId")?,
+                    str_param(&params, "child")?,
+                    str_param(&params, "message")?,
+                )?;
+                self.call("turn/steer", request).await?;
+                Ok(json!({}))
+            }
             "_omniterm/rollback" => self.rollback(&params).await,
             "session/close" => self.close(&params).await,
             _ => Err(error(codes::METHOD_NOT_FOUND, format!("unsupported method {method}"))),
@@ -431,7 +491,10 @@ impl CodexShim {
                 request["effort"] = json!(effort);
             }
         }
-        match self.call("turn/start", request).await {
+        // Codex app-server implements compaction as a dedicated turn. Never send
+        // a plain /compact prompt to the model or discard accompanying attachments.
+        let (method, request) = prompt_request(&session, request);
+        match self.call(method, request).await {
             Ok(started) => {
                 if let Some(turn) = started.pointer("/turn/id").and_then(Value::as_str) {
                     self.turn_known(&session, turn, false);
@@ -637,7 +700,19 @@ impl CodexShim {
                     t.error = params.get("error").cloned();
                 }
             }
-            "account/rateLimits/updated" => self.state.lock().rate_limits = params.get("rateLimits").cloned(),
+            "account/rateLimits/updated" => {
+                let limits = params.get("rateLimits").cloned();
+                let sessions: Vec<_> = {
+                    let mut state = self.state.lock();
+                    state.rate_limits = limits.clone();
+                    state.threads.keys().cloned().collect()
+                };
+                if let Some(update) = limits.as_ref().and_then(translate::usage_windows) {
+                    for session in sessions {
+                        self.emit(&session, update.clone());
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -751,7 +826,7 @@ impl CodexShim {
     /// A subagent thread `child` started by session `parent`: announced on the parent, with
     /// what it was asked.
     fn spawned(&self, parent: &str, child: &str, name: Option<&str>, prompt: Option<&str>, call: &str) {
-        if child.is_empty() {
+        if child.is_empty() || child == parent {
             return;
         }
         let mut state = self.state.lock();
@@ -760,6 +835,9 @@ impl CodexShim {
         }
         let cwd = state.threads.get(parent).and_then(|t| t.cwd.clone());
         let known = state.threads.contains_key(child);
+        if state.threads.get(child).is_some_and(|t| t.parent.as_deref() != Some(parent)) {
+            return;
+        }
         let t = state.threads.entry(child.to_owned()).or_default();
         t.parent = Some(parent.to_owned());
         t.cwd = t.cwd.take().or(cwd);
@@ -788,13 +866,15 @@ impl CodexShim {
 
     /// A thread codex started on its own: a subagent when its parent is a session here.
     fn thread_started(&self, thread: &Value) {
-        let (Some(id), Some(parent)) =
-            (thread.get("id").and_then(Value::as_str), thread.get("parentThreadId").and_then(Value::as_str))
-        else {
+        let (Some(id), Some(parent)) = (thread.get("id").and_then(Value::as_str), child_parent(thread)) else {
             return;
         };
-        let name = thread.get("agentNickname").or(thread.get("agentRole")).and_then(Value::as_str);
-        let known = self.state.lock().threads.contains_key(id);
+        let name = thread
+            .get("agentNickname")
+            .and_then(Value::as_str)
+            .or_else(|| thread.get("agentRole").and_then(Value::as_str))
+            .or_else(|| thread.pointer("/source/subAgent/thread_spawn/agent_nickname").and_then(Value::as_str));
+        let known = self.state.lock().threads.get(id).is_some_and(|t| t.parent.as_deref() == Some(parent));
         self.spawned(parent, id, name, None, "");
         if known && let Some(name) = name {
             self.emit(parent, json!({ "sessionUpdate": "subagent_update", "sessionId": id, "title": name }));

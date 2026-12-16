@@ -77,6 +77,7 @@ impl Harness {
             program: "claude".into(),
             args: args.clone(),
             env: Vec::new(),
+            profile_launch_binding: None,
             config_dir: Some(config_dir.clone()),
             pending_dir: pending_dir.clone(),
             cwd: cwd.clone(),
@@ -952,6 +953,209 @@ fn permission_answers() {
 }
 
 #[test]
+fn context_meter_respects_the_active_models_configured_window_before_details_arrive() {
+    let mut t = Translator::new("s", PathBuf::from("/w"), false);
+    t.on_message(&json!({"type":"assistant", "message":{
+        "model":"claude-opus-5-5", "usage":{"input_tokens":405177}
+    }}));
+    t.set_context_settings(context::Settings::parse(
+        &json!({"effective":{"modelSettings":{"claude-opus-5-5":{"autoCompactWindow":400000}}}}),
+        None,
+        &[],
+    ));
+    let out = t.on_result(&json!({"modelUsage":{"claude-opus-5-5":{"contextWindow":1000000}}}));
+    let usage = crate::config::usage_of(&out[0].update).expect("usage");
+    assert_eq!((usage.used, usage.size), (405177, 1000000));
+    assert_eq!(usage.context.expect("model context").auto_compact_window, Some(400000));
+}
+
+#[test]
+fn context_sources_are_session_specific_and_do_not_guess_unknown_caps() {
+    let settings = json!({
+        "effective": {
+            "autoCompactWindow": 500000,
+            "modelSettings": {"opus": {"autoCompactWindow":400000}}
+        }
+    });
+    let args = ["--autocompact".to_owned(), "350".to_owned()];
+    let size = |model: &str, env: Option<&str>, flags: &[String], ceiling: u32| {
+        context::Settings::parse(&settings, env, flags).for_model(model, ceiling).auto_compact_window
+    };
+    assert_eq!(size("opus", Some("250k"), &args, 1_000_000), Some(250_000));
+    assert_eq!(size("opus", Some("invalid"), &args, 1_000_000), Some(350_000));
+    assert_eq!(size("opus[1m]", None, &[], 1_000_000), Some(400_000));
+    assert_eq!(size("sonnet", None, &[], 1_000_000), Some(500_000));
+    assert_eq!(size("opus", Some("1M"), &[], 200_000), Some(200_000));
+    let mut other = context::Settings::default();
+    assert_eq!(other.for_model("opus", 1_000_000).auto_compact_window, None);
+    assert!(
+        other
+            .snapshot(&json!({"model":"other","totalTokens":1,"rawMaxTokens":400000,"categories":[]}), "opus", 1000000)
+            .is_none()
+    );
+    assert!(
+        other
+            .snapshot(&json!({"model":"opus","totalTokens":-1,"rawMaxTokens":400000,"categories":[]}), "opus", 1000000)
+            .is_none()
+    );
+    assert_eq!(other.for_model("opus", 1_000_000).auto_compact_window, None);
+}
+
+#[test]
+fn live_context_uses_the_resolved_budget_and_only_counted_categories() {
+    let mut settings = context::Settings::parse(&json!({"effective":{"autoCompactWindow":500000}}), None, &[]);
+    let report = json!({
+        "model":"opus", "totalTokens":188400, "rawMaxTokens":400000, "maxTokens":367000,
+        "isAutoCompactEnabled":true, "autoCompactThreshold":367000,
+        "categories":[
+            {"kind":"used","name":"Messages","tokens":180000},
+            {"kind":"used","name":"MCP tools","tokens":8400},
+            {"kind":"deferred","name":"MCP tools (deferred)","tokens":223600},
+            {"kind":"buffer","name":"Autocompact buffer","tokens":33000},
+            {"kind":"free","name":"Free space","tokens":178600},
+            {"kind":"used","name":"Broken","tokens":-1}
+        ],
+        "mcpTools":[{"name":"search","tokens":8400},{"name":"later","tokens":223600,"isLoaded":false}],
+        "memoryFiles":[{"type":"User","path":"/private/home/CLAUDE.md","tokens":22}]
+    });
+    let update = settings.snapshot(&report, "opus", 1000000).expect("context snapshot");
+    assert_eq!(update["breakdown"], json!({"Messages":180000,"MCP tools":8400}));
+    let usage = crate::config::usage_of(&update).expect("usage");
+    let info = usage.context.expect("details");
+    assert_eq!((usage.used, usage.size), (188400, 1000000));
+    assert_eq!(info.auto_compact_window, Some(400000));
+    assert_eq!(info.auto_compact_threshold, Some(367000));
+    assert_eq!(info.buffer, Some(33000));
+    assert_eq!(info.deferred.expect("deferred tools")["MCP tools"], 223600);
+    assert_eq!(info.details.expect("group details")["MCP tools (deferred)"]["later"], 223600);
+    assert!(!update.to_string().contains("/private/home"));
+    assert_eq!(settings.for_model("opus", 1000000).auto_compact_window, Some(400000));
+    assert_eq!(settings.for_model("sonnet", 1000000).auto_compact_window, Some(500000));
+    let mut disabled = report;
+    disabled["isAutoCompactEnabled"] = json!(false);
+    let update = settings.snapshot(&disabled, "opus", 1000000).expect("disabled");
+    assert!(update["context"]["autoCompactWindow"].is_null());
+    assert!(update["context"]["autoCompactThreshold"].is_null());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn context_asks_once_for_a_local_summary_on_a_supported_session() {
+    let mut processes = load_fixture("simple");
+    let one = processes.first_mut().expect("one live process");
+    one.push(Frame::Shim(json!({"type": "control_request", "request_id": "ctx_probe",
+        "request":{"subtype":"get_context_usage","detail":"summary"}})));
+    one.push(Frame::Cli(json!({"type":"control_response", "response":{"subtype":"success","request_id":"ctx_probe",
+        "response":{"model":"claude-haiku-5-5","rawMaxTokens":400000,"totalTokens":405177,"isAutoCompactEnabled":true,
+            "categories":[{"name":"Messages","kind":"used","tokens":405177}]}
+    }})));
+    let cli = Arc::new(Replay {
+        processes: Mutex::new(processes.into()),
+        sent: Arc::default(),
+        launched: Mutex::default(),
+        errors: Arc::default(),
+    });
+    let config = tempfile::tempdir().expect("config");
+    let h = Harness::connect(
+        cli.clone(),
+        config.path().into(),
+        config.path().join("pending"),
+        config.path().into(),
+        Vec::new(),
+    )
+    .await;
+    let (_, session) = simple(&h).await;
+    tokio::time::timeout(Duration::from_secs(4), async {
+        while !h.updates(&session, "usage_update").iter().any(|v| v["context"]["autoCompactWindow"] == 400000) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("received summary");
+    assert!(cli.errors.lock().is_empty());
+    let sent = cli.sent.lock();
+    let requests: Vec<_> = sent[0].iter().filter(|v| v["request"]["subtype"] == "get_context_usage").collect();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0]["request"]["detail"], "summary");
+    assert_eq!(sent[0].iter().filter(|v| v["type"] == "user").count(), 1);
+    let updates = h.updates(&session, "usage_update");
+    let last = updates.last().expect("updated usage");
+    assert_eq!(last["breakdown"], json!({"Messages":405177}));
+    assert_eq!(last["cost"]["currency"], "USD");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_completed_turn_without_context_can_still_supply_missing_plan_windows() {
+    let mut processes = load_fixture("simple");
+    let one = processes.first_mut().expect("one live process");
+    // A successful turn with no token counters and no rate_limit_event.
+    one.retain(|frame| {
+        !matches!(frame, Frame::Cli(msg)
+        if matches!(msg["type"].as_str(), Some("assistant" | "stream_event" | "rate_limit_event")))
+    });
+    one.push(Frame::Shim(json!({"type":"control_request","request_id":"quota_probe",
+        "request":{"subtype":"get_usage","skip_behaviors":true}})));
+    one.push(Frame::Cli(json!({"type":"control_response","response":{
+        "subtype":"success","request_id":"quota_probe","response":{
+            "rate_limits_available":true,
+            "rate_limits":{"five_hour":{"utilization":12.5},"seven_day":{"utilization":24.5}}
+        }
+    }})));
+    let cli = Arc::new(Replay {
+        processes: Mutex::new(processes.into()),
+        sent: Arc::default(),
+        launched: Mutex::default(),
+        errors: Arc::default(),
+    });
+    let config = tempfile::tempdir().expect("config");
+    let h = Harness::connect(
+        cli.clone(),
+        config.path().into(),
+        config.path().join("pending"),
+        config.path().into(),
+        Vec::new(),
+    )
+    .await;
+    let (_, session) = simple(&h).await;
+    tokio::time::timeout(Duration::from_secs(4), async {
+        while h.updates(&session, crate::LIMITS_UPDATE).is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("received account windows");
+    assert!(cli.errors.lock().is_empty());
+    assert!(h.updates(&session, "usage_update").is_empty());
+    let windows = crate::config::limits_of(&h.updates(&session, crate::LIMITS_UPDATE)[0]);
+    assert_eq!(windows.len(), 2);
+    let sent = cli.sent.lock();
+    let lookups: Vec<_> = sent[0].iter().filter(|v| v["request"]["subtype"] == "get_usage").collect();
+    assert_eq!(lookups.len(), 1);
+    assert_eq!(lookups[0]["request"]["skip_behaviors"], true);
+    assert!(!sent[0].iter().any(|v| v["request"]["subtype"] == "get_context_usage"));
+    assert_eq!(sent[0].iter().filter(|v| v["type"] == "user").count(), 1);
+}
+
+#[test]
+fn a_structured_context_command_survives_cost_updates_but_not_new_token_reports() {
+    let mut t = Translator::new("s", PathBuf::from("/w"), false);
+    let assistant = json!({"type":"assistant", "message":{"model":"opus", "usage":{"input_tokens":99}}});
+    t.on_message(&assistant);
+    t.on_result(&json!({"modelUsage":{"opus":{"contextWindow":1000000}}}));
+    t.on_message(&json!({"type":"assistant", "message":{"model":"<synthetic>"}, "context_usage":{
+        "model":"opus[1m]", "total_tokens":100, "raw_max_tokens":400000,
+        "categories":[{"kind":"used","name":"Messages","tokens":100}]
+    }}));
+    let fresh = t.on_result(&json!({"total_cost_usd":0.01}));
+    assert_eq!(fresh[0].update["used"], 100);
+    assert_eq!(fresh[0].update["breakdown"]["Messages"], 100);
+    assert_eq!(fresh[0].update["cost"]["amount"], 0.01);
+    let next = t.on_message(&assistant);
+    assert_eq!(next[0].update["used"], 99);
+    assert!(next[0].update["breakdown"]["Messages"].is_null());
+    assert_eq!(next[0].update["context"]["autoCompactWindow"], 400_000);
+}
+
+#[test]
 fn pending_starts_round_trip() {
     for s in [
         Start::New { id: "a".into() },
@@ -1023,15 +1227,18 @@ fn streamed_text_is_not_sent_twice() {
     assert_eq!(texts, [("agent_thought_chunk", "hm"), ("agent_message_chunk", "Hel"), ("agent_message_chunk", "lo")]);
     // Usage needs the window, which a result reports.
     let usage = t.on_result(&json!({"modelUsage": {"x": {"contextWindow": 1000}}}));
-    assert_eq!(usage[0].update, json!({"sessionUpdate": "usage_update", "used": 15, "size": 1000}));
+    assert_eq!(usage[0].update["used"], 15);
+    assert_eq!(usage[0].update["size"], 1000);
+    assert_eq!(usage[0].update["breakdown"], json!({"Input":10,"Output":5}));
 }
 
 #[test]
 fn rate_limits_and_cost() {
     let mut t = Translator::new("s", PathBuf::from("/w"), false);
+    let future = (crate::now_ms() / 1000.0).floor() + 3600.0;
     let info = json!({"status": "allowed", "rateLimitType": "five_hour", "unifiedWindows": {
-        "five_hour": {"utilization": 0.19, "resetsAt": 100, "status": "allowed"},
-        "seven_day": {"utilization": 0.09, "resetsAt": 200, "status": "allowed"},
+        "five_hour": {"utilization": 0.19, "resetsAt": future, "status": "allowed"},
+        "seven_day": {"utilization": 0.09, "resetsAt": future + 60.0, "status": "allowed"},
     }});
     let limits = t.on_rate_limit(&info).unwrap();
     assert_eq!(limits.session, "s");
@@ -1048,8 +1255,9 @@ fn rate_limits_and_cost() {
             )
         })
         .collect();
-    assert_eq!(windows, [("five_hour", 19, 100_000.0), ("seven_day", 9, 200_000.0)]);
+    assert_eq!(windows, [("five_hour", 19, future * 1000.0), ("seven_day", 9, (future + 60.0) * 1000.0)]);
     // Older versions report the window that applies, alone.
+    let mut t = Translator::new("s", PathBuf::from("/w"), false);
     let single = t.on_rate_limit(&json!({"rateLimitType": "seven_day", "utilization": 0.5})).unwrap();
     assert_eq!(single.update["limits"], json!([{"window": "seven_day", "usedPercent": 50.0, "resetsMs": null}]));
     assert_eq!(t.on_rate_limit(&json!({"status": "allowed", "resetsAt": 100})), None, "no utilization, no update");
@@ -1057,6 +1265,32 @@ fn rate_limits_and_cost() {
     t.used = Some(10);
     let usage = t.on_result(&json!({"total_cost_usd": 0.5, "modelUsage": {"x": {"contextWindow": 1000}}}));
     assert_eq!(usage[0].update["cost"], json!({"amount": 0.5, "currency": "USD"}));
+}
+
+#[test]
+fn task_events_without_a_prior_agent_tool_still_produce_a_scoped_child() {
+    let mut t = Translator::new("root", PathBuf::from("/w"), true);
+    let launch = t.on_message(&json!({"type":"system","subtype":"task_started","task_type":"local_agent",
+        "task_id":"task1","tool_use_id":"tool1","description":"Review"}));
+    assert_eq!(launch[0].session, "root");
+    assert_eq!(launch[0].update["sessionId"], "tool1");
+    assert_eq!(t.agent_of("tool1").as_deref(), Some("task1"));
+    assert!(t.agent_of("root").is_none());
+    for (task, tool) in [("other", "tool2"), ("task1", "tool2"), ("other", "tool1")] {
+        t.on_message(&json!({"type":"system","subtype":"task_started","task_type":"local_agent",
+            "task_id":task,"tool_use_id":tool}));
+    }
+    assert_eq!(t.agent_of("tool1").as_deref(), Some("task1"));
+    assert_eq!(t.agent_of("tool2").as_deref(), Some("other"));
+    let done =
+        t.on_message(&json!({"type":"system","subtype":"task_notification","task_id":"task1","status":"stopped"}));
+    assert_eq!(done[0].update["state"]["stopReason"], "cancelled");
+    assert!(t.agent_of("tool1").is_none());
+    assert!(
+        t.on_message(&json!({"type":"system","subtype":"task_started","task_type":"local_bash",
+        "task_id":"shell","tool_use_id":"shell1"}))
+            .is_empty()
+    );
 }
 
 #[test]
@@ -1195,4 +1429,158 @@ fn mcp_servers_become_an_mcp_config() {
     let kept = path.to_path_buf();
     drop(path);
     assert!(!kept.exists());
+}
+
+#[test]
+fn shell_runs_keep_the_exact_tool_identity_and_command() {
+    let mut t = Translator::new("s", PathBuf::from("/w"), true);
+    t.on_message(&json!({"type": "assistant", "message": {"id":"m","model":"x","content":[
+        {"type":"tool_use","id":"call","name":"Bash","input":{"command":"echo hello\necho bye"}}
+    ]}}));
+    t.on_message(&json!({"type":"system","subtype":"task_started","task_type":"local_bash",
+        "task_id":"run","tool_use_id":"call"}));
+    let out = t.on_message(&json!({"type":"system","subtype":"background_tasks_changed",
+        "tasks":[{"task_id":"other","task_type":"local_bash"},{"task_id":"run","task_type":"local_bash"}]}));
+    let tasks = &out[0].update["tasks"];
+    assert!(tasks[0].get("tool_use_id").is_none());
+    assert_eq!(tasks[1]["tool_use_id"], "call");
+    assert_eq!(tasks[1]["command"], "echo hello\necho bye");
+}
+
+#[test]
+fn partial_claude_quota_updates_are_scoped_to_one_session() {
+    let mut t = Translator::new("a", PathBuf::from("/w"), false);
+    let mut other = Translator::new("b", PathBuf::from("/w"), false);
+    let future = (crate::now_ms() / 1000.0).floor() + 3600.0;
+    let event = |window: &str, used: f64| {
+        json!({
+            "type":"rate_limit_event", "session_id":"a", "rate_limit_info":{
+                "status":"allowed", "rateLimitType":window, "utilization":used, "resetsAt":future
+            }
+        })
+    };
+    let first = event("five_hour", 0.31);
+    let second = event("seven_day", 0.32);
+    t.on_rate_limit(&first["rate_limit_info"]).unwrap();
+    let both = t.on_rate_limit(&second["rate_limit_info"]).unwrap();
+    let parsed = crate::config::limits_of(&both.update);
+    assert_eq!(parsed.len(), 2);
+    assert!(parsed.iter().any(|l| l.window == "five_hour" && l.used_percent == 31.0));
+    assert!(parsed.iter().any(|l| l.window == "seven_day" && l.used_percent == 32.0));
+    let single = other.on_rate_limit(&second["rate_limit_info"]).unwrap();
+    assert_eq!(crate::config::limits_of(&single.update).len(), 1);
+    let snapshot = json!({"unifiedWindows":{"five_hour":{"utilization":0.0, "resetsAt":future}}});
+    let fresh = t.on_rate_limit(&snapshot).unwrap();
+    assert_eq!(crate::config::limits_of(&fresh.update).len(), 1);
+}
+
+#[test]
+fn structured_usage_only_fills_missing_windows_with_valid_percentages() {
+    let mut t = Translator::new("s", PathBuf::from("/w"), false);
+    assert!(t.needs_usage());
+    let response = json!({
+        "rate_limits_available": true, "rate_limits": {
+            "five_hour": {"utilization": 100, "utilization_precise": 99.9, "resets_at":"2099-01-01T00:00:00Z"},
+            "seven_day": {"utilization": 0.5, "resets_at":"2099-01-02T01:00:00+01:00"}
+        }
+    });
+    let update = t.on_account_usage(&response).unwrap();
+    let limits = crate::config::limits_of(&update.update);
+    assert_eq!(limits.len(), 2);
+    assert_eq!(limits[0].used_percent, 100.0);
+    assert_eq!(limits[0].resets_ms, Some(4_070_908_800_000.0));
+    assert_eq!(limits[1].used_percent, 0.5);
+    assert_eq!(limits[1].resets_ms, Some(4_070_995_200_000.0));
+    assert!(t.needs_usage(), "a supplemental snapshot must not disable future refreshes");
+    assert!(t.on_account_usage(&response).is_none());
+    let mut latest = response.clone();
+    latest["rate_limits"]["seven_day"]["utilization"] = json!(45);
+    let refreshed = t.on_account_usage(&latest).unwrap();
+    assert_eq!(crate::config::limits_of(&refreshed.update)[1].used_percent, 45.0);
+
+    let mut other = Translator::new("other", PathBuf::from("/w"), false);
+    assert!(other.on_account_usage(&json!({"rate_limits_available":false,"rate_limits":null})).is_none());
+    assert!(
+        other
+            .on_account_usage(&json!({"rate_limits_available":true, "rate_limits":{
+                "five_hour":{"utilization":2.5,"resets_at":"bad timestamp"},
+                "seven_day":{"utilization":100,"resets_at":"2000-01-01T00:00:00Z"},
+            }}))
+            .is_none()
+    );
+    assert!(other.needs_usage());
+    assert!(other.on_rate_limit(&json!({"rateLimitType":"five_hour","utilization":1.1})).is_none());
+    let fresh = json!({"rateLimitType":"five_hour","utilization":0.0,"resetsAt":4_070_908_800_u64});
+    other.on_rate_limit(&fresh).unwrap();
+    let supplemental = other.on_account_usage(&response).unwrap();
+    assert_eq!(crate::config::limits_of(&supplemental.update)[0].used_percent, 0.0);
+    assert!(other.needs_usage());
+    let live = other.on_rate_limit(&json!({"rateLimitType":"seven_day","utilization":0.8})).unwrap();
+    assert_eq!(crate::config::limits_of(&live.update)[1].used_percent, 80.0);
+    assert!(!other.needs_usage(), "live readings take precedence over fallback snapshots");
+    assert!(other.on_account_usage(&response).is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn retained_shim_cannot_relaunch_a_rebound_profile_for_a_config_change() {
+    use crate::{chat_profiles, provider::builtin_spec};
+    use std::sync::atomic::AtomicUsize;
+
+    #[derive(Default)]
+    struct CountLaunches(AtomicUsize);
+    impl Cli for CountLaunches {
+        fn launch(&self, _: &Launch, _: OnStderr) -> std::io::Result<cli::CliIo> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            Err(std::io::Error::other("fixture launch, never a real CLI"))
+        }
+    }
+
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path();
+    let path = root.join(".claude-work");
+    std::fs::create_dir(&path).unwrap();
+    let mut spec = builtin_spec("claude").unwrap();
+    let profile = chat_profiles::named(&spec, Some(root), false).remove(0).public;
+    let proof = Some(profile.profile_binding_key.as_str());
+    let (_, _, env) = chat_profiles::bind(&spec, Some(root), Some(&profile.profile_id), proof, false).unwrap();
+    chat_profiles::apply(&mut spec, Some(root), &profile.profile_id, proof, &env, false).unwrap();
+
+    let cli = Arc::new(CountLaunches::default());
+    let shim = Shim::new(
+        Config {
+            program: spec.command,
+            args: spec.args,
+            env: spec.env,
+            profile_launch_binding: spec.profile_launch_binding,
+            config_dir: Some(path.clone()),
+            pending_dir: root.join("pending"),
+            cwd: root.to_path_buf(),
+        },
+        cli.clone(),
+        Arc::new(|_| {}),
+    );
+    let cwd = root.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let id = "saved-test-session";
+        // Retained protocol session; no active CLI child (e.g. it exited while idle).
+        shim.add_session(id, cwd, Start::New { id: id.to_owned() }, false, None);
+        let try_setting = || {
+            shim.handle(
+                "session/set_config_option",
+                json!({"sessionId": id, "configId": settings::MODEL, "value": "haiku"}),
+            )
+        };
+        assert!(try_setting().unwrap_err().1.contains("fixture launch"));
+        assert_eq!(cli.0.load(Ordering::Relaxed), 1);
+
+        // Physical replacement at the same path: keep the old object held at another
+        // name so its filesystem ID cannot be reused by the new directory during the test.
+        std::fs::rename(&path, path.with_file_name("old-directory")).unwrap();
+        assert!(try_setting().unwrap_err().1.contains("chat profile is no longer available"));
+        std::fs::create_dir(&path).unwrap();
+        assert!(try_setting().unwrap_err().1.contains("chat profile is no longer available"));
+        assert_eq!(cli.0.load(Ordering::Relaxed), 1, "config must never start the replacement account");
+    })
+    .await
+    .unwrap();
 }

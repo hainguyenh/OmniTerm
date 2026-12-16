@@ -8,6 +8,7 @@
 //! way.
 
 pub(crate) mod cli;
+mod context;
 pub(crate) mod history;
 mod settings;
 mod tools;
@@ -61,6 +62,7 @@ pub(crate) fn connect(
         program: super::newest_install(&spec.command),
         args: spec.args.clone(),
         env: spec.env.clone(),
+        profile_launch_binding: spec.profile_launch_binding.clone(),
         config_dir: cli::config_dir(&spec.env),
         pending_dir: std::env::temp_dir().join("omniterm-claude"),
         cwd: cwd.to_path_buf(),
@@ -85,7 +87,7 @@ pub(crate) async fn discover(spec: ProviderSpec, cwd: PathBuf) -> Result<Discove
         let (spec, cwd) = spec.await.map_err(|e| e.to_string())?;
         let mut args = spec.args;
         args.extend(Start::New { id: uuid::Uuid::new_v4().to_string() }.args());
-        let launch = Launch { program: spec.command, args, cwd, env: spec.env };
+        let launch = Launch { program: spec.command, args, cwd, env: spec.env, named_profile: false };
         let mut io = cli::Process.launch(&launch, Arc::new(|_| {})).map_err(|e| e.to_string())?;
         let _stop = io.kill.clone().drop_guard();
         let mut lines = BufReader::new(io.stdout).lines();
@@ -143,6 +145,7 @@ struct Config {
     /// Extra arguments (a custom agent's), before the session's own.
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
+    pub profile_launch_binding: Option<crate::chat_profiles::LaunchBinding>,
     /// Claude Code's configuration directory, where transcripts live.
     pub config_dir: Option<PathBuf>,
     /// Pending starts of sessions not written yet.
@@ -184,6 +187,7 @@ struct State {
     /// The user's choices, re-applied when the process restarts.
     chosen: Vec<(String, String)>,
     tr: Translator,
+    probe: context::Probe,
     turn: Option<Turn>,
     /// A stop that came while no turn ran.
     cancel_at: Option<Instant>,
@@ -233,6 +237,10 @@ impl Proc {
     }
 
     async fn control(&self, request: Value) -> Result<Value, String> {
+        self.control_for(request, CONTROL_TIMEOUT).await
+    }
+
+    async fn control_for(&self, request: Value, timeout: Duration) -> Result<Value, String> {
         let id = format!("req_{}", self.next.fetch_add(1, Ordering::Relaxed));
         let (tx, rx) = oneshot::channel();
         self.pending.lock().insert(id.clone(), tx);
@@ -240,7 +248,7 @@ impl Proc {
             self.pending.lock().remove(&id);
             return Err("Claude Code is not running".into());
         }
-        match tokio::time::timeout(CONTROL_TIMEOUT, rx).await {
+        match tokio::time::timeout(timeout, rx).await {
             Ok(Ok(r)) => r,
             Ok(Err(_)) => Err("Claude Code exited".into()),
             Err(_) => {
@@ -360,6 +368,7 @@ impl Shim {
                 settings: Settings::default(),
                 chosen: Vec::new(),
                 tr: Translator::new(id, cwd.clone(), self.subagents.load(Ordering::Acquire)),
+                probe: context::Probe::default(),
                 turn: None,
                 cancel_at: None,
                 limit_resets_ms: None,
@@ -486,6 +495,18 @@ impl Shim {
             "_omniterm/steer" => {
                 let session = self.session(&params)?;
                 session.steer(params.get("prompt").cloned().unwrap_or_default()).map_err(invalid)?;
+                Ok(json!({}))
+            }
+            "_omniterm/stop_subagent" => {
+                let session = self.session(&params)?;
+                let child = params.get("child").and_then(Value::as_str).ok_or_else(|| invalid("no child"))?;
+                let (task, proc) = {
+                    let st = session.st.lock();
+                    let task = st.tr.agent_of(child).ok_or_else(|| invalid("no live child task"))?;
+                    let proc = st.proc.clone().ok_or_else(|| internal("Claude Code is not running"))?;
+                    (task, proc)
+                };
+                rt.block_on(proc.control(json!({ "subtype": "stop_task", "task_id": task }))).map_err(internal)?;
                 Ok(json!({}))
             }
             "_omniterm/stop_task" => {
@@ -643,6 +664,9 @@ impl Session {
 
     async fn launch(self: &Arc<Self>, start: Start) -> Result<Arc<Proc>, String> {
         let shim = self.shim().ok_or("closed")?;
+        if let Some(binding) = &shim.config.profile_launch_binding {
+            binding.verify()?;
+        }
         if let Some(old) = self.st.lock().proc.take() {
             old.kill.cancel();
             old.end();
@@ -652,8 +676,13 @@ impl Session {
             args.extend(["--mcp-config".to_owned(), config.to_string_lossy().into_owned()]);
         }
         args.extend(start.args());
-        let launch =
-            Launch { program: shim.config.program.clone(), args, cwd: self.cwd.clone(), env: shim.config.env.clone() };
+        let launch = Launch {
+            program: shim.config.program.clone(),
+            args,
+            cwd: self.cwd.clone(),
+            env: shim.config.env.clone(),
+            named_profile: shim.config.profile_launch_binding.is_some(),
+        };
         let io = shim
             .cli
             .launch(&launch, shim.on_stderr.clone())
@@ -716,9 +745,12 @@ impl Session {
         // Stop ends the turn only: the client stops background tasks one by one.
         let init = proc.control(json!({ "subtype": "initialize", "perTaskStopAffordance": true })).await?;
         let applied = proc.control(json!({ "subtype": "get_settings" })).await.unwrap_or_default();
+        let context = context::Settings::for_launch(&applied, &launch);
         let chosen = {
             let mut st = self.st.lock();
             st.settings = Settings::from_cli(&init, &applied);
+            st.probe.initialize(&init);
+            st.tr.set_context_settings(context);
             st.proc = Some(proc.clone());
             st.start = start;
             st.chosen.clone()
@@ -745,7 +777,10 @@ impl Session {
         let mut st = self.st.lock();
         match option {
             settings::MODE => st.settings.mode = value.to_owned(),
-            settings::MODEL => st.settings.set_model(value),
+            settings::MODEL => {
+                st.probe.invalidate();
+                st.settings.set_model(value);
+            }
             _ => st.settings.effort = value.to_owned(),
         }
         Ok(())
@@ -827,6 +862,7 @@ impl Session {
                 return Ok(TurnEnd::Stop("cancelled"));
             }
             let (tx, rx) = oneshot::channel();
+            st.probe.invalidate();
             st.turn = Some(Turn { uuids: vec![uuid], done: Some(tx), cancelled: false, failure: None });
             if !proc.send(&message) {
                 st.turn = None;
@@ -1062,6 +1098,9 @@ impl Session {
         }
         if let Some(shim) = self.shim() {
             shim.notify(updates);
+        }
+        if kind == "result" && matches!(&finished, Some((_, TurnEnd::Stop("end_turn")))) {
+            self.refresh_context(proc);
         }
         if let Some((mut turn, end)) = finished
             && let Some(done) = turn.done.take()

@@ -63,7 +63,7 @@ describe('Settings › Tools › Terminal', () => {
     expect(screen.getByLabelText('Double Ctrl+C')).toBeTruthy()
     expect(screen.getByLabelText('Double-press window')).toBeTruthy()
     expect(screen.getByLabelText('Keep tab after exit')).toBeTruthy()
-    fireEvent.click(screen.getByLabelText(/Press Ctrl\+C again to close/))
+    fireEvent.click(screen.getByLabelText(/Press Ctrl\+C again to confirm closing/))
     await waitFor(() => expect(save).toHaveBeenCalled())
     const saved = (save.mock.calls[0] as unknown as [{ terminalCtrlC: { showHint: boolean } }])[0]
     expect(saved.terminalCtrlC.showHint).toBe(false)

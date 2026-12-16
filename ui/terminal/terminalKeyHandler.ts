@@ -8,10 +8,15 @@ import { canPasteAsPowerShellScript, clipboardActionFor } from '../utils/paste'
 import { FALLBACK_SHORTCUTS, isNewPaneShortcut, matchesChromeShortcut, resolveShortcuts } from '../utils/shortcuts'
 import type { TerminalClipboard } from '../utils/terminalClipboard'
 
-import { onCtrlC } from './ctrlCGuard'
+import { noteConfirmedInterrupt, onCtrlC } from './ctrlCGuard'
 import { ctrlCSettings, syncCtrlCSettings } from './ctrlCSettings'
 
 export interface TerminalKeyHandlerOptions {
+  /** Guard an active foreground process before forwarding an interrupt. */
+  shouldConfirmInterrupt?: () => boolean
+  confirmInterrupt?: () => Promise<boolean>
+  confirmClose?: () => Promise<boolean>
+  isCurrent?: () => boolean
   sessionId: string
   term: Terminal
   clipboard: TerminalClipboard
@@ -35,6 +40,10 @@ export interface TerminalKeyHandlerOptions {
  */
 export const createTerminalKeyHandler = ({
   sessionId,
+  shouldConfirmInterrupt,
+  confirmInterrupt,
+  confirmClose,
+  isCurrent,
   term,
   clipboard,
   connection,
@@ -46,6 +55,7 @@ export const createTerminalKeyHandler = ({
   onInterruptHint,
 }: TerminalKeyHandlerOptions): ((e: KeyboardEvent) => boolean) => {
   syncCtrlCSettings()
+  let asking = false
   return (e: KeyboardEvent) => {
     if (e.type !== 'keydown') return true
 
@@ -89,10 +99,34 @@ export const createTerminalKeyHandler = ({
     if (e.code === 'KeyC' && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
       // A held key repeats keydown well inside the double-press window; it must neither count as a
       // second press nor close the session. The repeat still reaches the process as a plain ^C.
-      if (e.repeat) return true
-      if (exited || onCtrlC(sessionId, Date.now()) === 'kill') {
+      if (!exited && (asking || shouldConfirmInterrupt?.())) {
         e.preventDefault()
-        window.dispatchEvent(new CustomEvent('omniterm:close-tab', { detail: { id: sessionId } }))
+        e.stopPropagation()
+        if (asking || e.repeat || !confirmInterrupt) return false
+        asking = true
+        void confirmInterrupt().then((ok) => {
+          if (!ok || isCurrent?.() === false || getExitedActions?.() || !shouldConfirmInterrupt?.()) return
+          // Consent to interrupt never escalates into consent to kill a session.
+          noteConfirmedInterrupt(sessionId, Date.now())
+          term.input('\x03')
+        }).finally(() => { asking = false })
+        return false
+      }
+      if (e.repeat) return true
+      const closeTab = () => window.dispatchEvent(new CustomEvent('omniterm:close-tab', { detail: { id: sessionId } }))
+      if (exited) {
+        e.preventDefault()
+        closeTab()
+        return false
+      }
+      if (onCtrlC(sessionId, Date.now()) === 'kill') {
+        e.preventDefault()
+        e.stopPropagation()
+        if (!confirmClose) return false
+        asking = true
+        void confirmClose().then((ok) => {
+          if (ok && isCurrent?.() !== false && !shouldConfirmInterrupt?.()) closeTab()
+        }).finally(() => { asking = false })
         return false
       }
       // The hint promises that a second press closes the session, so it only shows when one does.

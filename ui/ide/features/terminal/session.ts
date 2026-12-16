@@ -1,3 +1,4 @@
+import { confirmProcessStop } from "@/platform/confirmProcessStop";
 /**
  * One terminal session: an xterm.js instance bound to a backend PTY. The xterm
  * lives in a detached host element owned by the session (not by React), so a
@@ -624,7 +625,7 @@ export class TerminalSession {
     try {
       return await call(commands.termIsBusy(this.ptyId));
     } catch {
-      return false;
+      return true; // Unknown activity must not bypass a destructive confirmation.
     }
   }
 
@@ -662,6 +663,19 @@ export class TerminalSession {
    */
   input(data: string) {
     if (!data) return;
+    if (data === "\x03") {
+      const pty = this.ptyId;
+      if (pty === null) return;
+      void this.isBusy().then(async (busy) => {
+        if (busy && !(await confirmProcessStop("terminal", this.key, "interrupt"))) return;
+        if (!this.disposed && this.ptyId === pty && this.snapshot.status === "running") this.writeInput(data);
+      });
+      return;
+    }
+    this.writeInput(data);
+  }
+
+  private writeInput(data: string) {
     const status = this.snapshot.status;
     if (status === "exited" || status === "error") {
       // Shift+Enter sends Esc+Return.

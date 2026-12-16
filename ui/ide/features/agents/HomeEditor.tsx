@@ -1,17 +1,20 @@
 /** New Task page: one prompt box with the agent and its settings; where it works under it. */
 import clsx from "clsx";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AgentProbe, Branch } from "@/bindings";
 import { executeAction } from "@/platform/actions";
 import { call, commands } from "@/platform/ipc";
 import { useTx, useTxTemplate } from "@/platform/i18n";
 import { basename, useProject } from "@/platform/project";
-import { Icon, Select, T, type SelectOption } from "@/ui";
-import { defaultTaskProject } from "./project";
-import { maybeEditorService, type EditorInput } from "@/workbench/contributions";
+import { Select, T, Toggle, type SelectOption } from "@/ui";
+import type { EditorInput } from "@/workbench/contributions";
+import { confirm } from "@/workbench/messages";
 import { Composer } from "./Composer";
 import { SubmitButton } from "./SubmitButton";
 import { canSend, emptyDraft } from "./composerModel";
+import { ChatProfilePicker } from "./ChatProfilePicker";
+import { useChatProfiles } from "./chatProfiles";
+import { sameDraftProfile, type ChatProfileSelection } from "./profileIdentity";
 import { ConfigPickers } from "./ConfigPickers";
 import { providerIcon } from "./model";
 import { ADD_AGENT, providerOptions as agentOptions } from "./providerOptions";
@@ -27,6 +30,8 @@ import {
   useAgents,
 } from "./store";
 import { useAgentSettings } from "./agentSettings";
+import { DraftQuota } from "./DraftQuota";
+import { SessionHistory } from "./SessionHistory";
 import styles from "./Home.module.css";
 
 export function HomeEditor({ docked = false }: { docked?: boolean; input?: EditorInput }) {
@@ -37,9 +42,7 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
   const history = useAgents((s) => s.history);
   const composer = useAgents((s) => s.composers.get(HOME)) ?? emptyDraft();
   const project = useProject((s) => s.project);
-  const [selected, setSelected] = useState(() =>
-    defaultTaskProject(project, maybeEditorService()?.activePath() ?? null, draft.projectRoot),
-  );
+  const selected = draft.projectRoot;
   const members = project?.workspace?.projects ?? [];
   const root = members.includes(selected ?? "") ? selected! : (members[0] ?? project?.root ?? "");
   const [repoState, setRepoState] = useState<{
@@ -52,6 +55,10 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
   const current = repoState?.root === root ? repoState.current : null;
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  const folderPlans = useRef(new Map<string, { base: string | null; isolation: "worktree" | "local" }>());
+  const question = useRef<AbortController | null>(null);
+  useEffect(() => () => question.current?.abort(), [root]);
 
   // Agents installed in Settings (its own window) show up when this one is back in front.
   useEffect(() => {
@@ -77,19 +84,94 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
     };
   }, [root, project?.workspace]);
 
-  const provider = providers.find((p) => p.id === draft.provider) ?? providers[0];
-  const probe = useProbe(provider?.installed ? provider.id : null, provider?.command);
-  const agentCommands = useAgentCommands(provider?.id, null, provider?.commands ?? NO_COMMANDS);
+  const profiles = useChatProfiles();
+  const profileReady = draft.profileId == null
+    || profiles.some((profile) => profile.agent === draft.provider && sameDraftProfile(profile, draft));
+  const profileBindingKey = profileReady ? draft.profileBindingKey : null;
+  const provider = providers.find((p) => p.id === draft.provider);
+  const probe = useProbe(provider?.installed && draft.profileId == null ? provider.id : null, provider?.command);
+  const agentCommands = useAgentCommands(
+    draft.profileId == null ? provider?.id : undefined,
+    null,
+    draft.profileId == null ? (provider?.commands ?? NO_COMMANDS) : NO_COMMANDS,
+  );
   const providerOptions: SelectOption[] = agentOptions(providers, tx, providerIcon);
   // Without git under the project there are no worktrees: force the local checkout.
   const isGit = project?.workspace ? repoState?.root === root && repoState.isGit : (project?.isGit ?? false);
-  const isolation = isGit ? draft.isolation : "local";
-  const base = draft.base ?? current;
+  const isolation = isGit && (!selected || selected === root) ? draft.isolation : "local";
+  const worktree = isolation === "worktree";
+  const base = worktree ? draft.base ?? current : current;
+  const localBranches = branches.map((b) => b.name);
+  if (current && !localBranches.includes(current)) localBranches.unshift(current);
+  const missingBase = worktree && draft.base !== null && !localBranches.includes(draft.base);
+  const chooseBranch = async (name: string) => {
+    if (name === base || choosing || starting) return;
+    if (!worktree) {
+      // Never check out another branch in the user's live working directory.
+      const pending = new AbortController();
+      question.current = pending;
+      setChoosing(true);
+      try {
+        const ok = await confirm({
+          title: tx("Use worktree?"),
+          message: tx`Start a new worktree from ${name} in ${basename(root)} when you press Start? Your local checkout will not change.`,
+          ok: tx("Use worktree"),
+          signal: pending.signal,
+        });
+        if (!ok || pending.signal.aborted || useAgents.getState().draft !== draft) return;
+      } finally {
+        question.current = null;
+        setChoosing(false);
+      }
+    }
+    updateDraft({ projectRoot: root, isolation: "worktree", isolationChosen: true, base: name === current ? null : name });
+  };
+  const confirmDraftAccountChange = async () => {
+    if (!canSend(composer) && !composer.files.length) return true;
+    const pending = new AbortController();
+    question.current = pending;
+    setChoosing(true);
+    try {
+      const ok = await confirm({
+        title: tx("Switch chat profile?"),
+        message: tx("This draft will use the newly selected account when you press Start."),
+        ok: tx("Switch profile"),
+        signal: pending.signal,
+      });
+      return ok && !pending.signal.aborted && useAgents.getState().draft === draft;
+    } finally {
+      question.current = null;
+      setChoosing(false);
+    }
+  };
+  const chooseProfile = async (profile: ChatProfileSelection | null) => {
+    if (starting || choosing || question.current || sameDraftProfile(draft, profile ?? {})) return;
+    if (!(await confirmDraftAccountChange()) || useAgents.getState().draft !== draft) return;
+    setError(null);
+    updateDraft({
+      profileId: profile?.profileId ?? null,
+      profileBindingKey: profile?.profileBindingKey ?? null,
+      config: {},
+      thoughtLevels: {},
+    });
+  };
+  const chooseProvider = async (id: string) => {
+    if (id === ADD_AGENT) {
+      void executeAction("agents.addAgent");
+      return;
+    }
+    if (id === draft.provider || starting || choosing || question.current) return;
+    if (draft.profileId != null && !(await confirmDraftAccountChange())) return;
+    if (useAgents.getState().draft !== draft) return;
+    setError(null);
+    updateDraft({ provider: id, config: {} });
+  };
   const canStart =
-    canSend(composer) && !!provider?.installed && !starting && (!project?.workspace || repoState?.root === root);
+    profileReady && canSend(composer) && !!provider?.installed && !starting && !choosing && !missingBase &&
+    (!project?.workspace || repoState?.root === root);
 
   const start = () => {
-    if (!canStart) return;
+    if (!canStart || useAgents.getState().draft !== draft) return;
     setStarting(true);
     setError(null);
     startTask(isolation, project?.workspace ? root : null)
@@ -115,10 +197,19 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
               aria-label={tx("Project")}
               className={styles.projectPicker}
               value={root}
+              disabled={starting || choosing}
               options={members.map((path) => ({ value: path, label: basename(path), detail: path }))}
               onChange={(path) => {
-                setSelected(path);
-                updateDraft({ base: null });
+                if (path === root) return;
+                folderPlans.current.set(root, { isolation, base: worktree ? draft.base : null });
+                const plan = folderPlans.current.get(path);
+                updateDraft({
+                  projectRoot: path,
+                  base: plan?.base ?? null,
+                  isolation: plan?.isolation ?? "local",
+                  isolationChosen: !!plan,
+                });
+                setError(null);
               }}
             />
           ) : (
@@ -127,55 +218,44 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
             </span>
           )}
           {isGit && (
-            <Select
-              variant="ghost"
-              aria-label="Isolation"
-              className={styles.isolation}
-              value={isolation}
-              options={[
-                { value: "worktree", label: tx("New worktree"), icon: "branch", detail: tx("away from your changes") },
-                {
-                  value: "local",
-                  label: tx("Local checkout"),
-                  icon: "folder",
-                  detail: tx("edits your files directly"),
-                },
-              ]}
-              onChange={(isolation) => updateDraft({ isolation, isolationChosen: true })}
-            />
-          )}
-          {/* A folder that isn't a repository has no branch: the one Git found below it isn't where the agent runs. */}
-          {isolation === "local" && isGit && current && (
             <>
-              {!docked && (
-                <span className={styles.note}>
-                  <T>on</T>
-                </span>
+              {localBranches.length > 0 && (
+                <>
+                  {!docked && <span className={styles.note}>{worktree ? tx("from") : tx("on")}</span>}
+                  <Select
+                    variant="ghost"
+                    aria-label="Branch"
+                    className={styles.basePicker}
+                    value={base}
+                    placeholder={missingBase ? tx("Choose a branch") : tx("Detached HEAD")}
+                    options={localBranches.map((name) => ({ value: name, label: name, verbatim: true, icon: "branch" }))}
+                    searchable
+                    disabled={starting || choosing}
+                    onChange={(name) => void chooseBranch(name)}
+                  />
+                </>
               )}
-              <span className={styles.branch} title={current}>
-                <Icon name="branch" size={14} />
-                <span className={styles.branchName}>{current}</span>
-              </span>
-            </>
-          )}
-          {isolation === "worktree" && branches.length > 0 && (
-            <>
-              {!docked && (
-                <span className={styles.note}>
-                  <T>from</T>
-                </span>
-              )}
-              <Select
-                variant="ghost"
-                aria-label="Base branch"
-                className={styles.basePicker}
-                value={base}
-                options={branches.map((b) => ({ value: b.name, label: b.name }))}
-                onChange={(b) => updateDraft({ base: b === current ? null : b })}
+              <Toggle
+                className={styles.isolation}
+                label={tx("Use worktree")}
+                aria-label={tx("Use worktree")}
+                checked={worktree}
+                disabled={starting || choosing || (!worktree && !localBranches.length)}
+                onChange={(on) => updateDraft({
+                  projectRoot: root,
+                  isolation: on ? "worktree" : "local",
+                  isolationChosen: true,
+                  base: null,
+                })}
               />
             </>
           )}
         </div>
+        {missingBase && (
+          <p className={styles.warning} role="alert">
+            <T>The selected branch is unavailable. Choose a branch or turn off Use worktree.</T>
+          </p>
+        )}
         <Composer
           id={HOME}
           autoFocus
@@ -198,16 +278,24 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
                 variant="ghost"
                 aria-label="Agent"
                 value={provider?.id ?? null}
+                disabled={starting || choosing}
                 options={providerOptions}
-                onChange={(id) =>
-                  id === ADD_AGENT ? void executeAction("agents.addAgent") : updateDraft({ provider: id, config: {} })
-                }
+                onChange={(id) => void chooseProvider(id)}
+              />
+              <ChatProfilePicker
+                provider={draft.provider}
+                profiles={profiles}
+                profileId={draft.profileId}
+                profileBindingKey={profileBindingKey}
+                disabled={starting || choosing}
+                onChange={(choice) => void chooseProfile(choice)}
               />
               <ConfigPickers config={config} onChange={setDraftOption} />
             </>
           }
           actions={
             <SubmitButton
+              provider={draft.provider}
               label={starting ? "Starting…" : "Start"}
               pending={starting}
               disabled={!canStart}
@@ -215,13 +303,16 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
             />
           }
         />
-        {probe && (!docked || probe.error) && (
-          <p className={probe.error ? styles.warning : styles.note}>
-            {probe.error
-              ? txTemplate(`${provider?.name ?? probe.provider} didn't start: ${probe.error}`)
-              : [probe.name, probe.version, probe.protocol].filter(Boolean).join(" · ")}
-          </p>
-        )}
+        <div className={styles.status}>
+          {probe && (!docked || probe.error) && (
+            <p className={probe.error ? styles.warning : styles.note}>
+              {probe.error
+                ? txTemplate(`${provider?.name ?? probe.provider} didn't start: ${probe.error}`)
+                : [probe.name, probe.version, probe.protocol].filter(Boolean).join(" · ")}
+            </p>
+          )}
+          <DraftQuota provider={draft.provider} profileId={draft.profileId} profileBindingKey={profileBindingKey} />
+        </div>
         {(error || (provider && !provider.installed) || (provider && !provider.config.length)) && (
           <p
             className={error || !provider?.installed ? styles.warning : styles.note}
@@ -234,6 +325,14 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
                 <T>Models and modes appear after this agent's first task.</T>
               ))}
           </p>
+        )}
+        {project?.trusted && (
+          <SessionHistory
+            key={JSON.stringify([root, draft.provider, draft.profileId, profileBindingKey])}
+            profileBindingKey={profileBindingKey}
+            root={root}
+            members={members}
+          />
         )}
       </div>
     </div>

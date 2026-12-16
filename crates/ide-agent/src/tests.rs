@@ -806,6 +806,14 @@ async fn commands_are_remembered_per_project_and_merged_with_skills_on_disk() {
     let mgr_a = manager_at(&a, &models, Arc::new(FakeAgent::default()));
     // Before any session: only the skills on disk.
     assert_eq!(names(mgr_a.commands("claude", None).await.unwrap()), ["triage"]);
+    // A failed assertion must still release the fake agent's blocking permission request.
+    struct Shutdown<'a>(&'a AgentManager);
+    impl Drop for Shutdown<'_> {
+        fn drop(&mut self) {
+            self.0.shutdown();
+        }
+    }
+    let shutdown = Shutdown(&mgr_a);
     let task = mgr_a
         .create(NewAgentTask {
             project_root: None,
@@ -820,11 +828,11 @@ async fn commands_are_remembered_per_project_and_merged_with_skills_on_disk() {
     wait_for(&mgr_a, &task.id, AgentStatus::NeedsInput).await;
     assert_eq!(names(mgr_a.commands("claude", None).await.unwrap()), ["review", "triage"]);
     assert_eq!(names(mgr_a.commands("claude", Some(&task.id)).await.unwrap()), ["review", "triage"]);
-    // Other agents get only what they offered.
-    assert!(mgr_a.commands("codex", None).await.unwrap().is_empty());
+    // Codex gets its verified native fallback, not Claude's advertised commands or skills.
+    assert_eq!(names(mgr_a.commands("codex", None).await.unwrap()), ["compact"]);
     mgr_a.cancel(&task.id, None).unwrap();
     wait_for(&mgr_a, &task.id, AgentStatus::Ready).await;
-    mgr_a.shutdown();
+    drop(shutdown);
 
     // Another project shares the settings but not the commands.
     let mgr_b = manager_at(&b, &models, Arc::new(FakeAgent::default()));
@@ -841,9 +849,10 @@ async fn builtin_commands_only_fill_verified_gaps_and_preserve_advertised_metada
     let tmp = tempfile::tempdir().unwrap();
     let agent = Arc::new(FakeAgent::default());
     let mgr = manager_at(tmp.path(), &tmp.path().join("models.json"), agent);
-    for provider in ["claude", "claude-acp", "opencode2", "codex", "custom"] {
+    for provider in ["claude", "claude-acp", "opencode2", "custom"] {
         assert!(mgr.commands(provider, None).await.unwrap().is_empty(), "{provider}");
     }
+    assert_eq!(mgr.commands("codex", None).await.unwrap()[0].name, "compact");
     let commands = mgr.commands("opencode", None).await.unwrap();
     assert_eq!(commands.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["compact"]);
     let task = mgr
@@ -970,7 +979,9 @@ async fn a_task_runs_asks_for_permission_and_survives_a_restart() {
             events.iter().any(|e| matches!(e, AgentEvent::Task { task } if task.status == AgentStatus::NeedsInput))
         );
         let limits = events.iter().find_map(|e| match e {
-            AgentEvent::Limits { provider, limits } => Some((provider.as_str(), limits.clone())),
+            AgentEvent::Limits { task: id, provider, limits } if id == &task.id => {
+                Some((provider.as_str(), limits.clone()))
+            }
             _ => None,
         });
         assert_eq!(
@@ -979,7 +990,7 @@ async fn a_task_runs_asks_for_permission_and_survives_a_restart() {
                 task.provider.as_str(),
                 vec![AgentLimit { window: "five_hour".into(), used_percent: 19.0, resets_ms: Some(5000.0) }]
             )),
-            "an agent's usage limits are its provider's"
+            "usage limits belong to the emitting task and provider"
         );
         let last_entry = events.iter().rev().find_map(|e| match e {
             AgentEvent::Entry { index, entry, .. } if !matches!(entry, AgentEntry::User { .. }) => {
@@ -1581,6 +1592,9 @@ async fn usage_limits_and_late_settings() {
     wait_for(&mgr, &task.id, AgentStatus::Limited).await;
     assert_eq!(mgr.task(&task.id).unwrap().state.lock().task.resets_ms, Some(1234.0));
 
+    assert!(mgr.task(&task.id).unwrap().state.lock().task.paused);
+    assert!(mgr.prompt(&task.id, text("blocked"), false).await.is_err());
+    mgr.set_paused(&task.id, false).unwrap();
     mgr.prompt(&task.id, text("late option"), false).await.unwrap();
     wait_for(&mgr, &task.id, AgentStatus::Ready).await;
     for _ in 0..100 {
@@ -1619,6 +1633,9 @@ async fn remembered_settings_drop_per_model_choices_for_the_next_task() {
     *agent.extra_options.lock() = vec![json!({"id": "effort", "category": "thought_level",
         "type": "select", "currentValue": "high",
         "options": [{"value": "low", "name": "Low"}, {"value": "high", "name": "High"}]})];
+    agent.extra_options.lock().push(json!({"id": "server", "category": "mcp",
+        "type": "select", "currentValue": "on",
+        "options": [{"value": "off", "name": "Off"}, {"value": "on", "name": "On"}]}));
     let mgr = manager(tmp.path(), agent.clone());
     let task = mgr
         .create(NewAgentTask {
@@ -1635,6 +1652,8 @@ async fn remembered_settings_drop_per_model_choices_for_the_next_task() {
 
     let provider = mgr.providers().into_iter().find(|p| p.id == "claude").unwrap();
     assert!(provider.config.iter().all(|o| o.id != "effort"), "a per-model option isn't offered stale");
+    assert!(provider.config.iter().all(|o| o.id != "server"), "MCP settings belong to one session");
+    assert!(mgr.shared.known.lock()["claude"].config.iter().all(|o| o.id != "server"));
     let model = provider.config.iter().find(|o| o.id == "model").unwrap();
     assert_eq!(model.current.as_deref(), Some("big"), "the model choice survives");
 }
@@ -2769,4 +2788,109 @@ async fn rolling_back_restores_the_start_of_the_task_and_keeps_the_users_own_edi
 
     mgr.delete(&task.id, false).await.unwrap();
     assert!(!dir.join("store").join(format!("{}.before", task.id)).exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn quota_pause_holds_queued_work_until_explicit_resume() {
+    let tmp = tempfile::tempdir().unwrap();
+    let agent = Arc::new(FakeAgent::default());
+    let mgr = manager(tmp.path(), agent.clone());
+    let task = mgr
+        .create(NewAgentTask {
+            project_root: None,
+            prompt: text("wait"),
+            provider: "claude".into(),
+            config: vec![],
+            isolation: Isolation::Local,
+            base: None,
+        })
+        .await
+        .unwrap();
+    wait_for(&mgr, &task.id, AgentStatus::Running).await;
+    mgr.prompt(&task.id, text("again"), false).await.unwrap();
+    let queue = mgr.task(&task.id).unwrap().state.lock().task.queue.clone();
+    let live = mgr.task(&task.id).unwrap();
+    let report = |limits: Value| live.on_update(None, &json!({"sessionUpdate": LIMITS_UPDATE, "limits": limits}));
+    report(json!([{"window":"seven_day", "usedPercent":100, "resetsMs":1}, {"window":"session","usedPercent":99}]));
+    assert!(!live.state.lock().task.paused);
+    report(json!([{"window":"seven_day", "usedPercent":100}]));
+    assert_eq!(live.state.lock().task.pause_reason.as_deref(), Some("quota"));
+    assert!(mgr.prompt(&task.id, text("blocked"), true).await.is_err());
+    assert!(mgr.send_queued_now(&task.id, &queue[0].id).is_err());
+    assert_eq!(live.state.lock().task.queue[0].id, queue[0].id);
+    assert!(!agent.calls.lock().iter().any(|c| c == "session/cancel"));
+    mgr.cancel(&task.id, None).unwrap();
+    wait_for(&mgr, &task.id, AgentStatus::Ready).await;
+    assert_eq!(live.state.lock().task.queue.len(), 1);
+    assert!(live.state.lock().task.quota_blocked);
+    assert!(mgr.set_paused(&task.id, false).is_err());
+    report(json!([{"window":"five_hour","usedPercent":10}]));
+    assert!(live.state.lock().task.quota_blocked);
+    report(json!([{"window":"seven_day","usedPercent":12}]));
+    assert!(!live.state.lock().task.quota_blocked);
+    assert!(live.state.lock().task.paused);
+    let future = now_ms() + 60_000.0;
+    report(json!([{"window":"five_hour","usedPercent":100,"resetsMs":future}]));
+    assert_eq!(live.state.lock().task.resets_ms, Some(future));
+    assert!(mgr.set_paused(&task.id, false).is_err());
+    assert_eq!(live.state.lock().task.queue.len(), 1);
+    live.state.lock().task.resets_ms = Some(now_ms() - 1.0);
+    mgr.set_paused(&task.id, false).unwrap();
+    mgr.set_paused(&task.id, false).unwrap();
+    wait_for(&mgr, &task.id, AgentStatus::Ready).await;
+    assert_eq!(agent.calls.lock().iter().filter(|c| *c == "session/prompt").count(), 2);
+    assert!(live.state.lock().task.queue.is_empty());
+    mgr.set_paused(&task.id, true).unwrap();
+    assert!(live.state.lock().task.pause_reason.is_none());
+    assert!(mgr.prompt(&task.id, text("blocked"), false).await.is_err());
+    let before = mgr.entries(&task.id, None).unwrap().len();
+    assert!(mgr.rollback(&task.id, 0).await.is_err());
+    assert_eq!(mgr.entries(&task.id, None).unwrap().len(), before);
+    // Simulate a hold winning the race between dequeue and a spawned turn's first poll.
+    live.state.lock().busy = true;
+    live.clone().run(text("held")).await;
+    assert_eq!(live.state.lock().task.queue[0].prompt.text, "held");
+    assert!(!live.state.lock().busy);
+    assert_eq!(agent.calls.lock().iter().filter(|c| *c == "session/prompt").count(), 2);
+    mgr.shutdown();
+}
+
+#[test]
+fn quota_pause_only_for_applicable_model_and_unexpired_window() {
+    let mut limit = AgentLimit { window: "seven_day_opus".into(), used_percent: 100.0, resets_ms: Some(200.0) };
+    assert!(!exhausts_session(&limit, Some("claude-sonnet"), 100.0));
+    assert!(!exhausts_session(&limit, None, 100.0));
+    assert!(exhausts_session(&limit, Some("Claude Opus"), 100.0));
+    assert!(!exhausts_session(&limit, Some("Claude Opus"), 200.0));
+    limit.window = "primary (60 min)".into();
+    assert!(exhausts_session(&limit, None, 100.0));
+    limit.window = "other".into();
+    assert!(!exhausts_session(&limit, None, 100.0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn quota_pause_manual_suspend_cooperatively_interrupts_without_releasing_queue() {
+    let tmp = tempfile::tempdir().unwrap();
+    let agent = Arc::new(FakeAgent::default());
+    let mgr = manager(tmp.path(), agent.clone());
+    let task = mgr
+        .create(NewAgentTask {
+            project_root: None,
+            prompt: text("wait"),
+            provider: "claude".into(),
+            config: vec![],
+            isolation: Isolation::Local,
+            base: None,
+        })
+        .await
+        .unwrap();
+    wait_for(&mgr, &task.id, AgentStatus::Running).await;
+    mgr.prompt(&task.id, text("again"), false).await.unwrap();
+    let queue = mgr.task(&task.id).unwrap().state.lock().task.queue.clone();
+    mgr.set_paused(&task.id, true).unwrap();
+    wait_for(&mgr, &task.id, AgentStatus::Ready).await;
+    assert!(agent.calls.lock().iter().any(|c| c == "session/cancel"));
+    assert_eq!(mgr.task(&task.id).unwrap().state.lock().task.queue[0].id, queue[0].id);
+    assert!(mgr.task(&task.id).unwrap().live.lock().is_some());
+    mgr.shutdown();
 }

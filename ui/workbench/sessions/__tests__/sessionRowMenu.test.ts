@@ -1,8 +1,11 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 
 import type { MenuItem } from '../../../ide/ui/Menu'
 import { DEFAULT_CLAUDE_CHOICE } from '../../../utils/sessionQuickStart'
-import { claudeProfileMenuItems, projectStartMenuItems } from '../sessionRowMenu'
+import { agentChatMenuItems, claudeProfileMenuItems, projectStartMenuItems } from '../sessionRowMenu'
+import { agentViewMode, DEFAULT_LAUNCH, setAgentViewMode } from '../chatViewMode'
+import * as launcher from '../agentLauncher'
 
 const project = { key: 'app', label: 'app', cwd: 'D:/work/app', workspaceId: 'w1' }
 const claudeRow = (items: MenuItem[]) => items.find((item) => 'label' in item && item.label === 'New Claude Session')
@@ -31,5 +34,42 @@ describe('claudeProfileMenuItems', () => {
     const fallback = items[1] as { run: () => void }
     fallback.run()
     expect(start).toHaveBeenCalledWith(project, 'claude')
+  })
+})
+
+describe('Claude wrapper menu', () => {
+  const named = [{ agent: 'claude', profileId: 'claude-work', profileBindingKey: 'proof', displayName: 'Work' }]
+  const terminal = [DEFAULT_CLAUDE_CHOICE, { label: 'Terminal only', command: 'claude-cli' }]
+
+  it('offers only native chat profiles, not terminal launcher commands, in the explicit chat submenu', () => {
+    const launch = vi.spyOn(launcher, 'launchAgent').mockImplementation(() => {})
+    try {
+      const start = vi.fn()
+      const items = agentChatMenuItems(project, start, false, named, terminal)
+      const chat = items.find(item => 'label' in item && item.label === 'Claude chat')
+      const choices = chat && 'submenu' in chat ? chat.submenu : undefined
+      expect(choices?.map(item => 'label' in item && item.label)).toEqual(['Claude (default)', 'Work'])
+      const work = choices?.[1]
+      if (work && 'run' in work) work.run?.()
+      expect(launch).toHaveBeenCalledExactlyOnceWith(project, 'claude', expect.any(Function), 'chat', { profileId: 'claude-work', profileBindingKey: 'proof' })
+      expect(start).not.toHaveBeenCalled()
+      expect(items.find(item => 'label' in item && item.label === 'Codex chat')).not.toHaveProperty('submenu')
+    } finally {
+      launch.mockRestore()
+    }
+  })
+
+  it('chooses mode-specific profiles even when chat is the preferred launch mode', () => {
+    const previous = agentViewMode(DEFAULT_LAUNCH)
+    setAgentViewMode(DEFAULT_LAUNCH, 'chat')
+    try {
+      const items = projectStartMenuItems(project, vi.fn(), terminal, named)
+      expect(claudeRow(items)).toMatchObject({ submenu: [{ label: 'Claude (default)' }, { label: 'Work' }] })
+      expect(items.find(item => 'label' in item && item.label === 'Claude CLI')).toMatchObject({
+        submenu: [{ label: 'claude (default)' }, { label: 'Terminal only' }],
+      })
+    } finally {
+      setAgentViewMode(DEFAULT_LAUNCH, previous)
+    }
   })
 })

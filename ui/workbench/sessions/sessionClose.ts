@@ -1,3 +1,4 @@
+import { confirmProcessStop } from '../../ide/platform/confirmProcessStop'
 import { create } from 'zustand'
 
 import { diag } from '../../diag'
@@ -50,7 +51,9 @@ export async function confirmSessionClose(inputs: EditorInput[]): Promise<boolea
     if (!id || !info || authorized.has(id) || keepAlive.has(id)) return []
     return sessionCloseNeedsConfirm(info.status, info.connType, info.busy) ? [id] : []
   })
-  if (needing.length === 0 || api?.skipConfirm()) return true
+  if (needing.length === 0) return true
+  // A saved preference may suppress ordinary close prompts, not termination of active work.
+  if (api?.skipConfirm()) return confirmProcessStop('terminal', needing.map(id => sessionById(id)?.name ?? id).join(', '))
   return askToClose(needing.length > 1)
 }
 

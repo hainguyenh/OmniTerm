@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Session = { id: string; connType: string; status: string }
@@ -29,9 +29,10 @@ vi.mock('../ClaudeModelButton', () => ({
   },
 }))
 vi.mock('../../utils/agentPresenceStore', () => ({ usePanePresence: () => h.presence }))
-vi.mock('../sessions/sessionBridge', () => ({
-  useSessionBridge: (select: (s: unknown) => unknown) => select({ sessions: h.sessions, api: h.api }),
-}))
+vi.mock('../sessions/sessionBridge', () => {
+  const getState = () => ({ sessions: h.sessions, api: h.api })
+  return { useSessionBridge: Object.assign((select: (s: unknown) => unknown) => select(getState()), { getState }) }
+})
 vi.mock('../sessions/sessionInput', () => ({ parseSessionInput: (input: unknown) => (input as { session?: string } | undefined)?.session ?? null }))
 vi.mock('../sessions/sessionLive', () => ({ useSessionLive: () => h.live }))
 
@@ -103,13 +104,31 @@ describe('StatusBarSessionWidget', () => {
     expect(screen.queryByTitle(/AI Agent Model/)).toBeNull()
   })
 
-  it('shows link metrics and a Disconnect button for a live remote session', () => {
-    h.sessions = [{ id: 's1', connType: 'SSH', status: 'connected' }]
-    h.live = { latencies: {}, metrics: { s1: { latency: 42 } }, connectedAt: { s1: 7 } }
-    render(<StatusBarSessionWidget />)
-    expect(h.chips).toHaveBeenCalledWith(expect.objectContaining({ latency: 42, connectedAt: 7, compact: true }))
-    fireEvent.click(screen.getByText('Disconnect'))
-    expect(h.api?.killSession).toHaveBeenCalledWith('s1')
+  it('shows link metrics and disconnects a live remote session only after Yes', async () => {
+    const proto = HTMLDialogElement.prototype
+    const show = proto.showModal
+    const close = proto.close
+    proto.showModal = function () { this.open = true }
+    proto.close = function () { this.open = false }
+    try {
+      h.sessions = [{ id: 's1', connType: 'SSH', status: 'connected' }]
+      h.live = { latencies: {}, metrics: { s1: { latency: 42 } }, connectedAt: { s1: 7 } }
+      render(<StatusBarSessionWidget />)
+      expect(h.chips).toHaveBeenCalledWith(expect.objectContaining({ latency: 42, connectedAt: 7, compact: true }))
+      const disconnect = screen.getByText('Disconnect')
+      fireEvent.click(disconnect)
+      const dialog = screen.getByRole('dialog', { name: 'Disconnect terminal?' })
+      expect(h.api?.killSession).not.toHaveBeenCalled()
+      fireEvent.click(within(dialog).getByRole('button', { name: 'No' }))
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(h.api?.killSession).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByText('Disconnect'))
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Yes' }))
+      await waitFor(() => expect(h.api?.killSession).toHaveBeenCalledExactlyOnceWith('s1'))
+    } finally {
+      proto.showModal = show
+      proto.close = close
+    }
   })
 
   it('reads the latency of an RDP session from its own table and tolerates missing data', () => {

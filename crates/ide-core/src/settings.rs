@@ -74,6 +74,10 @@ pub struct Settings {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct AgentSettings {
+    #[serde(deserialize_with = "or_default")]
+    #[specta(type = TranscriptView)]
+    pub transcript_view: TranscriptView,
+    pub full_width: bool,
     /// Context window use.
     pub show_context_usage: bool,
     /// Time the agent spent on the task.
@@ -116,6 +120,8 @@ pub struct AgentSettings {
 impl Default for AgentSettings {
     fn default() -> Self {
         Self {
+            transcript_view: TranscriptView::Normal,
+            full_width: false,
             show_context_usage: true,
             show_work_time: true,
             show_usage_limits: true,
@@ -131,6 +137,16 @@ impl Default for AgentSettings {
             mcp_servers: BTreeMap::new(),
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum TranscriptView {
+    #[default]
+    Normal,
+    Focus,
+    Thinking,
+    Verbose,
 }
 
 /// Transport of an MCP server configured in Settings › Agents › MCP Servers.

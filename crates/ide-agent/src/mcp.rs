@@ -74,6 +74,19 @@ fn matches_agent(agents: &[String], provider: &str) -> bool {
     })
 }
 
+/// Snapshot only server names from the session request; omit transport configuration and credentials.
+pub(crate) fn session_server_names(servers: &[Value]) -> Box<[String]> {
+    let mut names: Vec<String> = servers
+        .iter()
+        .filter_map(|s| s.get("name")?.as_str())
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect();
+    names.sort();
+    names.dedup();
+    names.into_boxed_slice()
+}
+
 /// Builds the ACP `mcpServers` array for `session/new`, `session/load`, and `session/fork`.
 /// Workspace entries take precedence over User entries with the same name.
 pub(crate) fn acp_mcp_servers(all: &[McpServer], provider: &str, init: &Negotiated) -> Vec<Value> {
@@ -384,6 +397,18 @@ fn parse_key_values_map(val: Option<&Value>) -> BTreeMap<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_server_snapshot_only_exposes_names() {
+        let servers = [
+            json!({"name": "Beta", "headers": [{"name": "Authorization", "value": "private"}]}),
+            json!({"name": "Alpha", "env": [{"name": "TOKEN", "value": "private"}]}),
+            json!({"name": "Beta"}),
+            json!({"name": ""}),
+            json!({"url": "https://private.invalid"}),
+        ];
+        assert_eq!(session_server_names(&servers).as_ref(), ["Alpha", "Beta"]);
+    }
 
     #[test]
     fn crud_and_acp_filtering_by_scope_agent_and_transport() {

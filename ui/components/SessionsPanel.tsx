@@ -96,6 +96,7 @@ const SessionsPanel: React.FC<SessionsPanelProps> = ({
       )}
       {quickStartOpen && (
         <SessionsQuickStart
+          expandProjects
           workspaces={workspaces}
           workspaceId={scopeWorkspaceId ?? currentWorkspaceId}
           onStart={onStart}

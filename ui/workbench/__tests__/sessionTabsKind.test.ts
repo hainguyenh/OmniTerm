@@ -28,7 +28,8 @@ import { SESSION_KIND, sessionInput } from '../sessions/sessionInput'
 import { registerSessionKind } from '../sessions/registerSessionKind'
 import { dockSession, isDocked, resetTerminalDock } from '../terminalDock/terminalDockStore'
 
-const holder = vi.hoisted(() => ({ controller: null as unknown }))
+const holder = vi.hoisted(() => ({ controller: null as unknown, stop: vi.fn(async () => false) }))
+vi.mock('../../ide/platform/confirmProcessStop', () => ({ confirmProcessStop: holder.stop }))
 vi.mock('../../ide/editor/core/controller', async (original) => ({
   ...(await original<object>()),
   editorController: () => holder.controller,
@@ -118,10 +119,11 @@ describe('session editor kind', () => {
     expect(api.killSession).toHaveBeenCalledExactlyOnceWith('a')
   })
 
-  it('does not ask when the user turned asking off, nor for sessions that are not running', async () => {
+  it('does not let a skip preference bypass termination confirmation for active work', async () => {
     vi.mocked(api.skipConfirm).mockReturnValue(true)
     publish(info('a', { busy: true }), info('b', { status: 'closed' }))
-    expect(await confirmSessionClose([sessionInput('a')])).toBe(true)
+    expect(await confirmSessionClose([sessionInput('a')])).toBe(false)
+    expect(holder.stop).toHaveBeenCalledOnce()
     vi.mocked(api.skipConfirm).mockReturnValue(false)
     expect(await confirmSessionClose([sessionInput('b'), sessionInput('unknown')])).toBe(true)
     expect(useCloseConfirm.getState().request).toBeNull()

@@ -69,15 +69,28 @@ describe('buildSessionsTree', () => {
     expect(sections.map(s => s.label)).toEqual(['OmniTerm'])
   })
 
-  it('shows only the scoped workspace, with its projects that have no session yet', () => {
+  it('omits empty projects in the scoped workspace, including under All', () => {
     const sections = buildSessionsTree(input({ workspaces: [workspace, second], scopeWorkspaceId: 'w2' }))
     expect(sections).toHaveLength(1)
     expect(sections[0]?.groups.map(g => [g.label, g.sessions.map(s => s.id)])).toEqual([
       ['Site', ['t3']],
-      ['api', []],
     ])
     const agents = buildSessionsTree(input({ workspaces: [workspace, second], scopeWorkspaceId: 'w2', filter: 'agents' }))
     expect(agents[0]?.groups).toEqual([])
+  })
+
+  it('lists only matching sessions in workspace order, with no folders when nothing matches', () => {
+    const scope = { workspaces: [second], scopeWorkspaceId: 'w2' }
+    expect(groups({ ...scope, tabs: [] })).toEqual([])
+    const sessions = {
+      ...scope,
+      tabs: [{ id: 't2', connId: 'a', name: 'claude' }, { id: 't3', connId: 'b', name: 'pwsh' }],
+      cwdOf: (id: string) => id === 't2' ? 'D:/other/api' : 'D:/other/site',
+    }
+    expect(groups(sessions).map(g => g.label)).toEqual(['Site', 'api'])
+    expect(groups({ ...sessions, filter: 'agents' }).map(g => g.label)).toEqual(['api'])
+    expect(groups({ ...sessions, filter: 'terminals' }).map(g => g.label)).toEqual(['Site'])
+    expect(groups({ ...scope, tabs: [], stored: [stored({ cwd: 'D:/other/api' })] }).map(g => g.label)).toEqual(['api'])
   })
 
   it('keeps a connection of the scoped workspace that runs outside its folders', () => {
@@ -117,7 +130,6 @@ describe('buildSessionsTree', () => {
     const worktree = 'D:/workspace/OmniTerm/.claude/worktrees/agent-1'
     const sections = buildSessionsTree(input({ tabs, workspaces: [workspace, multi], scopeWorkspaceId: 'w3', cwdOf: () => worktree }))
     expect(sections[0]?.groups.map(g => [g.label, g.sessions.map(s => s.id)])).toEqual([
-      ['site', []],
       ['OmniTerm', ['t2']],
     ])
     const remembered = buildSessionsTree(input({
@@ -145,7 +157,7 @@ describe('buildSessionsTree', () => {
       scopeWorkspaceId: 'w1',
       agentOf: () => 'claude',
     }))
-    expect(noWorkspace[0]?.groups.map(g => [g.label, g.sessions.map(s => s.id)])).toEqual([['OmniTerm', []], ['Others', ['tx']]])
+    expect(noWorkspace[0]?.groups.map(g => [g.label, g.sessions.map(s => s.id)])).toEqual([['Others', ['tx']]])
   })
 
   it('marks agent sessions', () => {

@@ -13,6 +13,37 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader
 
 // ---- Pure translations -------------------------------------------------------------
 
+#[test]
+fn child_message_is_scoped_to_the_running_descendant_only() {
+    let mut state = State::default();
+    state.threads.insert("root".into(), Thread::default());
+    state.threads.insert("other".into(), Thread::default());
+    for (id, parent) in [("child", "root"), ("nested", "child"), ("foreign", "other"), ("cycle", "cycle")] {
+        state.threads.insert(
+            id.into(),
+            Thread { parent: Some(parent.into()), turn: Some(format!("turn-{id}")), ..Thread::default() },
+        );
+    }
+    let request = child_steer(&state, "root", "nested", "clarify").unwrap();
+    assert_eq!(request["threadId"], "nested");
+    assert_eq!(request["expectedTurnId"], "turn-nested");
+    assert_eq!(request["input"], text("clarify"));
+    for target in ["root", "unknown", "foreign", "cycle"] {
+        assert!(child_steer(&state, "root", target, "no").is_err());
+    }
+    assert!(child_steer(&state, "root", "child", " ").is_err());
+    state.threads.get_mut("child").unwrap().turn = None;
+    assert!(child_steer(&state, "root", "child", "no").is_err());
+}
+
+#[test]
+fn nested_source_announces_subagents_even_without_top_level_parent() {
+    let thread = json!({"id":"c", "source":{"subAgent":{"thread_spawn":{"parent_thread_id":"p"}}}});
+    assert_eq!(child_parent(&thread), Some("p"));
+    assert_eq!(child_parent(&json!({"id":"parent","source":"cli"})), None);
+    assert_eq!(child_parent(&json!({"parentThreadId":"parent"})), Some("parent"));
+}
+
 fn models() -> Vec<ModelInfo> {
     models_of(&json!({"data": [
         {"id": "big", "model": "big", "displayName": "Big", "description": "d", "hidden": false, "isDefault": true,
@@ -1178,4 +1209,23 @@ fn skills_become_commands_with_their_invocation_names() {
     assert_eq!(commands[0].name, "$review");
     assert!(skill_commands(&json!({"data": []})).unwrap()["availableCommands"].as_array().unwrap().is_empty());
     assert!(skill_commands(&json!({})).is_none());
+}
+
+#[test]
+fn compaction_uses_only_the_current_thread_and_never_drops_attachments() {
+    let simple = json!({"input":[{"type":"text","text":"/compact"}]});
+    assert_eq!(super::prompt_request("t", simple), ("thread/compact/start", json!({"threadId":"t"})));
+    let mixed = json!({"input":[{"type":"text","text":"/compact"},{"type":"image","url":"x"}]});
+    assert_eq!(super::prompt_request("t", mixed.clone()), ("turn/start", mixed));
+}
+
+#[test]
+fn account_windows_report_actual_durations_and_ignore_missing_readings() {
+    let data = json!({"primary":{"usedPercent":88,"windowDurationMins":300,"resetsAt":1234},
+                      "secondary":{"usedPercent":15,"windowDurationMins":60}});
+    let result = usage_windows(&data).unwrap();
+    assert_eq!(result["limits"][0]["window"], "five_hour");
+    assert_eq!(result["limits"][0]["resetsMs"], 1234000.0);
+    assert_eq!(result["limits"][1]["window"], "secondary (60 min)");
+    assert!(usage_windows(&json!({"primary":{}})).is_none());
 }

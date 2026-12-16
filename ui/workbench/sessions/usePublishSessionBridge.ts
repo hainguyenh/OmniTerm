@@ -21,6 +21,7 @@ function sessionInfos(model: MainLayoutModel, presence: Readonly<Record<string, 
       return {
         id: tab.id,
         connId: tab.connId,
+        reconnectKey: model.reconnectKeys?.[tab.id],
         name: tab.name,
         connType: conn?.type ?? 'LOCAL',
         // A remote session has no folder: it opens in the workspace shown when it was connected.

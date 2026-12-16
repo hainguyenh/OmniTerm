@@ -3,8 +3,8 @@
 use crate::state::AppState;
 use ide_agent::registry::AgentRegistry;
 use ide_agent::{
-    AgentChange, AgentCommand, AgentEntry, AgentEvent, AgentProbe, AgentPrompt, AgentProvider, AgentQueued, AgentTask,
-    ExternalSession, McpServer, McpServerInput, NewAgentTask,
+    AgentChange, AgentChatProfile, AgentCommand, AgentEntry, AgentEvent, AgentProbe, AgentPrompt, AgentProvider,
+    AgentQueued, AgentTask, ExternalSession, McpServer, McpServerInput, NewAgentTask,
 };
 use ide_core::{IdeResult, IpcPath, RequestId};
 use ide_host::ops::agent;
@@ -162,8 +162,20 @@ pub fn agent_entries(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn agent_create(window: Window, state: State<'_, AppState>, request: NewAgentTask) -> IdeResult<AgentTask> {
-    agent::create(&state.host, window.label(), request).await
+pub async fn list_agent_chat_profiles(window: Window, state: State<'_, AppState>) -> IdeResult<Vec<AgentChatProfile>> {
+    agent::chat_profiles(&state.host, window.label()).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn agent_create(
+    window: Window,
+    state: State<'_, AppState>,
+    request: NewAgentTask,
+    profile_id: Option<String>,
+    profile_binding_key: Option<String>,
+) -> IdeResult<AgentTask> {
+    agent::create(&state.host, window.label(), request, profile_id, profile_binding_key).await
 }
 
 /// Sessions on this machine that no task holds yet, newest first (#312).
@@ -222,6 +234,13 @@ pub fn agent_send_queued_now(
     queued: String,
 ) -> IdeResult<()> {
     agent::send_queued_now(&state.host, window.label(), task, queued)
+}
+
+/// Holds or resumes prompt dispatch for a single task.
+#[tauri::command]
+#[specta::specta]
+pub fn agent_set_paused(window: Window, state: State<'_, AppState>, task: String, paused: bool) -> IdeResult<()> {
+    agent::set_paused(&state.host, window.label(), task, paused)
 }
 
 /// Changes a session setting (model, mode, thinking effort…).
@@ -296,6 +315,31 @@ pub async fn agent_stop_background(
     background: String,
 ) -> IdeResult<()> {
     agent::stop_background(&state.host, window.label(), task, background).await
+}
+
+/// Stop only the selected live subagent.
+#[tauri::command]
+#[specta::specta]
+pub async fn agent_stop_subagent(
+    window: Window,
+    state: State<'_, AppState>,
+    task: String,
+    subagent: String,
+) -> IdeResult<()> {
+    agent::stop_subagent(&state.host, window.label(), task, subagent).await
+}
+
+/// Send directly to a live child session.
+#[tauri::command]
+#[specta::specta]
+pub async fn agent_message_subagent(
+    window: Window,
+    state: State<'_, AppState>,
+    task: String,
+    subagent: String,
+    message: String,
+) -> IdeResult<()> {
+    agent::message_subagent(&state.host, window.label(), task, subagent, message).await
 }
 
 /// Answers a permission request; `option: null` cancels it.

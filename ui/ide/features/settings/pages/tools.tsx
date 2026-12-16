@@ -692,6 +692,19 @@ export const TOOLS_PAGES: PageSpec[] = [
         title: "Conversation",
         options: [
           {
+            kind: "select",
+            key: "agents.transcriptView",
+            label: "Default transcript view",
+            hint: "Normal uses the choices below. Focus folds work; Thinking expands reasoning; Verbose also expands tool output.",
+            options: [
+              { value: "normal", label: "Normal" },
+              { value: "focus", label: "Focus" },
+              { value: "thinking", label: "Thinking" },
+              { value: "verbose", label: "Verbose" },
+            ],
+          },
+          { kind: "toggle", key: "agents.fullWidth", label: "Fill conversation pane width" },
+          {
             kind: "toggle",
             key: "agents.foldTurns",
             label: "Fold a finished turn's work",
@@ -719,7 +732,7 @@ export const TOOLS_PAGES: PageSpec[] = [
         ],
       },
       {
-        title: "Shown in the Task Header",
+        title: "Shown in the Prompt",
         options: [
           { kind: "toggle", key: "agents.showContextUsage", label: "Context window usage" },
           { kind: "toggle", key: "agents.showWorkTime", label: "Time spent on the task" },
@@ -727,7 +740,7 @@ export const TOOLS_PAGES: PageSpec[] = [
             kind: "toggle",
             key: "agents.showUsageLimits",
             label: "Usage limits",
-            hint: "The account's 5-hour and weekly limits, when the agent reports them (Claude Code)",
+            hint: "Show reported usage windows in the prompt. A dash means the agent has not reported a current reading.",
           },
           {
             kind: "toggle",

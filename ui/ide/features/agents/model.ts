@@ -195,7 +195,7 @@ export function replyTurns(entries: AgentEntry[]): Map<number, ReplyTurn> {
 }
 
 export function replyOperations(task: AgentTask, reply: ReplyTurn | undefined, turnCount: number) {
-  const idle = task.status !== "archived" && !isBusy(task.status) && !!reply;
+  const idle = !task.paused && task.status !== "archived" && !isBusy(task.status) && !!reply;
   const latest = reply?.turn === turnCount - 1;
   const { fork = false, rollback = false } = task.capabilities ?? {};
   return {

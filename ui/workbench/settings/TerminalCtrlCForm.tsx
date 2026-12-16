@@ -63,7 +63,7 @@ export function TerminalCtrlCForm({ value, onChange }: { value: unknown; onChang
       <Checkbox
         checked={rules.showHint}
         onChange={(showHint) => set({ showHint })}
-        label={'"Press Ctrl+C again to close" toast'}
+        label={'"Press Ctrl+C again to confirm closing" toast'}
       />
     </div>
   )

@@ -609,7 +609,36 @@ pub(super) fn usage(params: &Value) -> Option<Value> {
     let usage = params.get("tokenUsage")?;
     let used = usage.pointer("/last/totalTokens")?.as_u64()?;
     let size = usage.get("modelContextWindow")?.as_u64().filter(|s| *s > 0)?;
-    Some(json!({ "sessionUpdate": "usage_update", "used": used, "size": size }))
+    let mut out = json!({ "sessionUpdate": "usage_update", "used": used, "size": size });
+    for (key, label) in [
+        ("inputTokens", "Input"),
+        ("outputTokens", "Output"),
+        ("cachedInputTokens", "Cached (included in input)"),
+        ("reasoningOutputTokens", "Reasoning (included in output)"),
+    ] {
+        if let Some(n) = usage["last"][key].as_u64() {
+            out["breakdown"][label] = json!(n);
+        }
+    }
+    Some(out)
+}
+
+/// Keep nonstandard and unreported window lengths distinct instead of assuming 5h/7d.
+pub(super) fn usage_windows(limits: &Value) -> Option<Value> {
+    let mut readings = Vec::new();
+    for name in ["primary", "secondary"] {
+        let window = &limits[name];
+        let Some(percent) = window["usedPercent"].as_f64() else { continue };
+        let label = match window["windowDurationMins"].as_u64() {
+            Some(300) => "five_hour".to_owned(),
+            Some(10080) => "seven_day".to_owned(),
+            Some(minutes) if minutes > 0 => format!("{name} ({minutes} min)"),
+            _ => name.to_owned(),
+        };
+        readings.push(json!({"window":label, "usedPercent":percent,
+            "resetsMs":window["resetsAt"].as_f64().map(|s| s * 1000.0)}));
+    }
+    (!readings.is_empty()).then(|| json!({"sessionUpdate":crate::LIMITS_UPDATE,"limits":readings}))
 }
 
 /// How a failed turn is reported.

@@ -180,7 +180,8 @@ describe('createTerminalKeyHandler', () => {
   })
 
   describe('Ctrl+C', () => {
-    afterEach(() => setCtrlCSettings(undefined))
+    beforeEach(() => { vi.spyOn(Date, 'now').mockReturnValue(1000) })
+    afterEach(() => { setCtrlCSettings(undefined); vi.restoreAllMocks() })
 
     const ctrlC = () => new KeyboardEvent('keydown', { key: 'c', code: 'KeyC', ctrlKey: true, cancelable: true })
     const build = (sessionId: string, term: Partial<Terminal>, extra: Partial<Parameters<typeof createTerminalKeyHandler>[0]> = {}) => {
@@ -198,6 +199,33 @@ describe('createTerminalKeyHandler', () => {
       })
       return { handler, clipboard }
     }
+
+    it('waits for consent and sends exactly one interrupt to the current process', async () => {
+      const input = vi.fn()
+      const confirmInterrupt = vi.fn(async () => false)
+      const { handler } = build('cc-working', { input }, { shouldConfirmInterrupt: () => true, confirmInterrupt })
+      expect(handler(ctrlC())).toBe(false)
+      expect(handler(ctrlC())).toBe(false)
+      expect(confirmInterrupt).toHaveBeenCalledTimes(1)
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(input).not.toHaveBeenCalled()
+      confirmInterrupt.mockResolvedValueOnce(true)
+      expect(handler(ctrlC())).toBe(false)
+      expect(input).not.toHaveBeenCalled()
+      await Promise.resolve()
+      expect(input).toHaveBeenCalledExactlyOnceWith('\x03')
+    })
+
+    it('never interrupts a replacement session after consent', async () => {
+      const input = vi.fn()
+      const { handler } = build('cc-replaced', { input }, {
+        shouldConfirmInterrupt: () => true, confirmInterrupt: async () => true, isCurrent: () => false,
+      })
+      expect(handler(ctrlC())).toBe(false)
+      await Promise.resolve()
+      expect(input).not.toHaveBeenCalled()
+    })
 
     it('copies and clears the selection instead of interrupting when text is selected', () => {
       const clearSelection = vi.fn()
@@ -228,16 +256,47 @@ describe('createTerminalKeyHandler', () => {
       expect(onInterruptHint).not.toHaveBeenCalled()
     })
 
-    it('closes the named session on a quick second press', () => {
+    it('requires separate consent before a quick second press closes a live session', async () => {
       setCtrlCSettings({ doublePress: 'close' })
       const listener = vi.fn()
+      const confirmClose = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true)
       window.addEventListener('omniterm:close-tab', listener)
-      const { handler } = build('cc-double', { hasSelection: () => false })
-      handler(ctrlC())
+      try {
+        const { handler } = build('cc-double', { hasSelection: () => false }, { confirmClose })
+        handler(ctrlC())
+        expect(handler(ctrlC())).toBe(false)
+        await Promise.resolve()
+        await Promise.resolve()
+        expect(listener).not.toHaveBeenCalled()
+        handler(ctrlC())
+        expect(handler(ctrlC())).toBe(false)
+        expect(listener).not.toHaveBeenCalled()
+        await Promise.resolve()
+        expect(confirmClose).toHaveBeenCalledTimes(2)
+        expect(listener).toHaveBeenCalledTimes(1)
+        expect((listener.mock.calls[0][0] as CustomEvent).detail).toEqual({ id: 'cc-double' })
+      } finally {
+        window.removeEventListener('omniterm:close-tab', listener)
+      }
+    })
+
+    it('does not count a confirmed busy interrupt toward the idle close gesture', async () => {
+      setCtrlCSettings({ doublePress: 'close' })
+      let busy = true
+      const input = vi.fn()
+      const confirmClose = vi.fn(async () => false)
+      const { handler } = build('cc-busy-to-idle', { input }, {
+        shouldConfirmInterrupt: () => busy, confirmInterrupt: async () => true, confirmClose,
+      })
       expect(handler(ctrlC())).toBe(false)
-      window.removeEventListener('omniterm:close-tab', listener)
-      expect(listener).toHaveBeenCalledTimes(1)
-      expect((listener.mock.calls[0][0] as CustomEvent).detail).toEqual({ id: 'cc-double' })
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(input).toHaveBeenCalledExactlyOnceWith('\x03')
+      busy = false
+      expect(handler(ctrlC())).toBe(true)
+      expect(confirmClose).not.toHaveBeenCalled()
+      expect(handler(ctrlC())).toBe(false)
+      expect(confirmClose).toHaveBeenCalledTimes(1)
     })
 
     it('does not treat a held key (auto-repeat) as a second press', () => {

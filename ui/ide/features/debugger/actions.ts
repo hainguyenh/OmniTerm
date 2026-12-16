@@ -1,3 +1,4 @@
+import { requestProcessStop } from "@/platform/confirmProcessStop";
 /** Debugger actions (ids match `keymaps/intellij-macos.ts`). */
 import { executeAction, getAction, registerActions, type Action } from "@/platform/actions";
 import {
@@ -473,7 +474,7 @@ export function registerDebugActions(): () => void {
       when: "debugSessionActive",
       run: () => {
         const s = activeSession() ?? Object.values(useDebug.getState().sessions).find(isLive);
-        if (s) void stopSession(s.id);
+        if (s) void requestProcessStop(s.name, () => stopSession(s.id));
       },
     },
     {

@@ -26,7 +26,6 @@ import type {
   AgentQuestion,
   AgentRetry,
   AgentTask,
-  AgentUsage,
 } from "@/bindings";
 import { executeAction } from "@/platform/actions";
 import { call, commands, onIdeEvent } from "@/platform/ipc";
@@ -58,6 +57,12 @@ import {
 import { useTx, tx } from "@/platform/i18n";
 import { isImeKey } from "@/platform/ime";
 import { openDiff, withChain, type DiffData } from "@/features/vcs/diffInput";
+import { ContextMeter } from "./ContextMeter";
+import { SessionMcp } from "./SessionMcp";
+import { quotaWindows } from "./quotaWindows";
+import { compactCommand, pauseAction, quotaColor } from "./wrapperUsage";
+import { activeChildren, canStopChild } from "./childProcess";
+import { ChildConversation } from "./ChildConversation";
 import { Composer } from "./Composer";
 import { selectionIn } from "./selection";
 import { SubmitButton } from "./SubmitButton";
@@ -68,7 +73,6 @@ import {
   limitLabel,
   messageTokens,
   retryParts,
-  usageLabel,
   workTime,
 } from "./composerModel";
 import { ConfigPickers } from "./ConfigPickers";
@@ -106,6 +110,7 @@ import {
 } from "./model";
 import {
   cancelTask,
+  changeSuspension,
   stopBackgroundTask,
   loadEntries,
   markVisible,
@@ -124,6 +129,7 @@ import {
   useAgents,
 } from "./store";
 import { setFocusedSession, focusedSession, type FocusedSession } from "./sessionFocus";
+import { ChangesDivider, RunDetails, taskFolderName } from "./SessionInspection";
 import { taskMenu } from "./taskActions";
 import styles from "./Session.module.css";
 
@@ -133,6 +139,7 @@ export function SessionEditor({ input, docked = false }: { input: EditorInput; d
 }
 
 function TaskSession({ id, docked }: { id: string; docked: boolean }) {
+  const { fullWidth } = useAgentSettings();
   const task = useAgents((s) => s.tasks.get(id));
   const entries = useAgents((s) => s.entries.get(id));
   const changes = useAgents((s) => s.changes.get(id));
@@ -185,10 +192,11 @@ function TaskSession({ id, docked }: { id: string; docked: boolean }) {
     },
     [session],
   );
+  const controls = useTurnControls(task);
   if (!task) return <EmptyState title="This agent task no longer exists" />;
   return (
     <div
-      className={clsx(styles.session, docked && styles.docked)}
+      className={clsx(styles.session, docked && styles.docked, fullWidth && styles.fullWidth)}
       onFocusCapture={() => setFocusedSession(session)}
       onBlurCapture={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null) && focusedSession() === session) {
@@ -197,7 +205,11 @@ function TaskSession({ id, docked }: { id: string; docked: boolean }) {
       }}
     >
       <div className={styles.conversation} hidden={docked && changesOpen}>
-        {view && <SubagentBar task={task} path={path} cards={cards} onNavigate={setPath} />}
+        {view ? (
+          <SubagentBar task={task} path={path} cards={cards} onNavigate={setPath} />
+        ) : (
+          <SessionHeader task={task} head={head} controls={controls} />
+        )}
         <FoldedContent.Provider value={finding && shown}>
           <Stream
             key={view ?? ""}
@@ -212,16 +224,25 @@ function TaskSession({ id, docked }: { id: string; docked: boolean }) {
           />
         </FoldedContent.Provider>
         {view ? (
-          <div className={styles.readOnly}>
-            <T>Subagents take their instructions from the agent that started them.</T>
-          </div>
+          <ChildConversation
+            taskId={task.id}
+            childId={view}
+            unavailable={task.provider !== "codex" || !task.capabilities?.steer
+              ? tx("Read-only. This provider does not support direct subagent messages.")
+              : task.paused
+                ? tx("Read-only. Resume this session before messaging a subagent.")
+                : task.status === "archived" || cards.at(-1)?.status !== "running"
+                  ? tx("Read-only. Only a running subagent can receive messages.")
+                  : null}
+            send={(parent, child, text) => call(commands.agentMessageSubagent(parent, child, text))}
+          />
         ) : (
           <>
             <QuestionCard task={task} entries={entries ?? null} />
             <SessionComposer
               task={task}
               entries={entries ?? null}
-              head={head}
+              controls={controls}
               changes={changes ?? null}
               changesOpen={changesOpen}
               onToggleChanges={() => setChangesOpen(!changesOpen)}
@@ -272,38 +293,27 @@ function useLocalHead(status: AgentTask["status"] | null, root: string | null): 
   return local ? head : null;
 }
 
-/** The task's terminal, at the end of its status line. */
-function StatusActions({ task }: { task: AgentTask }) {
-  return (
-    <span className={styles.statusActions}>
-      <IconButton
-        size="small"
-        icon="terminal"
-        title="Terminal"
-        onClick={() => void executeAction("terminal.openAt", task.cwd)}
-      />
-    </span>
-  );
-}
-
-/** The task's agent, model, checkout and state, just above the composer. */
-function SessionStatus({
+/** The header belongs to this conversation, not the whole app or a nested child. */
+function SessionHeader({
   task,
-  entries,
   head,
+  controls,
 }: {
   task: AgentTask;
-  entries: AgentEntry[] | null;
   head: string | null;
+  controls: ReturnType<typeof useTurnControls>;
 }) {
+  const { action, changingPause, sending, togglePause } = controls;
   const tx = useTx();
   const project = useProject((s) => s.project);
-  const projectName = project?.workspace ? basename(task.projectRoot ?? project.root) : null;
+  const projectName = taskFolderName(task, project);
   const where = task.isolation === "worktree" ? branchLabel(task.branch) : null;
   const pickedModel = task.status !== "archived" && task.config.some((o) => o.category === "model");
   return (
     <div
       className={styles.statusBar}
+      role="group"
+      aria-label={tx("Session controls")}
       onContextMenu={(e) => {
         e.preventDefault();
         showContextMenu(e, taskMenu([task]));
@@ -326,8 +336,20 @@ function SessionStatus({
         <T>{statusLabel(task.status)}</T>
         {task.status === "limited" && task.resetsMs != null && ` · ${tx`resets ${formatSentAt(task.resetsMs)}`}`}
       </span>
-      <Meters task={task} entries={entries} />
-      <StatusActions task={task} />
+      {task.status !== "archived" && (
+        <IconButton
+          icon={action === "suspend" ? "pause" : action === "retry" ? "refresh" : "resume"}
+          aria-label={action === "suspend" ? "Suspend" : action === "retry" ? "Retry" : "Resume"}
+          title={
+            action === "suspend" ? "Suspend new turns and request interruption of the current turn"
+            : action === "wait" ? "Resume when quota is available"
+            : action === "retry" ? "Retry queued messages without replaying the rejected prompt"
+            : "Resume and release queued messages"
+          }
+          disabled={action === "wait" || (!!task.paused && isBusy(task.status)) || changingPause || sending}
+          onClick={togglePause}
+        />
+      )}
     </div>
   );
 }
@@ -342,13 +364,13 @@ function Meters({ task, entries }: { task: AgentTask; entries: AgentEntry[] | nu
   const busy = isBusy(task.status);
   const now = useNow(busy ? 1000 : 60_000);
   const usage = show?.showContextUsage !== false ? task.usage : null;
-  const reported = useAgents((s) => s.limits.get(task.provider));
-  const limits = show?.showUsageLimits !== false ? (reported ?? []) : [];
+  const reported = useAgents((s) => s.limits.get(task.id));
+  const limits = show?.showUsageLimits === false ? [] : quotaWindows(task.provider, reported ?? [], now);
   const cost = show?.showCost === true ? task.usage?.cost : null;
   const work = show?.showWorkTime !== false && entries ? workTime(entries, busy ? now : null) : 0;
   return (
     <span className={styles.meters}>
-      {usage && <Usage usage={usage} />}
+      {usage && <ContextMeter usage={usage} />}
       {limits.map((l) => (
         <Limit key={l.window} limit={l} now={now} />
       ))}
@@ -360,24 +382,19 @@ function Meters({ task, entries }: { task: AgentTask; entries: AgentEntry[] | nu
 
 /** A usage-limit window: "5h 19%", when it resets in the tooltip. */
 function Limit({ limit, now }: { limit: AgentLimit; now: number }) {
+  const tx = useTx();
+  if (limit.usedPercent === null) {
+    const short = limit.window === "five_hour" ? "5h" : "7d";
+    const title = tx`${short} limit unavailable: the agent has not reported a current reading.`;
+    return <span className={styles.meter} title={title} aria-label={title}>{short} —</span>;
+  }
   const label = limitLabel(limit, now);
+  const tone = quotaColor(limit.usedPercent);
+  const background = tone === "red" ? "#dc4545" : tone === "orange" ? "#ef8c28" : undefined;
   return (
     <span className={styles.meter} title={label.detail} aria-label={label.detail}>
       <span className={styles.usageBar} aria-hidden>
-        <span style={{ width: `${label.percent}%` }} />
-      </span>
-      {label.short}
-    </span>
-  );
-}
-
-/** Context window use: "12%", the numbers in the tooltip. */
-function Usage({ usage }: { usage: AgentUsage }) {
-  const label = usageLabel(usage);
-  return (
-    <span className={styles.meter} title={label.detail} aria-label={`Context ${label.short}, ${label.detail}`}>
-      <span className={styles.usageBar} aria-hidden>
-        <span style={{ width: label.short }} />
+        <span style={{ width: `${label.percent}%`, background }} />
       </span>
       {label.short}
     </span>
@@ -438,8 +455,8 @@ function SubagentBar({
           <T>{subagentStatusLabel(card.status)}</T>
         </span>
       )}
-      {card && subagentWorking(card.status) && card.cancellable && (
-        <IconButton icon="stop" title="Stop Subagent" onClick={() => void cancelTask(task.id, card.id)} />
+      {card && canStopChild(task, card) && (
+        <IconButton icon="stop" title="Stop Subagent" onClick={() => void stopChild(task, card)} />
       )}
     </div>
   );
@@ -1338,7 +1355,7 @@ function UserMessage({
   const [editing, setEditing] = useState(false);
   const failed = (title: string) => (e: unknown) => notifications().notify({ level: "error", title, body: String(e) });
   const fail = failed("Couldn't send the message");
-  const archived = task.status === "archived";
+  const archived = task.status === "archived" || !!task.paused;
   const idle = !archived && !isBusy(task.status) && turn !== null;
   const { fork = false, rollback = false } = task.capabilities ?? {};
   // Editing and running again from a message need an agent that can drop turns.
@@ -1348,6 +1365,8 @@ function UserMessage({
   if (editing && turn !== null) {
     return (
       <MessageEditor
+        provider={task.provider}
+        disabled={archived}
         initial={entry.text}
         initialImages={entry.images ?? []}
         later={turn < turnCount - 1}
@@ -1426,12 +1445,16 @@ function UserMessage({
 
 /** An earlier message edited where it is: sending runs the conversation again from it. */
 function MessageEditor({
+  provider,
+  disabled,
   initial,
   initialImages,
   later,
   onCancel,
   onSend,
 }: {
+  provider: string;
+  disabled: boolean;
   initial: string;
   initialImages: AgentImage[];
   /** Turns follow it (they are dropped on send). */
@@ -1446,7 +1469,7 @@ function MessageEditor({
   const [error, setError] = useState<string | null>(null);
   const pending = useRef(false);
   const send = async () => {
-    if ((!text.trim() && images.length === 0) || pending.current) return;
+    if (disabled || (!text.trim() && images.length === 0) || pending.current) return;
     pending.current = true;
     setSending(true);
     setError(null);
@@ -1505,9 +1528,10 @@ function MessageEditor({
         <span className={styles.editButtons}>
           <IconButton icon="close" title="Cancel" disabled={sending} onClick={onCancel} />
           <SubmitButton
+            provider={provider}
             label="Send"
             pending={sending}
-            disabled={(!text.trim() && images.length === 0) || sending}
+            disabled={disabled || (!text.trim() && images.length === 0) || sending}
             onClick={() => void send()}
           />
         </span>
@@ -1900,12 +1924,12 @@ function SubagentCard({
           </span>
           <Icon name="chevron-right" size={12} className={styles.muted} />
         </button>
-        {working && entry.cancellable && (
+        {canStopChild(task, entry) && (
           <IconButton
             icon="stop"
             title="Stop Subagent"
             size="small"
-            onClick={() => void cancelTask(task.id, entry.id)}
+            onClick={() => void stopChild(task, entry)}
           />
         )}
       </div>
@@ -1950,24 +1974,39 @@ function SubagentCard({
   );
 }
 
-/** The subagents of the conversation still at work, to look in on. */
-function WorkingSubagents({ entries, onOpen }: { entries: AgentEntry[] | null; onOpen: (id: string) => void }) {
+/** Confirmation and dedicated child dispatch live in the shared cancellation action. */
+async function stopChild(task: AgentTask, child: SubagentEntry) {
+  if (!canStopChild(task, child)) return;
+  try {
+    await cancelTask(task.id, child.id);
+  } catch (error) {
+    notifications().notify({ level: "error", title: "Could not stop subagent", body: String(error) });
+  }
+}
+
+function WorkingSubagents({ task, entries, onOpen }: {
+  task: AgentTask;
+  entries: AgentEntry[] | null;
+  onOpen: (id: string) => void;
+}) {
   const tx = useTx();
-  const working = (entries ?? []).filter((e): e is SubagentEntry => e.type === "subagent" && subagentWorking(e.status));
+  const working = activeChildren(entries);
   if (!working.length) return null;
   return (
     <div className={styles.subagentStrip} aria-label={tx("Subagents at work")}>
-      {working.map((e) => (
-        <button
-          key={e.id}
-          type="button"
-          className={styles.subagentChip}
-          onClick={() => onOpen(e.id)}
-          title={e.activity ?? undefined}
-        >
-          <SubagentStatusIcon status={e.status} />
-          <span className={styles.subagentChipTitle}>{subagentTitle(e)}</span>
-        </button>
+      {working.map((child) => (
+        <div className={styles.backgroundTask} key={child.id}>
+          <SubagentStatusIcon status={child.status} />
+          <button type="button" className={styles.backgroundText} onClick={() => onOpen(child.id)}
+            title={child.activity || subagentTitle(child)}>
+            {subagentTitle(child)}
+            {child.activity && <span className={styles.muted}> · {shortTitle(task, child.activity)}</span>}
+          </button>
+          {child.startedMs != null && <Elapsed since={child.startedMs} />}
+          {canStopChild(task, child) && (
+            <IconButton icon="stop" title="Stop Subagent" size="small" onClick={() => void stopChild(task, child)} />
+          )}
+        </div>
       ))}
     </div>
   );
@@ -2565,10 +2604,48 @@ function PendingPermission({ task, entry }: { task: AgentTask; entry: Permission
   );
 }
 
+/** Wake only when a reported quota hold expires, not on every streamed token. */
+function useResetPending(reset: number | null | undefined) {
+  const [, refresh] = useState(0);
+  useEffect(() => {
+    if (reset == null || !Number.isFinite(reset)) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const check = () => {
+      const delay = reset - Date.now();
+      if (delay <= 0) refresh((n) => n + 1);
+      else timer = setTimeout(check, Math.min(delay, 2_147_483_647));
+    };
+    check();
+    return () => clearTimeout(timer);
+  }, [reset]);
+  return reset != null && Number.isFinite(reset) && reset > Date.now();
+}
+
+/** Shared by the header and composer; switching tasks remounts TaskSession. */
+function useTurnControls(task: AgentTask | undefined) {
+  const [sending, setSending] = useState(false);
+  const [changingPause, setChangingPause] = useState(false);
+  const quotaHold = task?.paused && task.pauseReason === "quota";
+  const reset = quotaHold ? task.resetsMs : null;
+  const waitingForQuota = useResetPending(reset);
+  const action = pauseAction(task ?? {}, waitingForQuota);
+  const blocked = !task || !!task.paused || changingPause || task.status === "archived";
+  const togglePause = () => {
+    if (!task || changingPause || action === "wait") return;
+    setChangingPause(true);
+    void changeSuspension(task)
+      .catch((e: unknown) => notifications().notify({
+        level: "error", title: "Couldn’t change session suspension", body: String(e),
+      }))
+      .finally(() => setChangingPause(false));
+  };
+  return { sending, setSending, changingPause, quotaHold, waitingForQuota, reset, action, blocked, togglePause };
+}
+
 function SessionComposer({
   task,
   entries,
-  head,
+  controls,
   changes,
   changesOpen,
   onToggleChanges,
@@ -2576,7 +2653,7 @@ function SessionComposer({
 }: {
   task: AgentTask;
   entries: AgentEntry[] | null;
-  head: string | null;
+  controls: ReturnType<typeof useTurnControls>;
   changes: AgentChange[] | null;
   changesOpen: boolean;
   onToggleChanges: () => void;
@@ -2585,8 +2662,9 @@ function SessionComposer({
   const { sendWith, whileRunning } = useAgentSettings();
   const project = useProject((s) => s.project);
   const composer = useAgents((s) => s.composers.get(task.id)) ?? emptyDraft();
-  const [sending, setSending] = useState(false);
+  const { sending, setSending, blocked, quotaHold, waitingForQuota, reset, action } = controls;
   const agentCommands = useAgentCommands(task.provider, task.id, task.commands);
+  const compact = compactCommand(task.usage, agentCommands);
   const busy = isBusy(task.status);
   // ↑ recalls this conversation's messages, newest first.
   const history = useMemo(
@@ -2601,7 +2679,7 @@ function SessionComposer({
     task.status === "running" &&
     (composer.images.length === 0 || !!task.capabilities.images);
   const send = (now: boolean) => {
-    if (!canSend(composer) || sending || task.status === "archived") return;
+    if (!canSend(composer) || sending || blocked) return;
     setSending(true);
     sendMessage(task.id, now && (whileRunning !== "steer" || steers))
       .catch((e: unknown) =>
@@ -2623,7 +2701,6 @@ function SessionComposer({
     );
   return (
     <div className={styles.composerArea}>
-      <SessionStatus task={task} entries={entries} head={head} />
       {task.status === "archived" && (
         <div className={styles.banner}>
           <span className={styles.bannerText}>
@@ -2637,10 +2714,37 @@ function SessionComposer({
         </div>
       )}
       <Tray task={task} entries={entries} changes={changes} changesOpen={changesOpen} onToggleChanges={onToggleChanges}>
-        <WorkingSubagents entries={entries} onOpen={onOpenSubagent} />
-        <BackgroundTasks task={task} />
+        <WorkingSubagents task={task} entries={entries} onOpen={onOpenSubagent} />
+        <BackgroundTasks key={task.id} task={task} />
         {task.queue.length > 0 && <Queue task={task} />}
       </Tray>
+      {task.paused && task.status !== "archived" && (
+        <div role="status" className={styles.banner}>
+          <span className={styles.bannerText}>
+            {quotaHold ? <T>Quota exhausted. New turns are on hold.</T> : <T>New turns are on hold.</T>}
+            {busy && <>{" "}<T>The current turn may still finish.</T></>}
+            {waitingForQuota && reset != null && ` ${tx`Resume after ${formatSentAt(reset)}.`}`}
+            {action === "wait" && !waitingForQuota && <>{" "}<T>Waiting for an updated quota reading.</T></>}
+            {action === "retry" ? (
+              <>{" "}<T>Retry releases queued messages, not the rejected prompt. The limit may still apply.</T></>
+            ) : (
+              <>{" "}<T>Resume to allow new turns and release queued messages.</T></>
+            )}
+          </span>
+        </div>
+      )}
+      {compact && task.status !== "archived" && (
+        <div>
+          <Button disabled={blocked || busy || sending} onClick={() => {
+            setSending(true);
+            void resendMessage(task.id, compact)
+              .catch((e: unknown) => notifications().notify({
+                level: "error", title: "Couldn’t compact this conversation", body: String(e),
+              }))
+              .finally(() => setSending(false));
+          }}><T>Compact</T></Button>
+        </div>
+      )}
       <Composer
         id={task.id}
         placeholder={
@@ -2661,16 +2765,23 @@ function SessionComposer({
         config={task.config}
         onConfig={setOption}
         onSubmit={send}
-        disabled={task.status === "archived"}
-        toolbar={<ConfigPickers config={task.config} onChange={setOption} />}
+        disabled={blocked}
+        toolbar={
+          <>
+            <ConfigPickers config={task.config} onChange={setOption} />
+            <SessionMcp task={task} />
+          </>
+        }
+        meters={<Meters task={task} entries={entries} />}
         actions={
           <>
             {busy && <IconButton icon="stop" title="Stop" onClick={() => void cancelTask(task.id)} />}
             <SubmitButton
+              provider={task.provider}
               label={busy ? "Queue" : "Send"}
               pending={sending}
               variant={busy ? "secondary" : "primary"}
-              disabled={!canSend(composer) || sending || task.status === "archived"}
+              disabled={!canSend(composer) || sending || blocked}
               onClick={() => send(false)}
             />
           </>
@@ -2689,8 +2800,10 @@ const BACKGROUND_ICON: Record<string, IconName> = {
 /** What the agent runs in the background; its subagents show as chips of their own. */
 function BackgroundTasks({ task }: { task: AgentTask }) {
   const tx = useTx();
+  const [selected, select] = useState<NonNullable<AgentTask["background"]>[number] | null>(null);
+  const entries = useAgents((s) => selected ? s.entries.get(task.id) : undefined);
   const running = (task.background ?? []).filter((background) => background.kind !== "local_agent");
-  if (!running.length) return null;
+  if (!running.length && !selected) return null;
   const fail = (e: unknown) =>
     notifications().notify({
       level: "error",
@@ -2702,9 +2815,10 @@ function BackgroundTasks({ task }: { task: AgentTask }) {
       {running.map((background) => (
         <div key={background.id} className={styles.backgroundTask}>
           <Icon name={BACKGROUND_ICON[background.kind] ?? "clock"} size={12} className={styles.muted} />
-          <span className={styles.backgroundText} title={background.description}>
+          <button type="button" className={styles.backgroundText} title={background.description}
+            onClick={() => select(background)} aria-haspopup="dialog">
             {background.description || background.kind}
-          </span>
+          </button>
           {background.startedMs != null && <Elapsed since={background.startedMs} />}
           {task.capabilities?.backgroundTasks && (
             <IconButton
@@ -2716,6 +2830,7 @@ function BackgroundTasks({ task }: { task: AgentTask }) {
           )}
         </div>
       ))}
+      {selected && <RunDetails selected={selected} running={running} entries={entries} close={() => select(null)} />}
     </div>
   );
 }
@@ -2735,7 +2850,7 @@ function Queue({ task }: { task: AgentTask }) {
           <span className={styles.queuedText} title={q.prompt.text}>
             {q.prompt.text || <T>Image</T>}
           </span>
-          <IconButton icon="arrow-up" title="Send now" onClick={() => void sendQueuedNow(task.id, q.id).catch(fail)} />
+          <IconButton disabled={!!task.paused} icon="arrow-up" title="Send now" onClick={() => void sendQueuedNow(task.id, q.id).catch(fail)} />
           <IconButton icon="edit" title="Edit" onClick={() => void editQueued(task.id, q.id).catch(fail)} />
           <IconButton icon="close" title="Remove" onClick={() => void removeQueued(task.id, q.id).catch(fail)} />
         </div>
@@ -2850,6 +2965,7 @@ function ChangesPane({
   };
   return (
     <aside className={styles.changes} aria-label={tx("Changes")}>
+      {!docked && <ChangesDivider />}
       <div className={styles.changesHeader}>
         {docked && <IconButton icon="arrow-left" title="Back to conversation" onClick={onHide} />}
         <span className={styles.changesTitle}>

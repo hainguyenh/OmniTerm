@@ -51,9 +51,8 @@ export interface SessionsTreeInput {
   /** Agent sessions remembered by the app; only the ones without an open tab are listed. */
   stored?: readonly StoredAgentSession[]
   /**
-   * The workspace the tree shows: only its sessions, by project, with every project of it listed
-   * under the "All" filter even without sessions. Null shows every workspace, one section each,
-   * then the sessions that belong to no workspace.
+   * The workspace the tree shows: only its sessions, by project. Null shows every workspace,
+   * one section each, then the sessions that belong to no workspace.
    */
   scopeWorkspaceId: string | null
 }
@@ -166,8 +165,8 @@ function numbered(groups: readonly SessionGroup[]): SessionGroup[] {
 /**
  * Groups open terminal and agent sessions by workspace and project, in first-seen order, applying
  * the filter chip. Interrupted and bookmarked agent sessions without an open tab follow the open
- * ones. Empty groups are dropped, except the scoped workspace's own projects under "All"; with every
- * workspace shown, a workspace without sessions is dropped too.
+ * ones. Empty groups are dropped in every view. The independent quick-start picker lists projects
+ * that do not have sessions yet.
  */
 export function buildSessionsTree(input: SessionsTreeInput): SessionSection[] {
   const scoped = input.scopeWorkspaceId === null ? null : input.workspaces.find((w) => w.id === input.scopeWorkspaceId) ?? null
@@ -177,14 +176,12 @@ export function buildSessionsTree(input: SessionsTreeInput): SessionSection[] {
   for (const workspace of shown) sections.set(sectionKey(workspace), new Map())
   if (!scoped) sections.set(NO_WORKSPACE_SECTION, new Map())
 
-  const seeded = new Set<string>()
+  // Reserve workspace order under "All"; only populated folders will be returned.
   if (scoped && input.filter === 'all') {
     const groups = sections.get(sectionKey(scoped))
     for (const folder of scoped.folders ?? []) {
-      // A project switched off for now is not listed empty; its running sessions still show.
       if (folder.disabled) continue
       const project = folderProject(folder)
-      seeded.add(project.key)
       groups?.set(project.key, { ...project, sessions: [] })
     }
   }
@@ -229,7 +226,7 @@ export function buildSessionsTree(input: SessionsTreeInput): SessionSection[] {
   const labels = new Map(shown.map((workspace) => [sectionKey(workspace), workspace]))
   return [...sections.entries()].flatMap(([key, groups]) => {
     const listed = [...groups.values()]
-      .filter((group) => group.sessions.length > 0 || seeded.has(group.key))
+      .filter((group) => group.sessions.length > 0)
       .sort((a, b) => Number(a.key === OTHERS.key) - Number(b.key === OTHERS.key))
     if (!listed.length && !scoped) return []
     const workspace = labels.get(key) ?? null

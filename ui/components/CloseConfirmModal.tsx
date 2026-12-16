@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect } from 'react'
 import { AlertTriangle } from 'lucide-react'
 
 interface CloseConfirmModalProps {
@@ -12,7 +12,6 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({
   onCancel,
   isMultiple,
 }) => {
-  const [applyToAll, setApplyToAll] = useState(false)
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -45,16 +44,6 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({
               ? "You are about to close multiple connected terminal sessions. This will terminate any active processes running inside them. Are you sure?"
               : "This terminal session is currently connected. Closing it will terminate any active processes running inside. Are you sure you want to close it?"}
           </p>
-          
-          <label className="flex items-center gap-2 cursor-pointer mt-2 text-sm text-theme-fg group">
-            <input 
-              type="checkbox" 
-              checked={applyToAll} 
-              onChange={(e) => setApplyToAll(e.target.checked)} 
-              className="w-4 h-4 rounded border-theme-border bg-theme-bg accent-theme-accent focus:ring-0 focus:ring-offset-0 cursor-pointer"
-            />
-            <span className="group-hover:text-[var(--theme-selection-fg)] transition-colors">Apply to all (Don't ask again)</span>
-          </label>
         </div>
         
         <div className="flex gap-2 p-4 pt-0">
@@ -64,14 +53,14 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({
             onClick={onCancel}
             className="flex-1 py-2 rounded-xl border border-theme-border text-theme-fg hover:border-theme-accent hover:text-[var(--theme-selection-fg)] transition-colors text-sm font-semibold"
           >
-            Cancel
+            No
           </button>
           <button
             type="button"
-            onClick={() => onConfirm(applyToAll)}
+            onClick={() => onConfirm(false)}
             className="flex-1 py-2 rounded-xl bg-theme-error hover:brightness-110 text-theme-accent-fg transition-colors text-sm font-bold"
           >
-            Close Anyway
+            Yes
           </button>
         </div>
       </div>

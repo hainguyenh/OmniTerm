@@ -1,3 +1,4 @@
+import { confirmProcessStop } from "@/platform/confirmProcessStop";
 /**
  * Terminal widgets embedded in other views (the `embeddedTerminal` service):
  * an xterm.js instance with the terminal's font, theme and links, whose input
@@ -82,7 +83,12 @@ export function createEmbeddedTerminal(host: HTMLElement, opts: EmbeddedTerminal
   });
   const disposables: IDisposable[] = [
     watchWindowsPty(term),
-    term.onData((d) => opts.onData(d)),
+    term.onData((d) => {
+      if (d !== "\x03") return opts.onData(d);
+      void confirmProcessStop("terminal", "Run console", "interrupt").then((ok) => {
+        if (ok && live.has(term)) opts.onData(d);
+      });
+    }),
     term.onBinary((d) => opts.onData(d)),
     term.registerLinkProvider({
       provideLinks(y, callback) {

@@ -69,6 +69,11 @@ impl Conversation {
         }
     }
 
+    /// Direct messages must never fall back to the main timeline.
+    pub fn push_to_child(&mut self, id: &str, entry: AgentEntry) -> Option<usize> {
+        Some(self.timeline_mut(&Some(id.to_owned()))?.push(entry))
+    }
+
     fn parent_of(&self, id: &str) -> Option<&Session> {
         self.subagents.iter().find(|s| s.id == id).map(|s| &s.parent)
     }
@@ -76,6 +81,17 @@ impl Conversation {
     /// The session an update for session id `session` belongs to: a known subagent's, else the task's.
     pub fn owner(&self, session: Option<&str>) -> Session {
         session.filter(|s| self.parent_of(s).is_some()).map(str::to_owned)
+    }
+
+    pub fn can_stop_child(&self, id: &str) -> bool {
+        use crate::model::AgentSubagentStatus::{NeedsInput, Running};
+        let Some(parent) = self.parent_of(id).and_then(|owner| self.timeline(owner)) else { return false };
+        parent.entries.iter().any(|entry| {
+            matches!(
+                entry,
+                AgentEntry::Subagent { id: card, status: Running | NeedsInput, cancellable: true, .. } if card == id
+            )
+        })
     }
 
     /// The parent's title (or description) for subagent `id`.
@@ -206,6 +222,9 @@ mod tests {
         let announce = json!({"sessionUpdate": "subagent_update", "sessionId": "child", "title": "Explore",
             "description": "Find the parser", "capabilities": {"cancel": {}}, "state": {"state": "running"}});
         assert_eq!(c.apply(Some("root"), &announce, 10.0), vec![(None, 0)]);
+        assert!(c.can_stop_child("child"));
+        assert!(!c.can_stop_child("root"));
+        assert!(!c.can_stop_child("unknown"));
         // The launch prompt: the parent's outgoing view, then the child's incoming one.
         let prompt = json!({"sessionUpdate": "session_message", "messageId": "toolu_1",
             "senderSessionId": "root", "recipientSessionId": "child",
@@ -233,6 +252,7 @@ mod tests {
 
         let done = json!({"sessionUpdate": "subagent_update", "sessionId": "child", "state": {"state": "idle", "stopReason": "end_turn"}});
         let changed = c.apply(Some("root"), &done, 20.0);
+        assert!(!c.can_stop_child("child"));
         // Its tool calls left open are settled when it stops.
         assert_eq!(changed, vec![(None, 0), (sub.clone(), 2)]);
         let reply = json!({"sessionUpdate": "session_message", "messageId": "toolu_1:reply", "senderSessionId": "child",
