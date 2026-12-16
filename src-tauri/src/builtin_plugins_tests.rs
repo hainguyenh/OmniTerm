@@ -60,6 +60,7 @@ fn staged_components_match_the_official_builds() {
 fn the_dialog_learns_the_builtin_ids_but_not_the_optional_ones() {
     let ids = builtin_plugin_ids();
     assert!(ids.contains(&"omniterm.todo-finder".to_string()));
+    assert!(ids.contains(&"omniterm.markdown-explorer".to_string()));
     assert!(
         !ids.contains(&"omniterm.git-toolbox".to_string()),
         "optional plugins are installed by the user"
@@ -78,7 +79,7 @@ fn background_and_niche_plugins_are_not_built_in() {
     for id in ["git-toolbox", "license-header", "solidity"] {
         assert!(!BUILTIN_PLUGINS.contains(&id), "{id} is built in");
     }
-    assert_eq!(BUILTIN_PLUGINS.len(), 8);
+    assert_eq!(BUILTIN_PLUGINS.len(), 9);
 }
 
 #[test]
