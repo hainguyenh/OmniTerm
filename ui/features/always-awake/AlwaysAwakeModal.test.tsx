@@ -20,6 +20,12 @@ const status: AlwaysAwakeStatus = {
 describe('AlwaysAwakeModal', () => {
   beforeEach(() => mockOmnitermAPI())
 
+  it('widens the panel by 20% while keeping it inside the padded viewport', () => {
+    render(<AlwaysAwakeModal status={status} onClose={vi.fn()} onSaved={vi.fn()} />)
+    const panel = screen.getByRole('heading', { name: 'Always Awake' }).closest('.bg-theme-popup')
+    expect(panel).toHaveStyle({ width: '28.8rem', maxWidth: '100%' })
+  })
+
   it('selects mode with radio buttons, saves a duration, and closes', async () => {
     const onSaved = vi.fn()
     const onClose = vi.fn()

@@ -28,6 +28,7 @@ interface TitlePopupListProps {
   entries: readonly PopupEntry[]
   /** Grey caption above the first entry. */
   caption?: string
+  pointerRows?: boolean
 }
 
 /**
@@ -35,7 +36,7 @@ interface TitlePopupListProps {
  * 24px rows, arrow keys and Enter. The workspace and project filter popups are built on it so they
  * look and behave like the upstream ones.
  */
-export function TitlePopupList({ anchor, onClose, label, entries, caption }: TitlePopupListProps) {
+export function TitlePopupList({ anchor, onClose, label, entries, caption, pointerRows }: TitlePopupListProps) {
   const [active, setActive] = useState(() => Math.max(0, entries.findIndex((entry) => entry.checked)))
   const listRef = useRef<HTMLDivElement>(null)
   const current = Math.min(active, entries.length - 1)
@@ -82,6 +83,7 @@ export function TitlePopupList({ anchor, onClose, label, entries, caption }: Tit
               aria-checked={entry.checked}
               data-index={index}
               data-popup-entry={entry.id}
+              style={pointerRows ? { cursor: 'pointer' } : undefined}
               className={clsx(styles.row, index === current && styles.active)}
               onMouseMove={() => index !== current && setActive(index)}
               onClick={() => activate(entry)}

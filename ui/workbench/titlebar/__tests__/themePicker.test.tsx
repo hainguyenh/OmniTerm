@@ -42,6 +42,11 @@ describe('ThemePickerButton', () => {
   it('opens the theme list and switches to the picked theme', () => {
     render(<ThemePickerButton />)
     fireEvent.click(screen.getByTestId('title-theme-picker'))
+    const rows = screen.getAllByRole('option')
+    expect(rows).toHaveLength(3)
+    for (const row of rows) expect(row).toHaveStyle({ cursor: 'pointer' })
+    expect(screen.getByText('Dark themes')).not.toHaveStyle({ cursor: 'pointer' })
+    expect(screen.getByText('Light themes')).not.toHaveStyle({ cursor: 'pointer' })
     fireEvent.click(screen.getByText('Tokyo Night (Dark)'))
     expect(setThemeMock).toHaveBeenCalledWith('plugin:omniterm/tn@dark')
     expect(screen.queryByText('Light themes')).toBeNull()

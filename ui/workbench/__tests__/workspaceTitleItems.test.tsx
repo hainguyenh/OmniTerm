@@ -80,6 +80,11 @@ describe('workspace title items', () => {
   it('the filter shows All projects with a count and filters to one folder', () => {
     render(<ProjectFilterItem />)
     expect(screen.getByText('All projects')).toBeTruthy()
+    const folder = screen.getByTestId('project-filter').querySelector('svg')
+    expect(folder).toHaveAttribute('fill', 'none')
+    expect(folder).toHaveAttribute('stroke', 'var(--accent)')
+    expect(folder).toHaveAttribute('aria-hidden', 'true')
+    expect(screen.getByTestId('project-filter').querySelector('[data-title-count]')).toHaveTextContent('2')
     fireEvent.click(screen.getByTestId('project-filter'))
     fireEvent.click(screen.getByText('docs'))
     expect(useProjectFilterStore.getState().filter).toBe('D:/w/docs')

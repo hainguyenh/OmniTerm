@@ -1,3 +1,4 @@
+import { Folder } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 
 import type { WorkspaceFolder } from '../../domain'
@@ -118,7 +119,7 @@ export function ProjectFilterItem() {
         onClick={() => setOpen((value) => !value)}
         data-testid="project-filter"
       >
-        <Icon name="folder" size={16} />
+        <Folder size={16} color="var(--accent)" fill="none" aria-hidden="true" className="shrink-0" />
         <span className={styles.widgetText}>{selected ? folderName(selected) : 'All projects'}</span>
         {!selected && (
           <span data-title-count style={{ color: 'var(--fg-subtle)', fontWeight: 400 }}>
