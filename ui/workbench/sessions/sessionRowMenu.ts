@@ -9,7 +9,7 @@ import { undockSession } from '../terminalDock/terminalDockStore'
 
 import { launchAgent } from './agentLauncher'
 import { DEFAULT_LAUNCH, agentViewMode, type AgentViewMode } from './chatViewMode'
-import { launchProfiles } from './launchProfiles'
+import { launchProfileMenuItems, launchProfiles } from './launchProfiles'
 import { sessionById, useSessionBridge } from './sessionBridge'
 import { sessionTabMenuItems } from './sessionTabMenu'
 
@@ -85,11 +85,7 @@ function launchItem(
     icon: agent.command ? (agent.icon ?? `agent-${agent.id}`) : 'terminal',
     run: () => begin(agent.command),
     ...(choices.length > 1 ? {
-      submenu: choices.map((choice): MenuItem => ({
-        label: choice.label,
-        verbatim: true,
-        run: () => begin(choice.command, choice.profile),
-      })),
+      submenu: launchProfileMenuItems(choices, begin),
     } : {}),
   }
 }

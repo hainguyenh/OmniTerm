@@ -8,12 +8,12 @@ summary: "Inspect active child capabilities, tool output and session-scoped serv
 tags: ["child", "mcp", "run"]
 source_paths: ["crates/ide-agent/src/conversation.rs", "crates/ide-agent/src/lib.rs", "crates/ide-agent/src/mcp.rs", "crates/ide-agent/src/native/claude/translate.rs", "crates/ide-agent/src/native/codex/tests.rs", "ui/ide/features/agents/ChildConversation.module.css", "ui/ide/features/agents/ChildConversation.tsx", "ui/ide/features/agents/McpServersPage.tsx", "ui/ide/features/agents/SessionEditor.tsx", "ui/ide/features/agents/SessionInspection.module.css", "ui/ide/features/agents/SessionInspection.tsx", "ui/ide/features/agents/SessionMcp.module.css", "ui/ide/features/agents/SessionMcp.tsx", "ui/ide/features/agents/__tests__/ChildConversation.test.tsx", "ui/ide/features/agents/__tests__/SessionInspection.test.tsx", "ui/ide/features/agents/__tests__/childProcess.test.ts", "ui/ide/features/agents/__tests__/sessionMcp.test.tsx", "ui/ide/features/agents/childProcess.ts", "ui/ide/features/agents/replyActions.ts", "ui/workbench/StatusBarSessionWidget.tsx", "ui/workbench/SubAgentTranscriptDialog.tsx", "ui/workbench/TranscriptMessages.tsx", "ui/workbench/__tests__/StatusBarSessionWidget.test.tsx", "ui/workbench/__tests__/TranscriptMessages.test.tsx"]
 related_specs: ["workflow.process-confirmation", "feature.session-usage"]
-last_doc_update_at: "2026-12-16T06:52:42+00:00"
-last_verified_at: "2026-12-16T06:52:42+00:00"
-last_verified_code_commit: "fddf984a47ada4c5c0fffa0c392e270220c3d1e7"
+last_doc_update_at: "2026-12-16T09:55:59+00:00"
+last_verified_at: "2026-12-16T09:55:59+00:00"
+last_verified_code_commit: "1e1f350117b59377081bf5db83bc49f9f73baf1b"
 last_source_change_commit: "13016149aa6abbfb91009ca8aecfc27d44ebe27c"
 last_source_change_at: "2026-12-16T12:17:12+07:00"
-source_fingerprint: "sha256:bb29209dbc9a588e57404bced7ea32f25a8185e00c3633acc4df6c3200e98cd0"
+source_fingerprint: "sha256:fa89a650de53bf6de0019ce1a889315ce530751a42a1a983060ccbb1ad073590"
 ---
 
 # Child conversations, run details and MCP

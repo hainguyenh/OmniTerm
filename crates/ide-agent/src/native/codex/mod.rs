@@ -274,6 +274,14 @@ impl CodexShim {
     async fn handle(&self, method: &str, params: Value) -> Result<Value, ResponseError> {
         match method {
             "initialize" => self.initialize().await,
+            "_omniterm/draft_config" => {
+                if !self.state.lock().initialized {
+                    return Err(invalid("initialize before reading models"));
+                }
+                let found = tokio::time::timeout(Duration::from_secs(2), self.models()).await;
+                let models: &[ModelInfo] = found.as_deref().map_or(&[], Vec::as_slice);
+                Ok(translate::draft_config(models))
+            }
             "session/new" => self.new_session(&params).await,
             "session/load" => self.load_session(&params).await,
             "session/fork" => self.fork_session(&params).await,
@@ -343,10 +351,13 @@ impl CodexShim {
         }
         let mut all = Vec::new();
         let mut cursor = Value::Null;
-        loop {
+        for _ in 0..8 {
             match self.call("model/list", json!({ "cursor": cursor })).await {
                 Ok(page) => {
-                    all.extend(translate::models_of(&page));
+                    all.extend(translate::models_of(&page).into_iter().take(512 - all.len()));
+                    if all.len() == 512 {
+                        break;
+                    }
                     match page.get("nextCursor").filter(|c| c.is_string()) {
                         Some(next) if *next != cursor => cursor = next.clone(),
                         _ => break,

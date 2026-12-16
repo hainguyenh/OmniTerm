@@ -20,6 +20,7 @@ function reading(id: string, provider: string, profileId: string | null | undefi
   act(() => useAgents.setState((state) => ({
     tasks: new Map(state.tasks).set(id, task),
     limits: new Map(state.limits).set(id, values),
+    limitReported: new Map(state.limitReported).set(id, Date.now()),
   })));
 }
 
@@ -91,4 +92,23 @@ it("renders compact, text-free SVG rings with each label beside its reading", ()
   }
   expect(known).toHaveAttribute("data-tone", "orange");
   expect(missing.querySelectorAll("circle")).toHaveLength(1);
+});
+
+it("expires unreadable default-route quota and leaves an honest state before a new report", () => {
+  vi.useFakeTimers();
+  reading("default", "claude", null, [five(31), week(40)]);
+  const { rerender } = render(<DraftQuota provider="claude" />);
+  expect(screen.getByText("31%")).toBeVisible();
+  expect(screen.getByText("40%")).toBeVisible();
+  rerender(<DraftQuota provider="claude" allowDefault={false} />);
+  expect(screen.queryByRole("meter")).toBeNull();
+  rerender(<DraftQuota provider="claude" profileId="work" profileBindingKey="binding" />);
+  expect(screen.queryByRole("meter")).toBeNull();
+  rerender(<DraftQuota provider="claude" />);
+  act(() => vi.advanceTimersByTime(10 * 60_000));
+  expect(screen.queryByRole("meter")).toBeNull();
+  expect(screen.getAllByText("—")).toHaveLength(2);
+  reading("new", "claude", null, [five(22)]);
+  expect(screen.getByText("22%")).toBeVisible();
+  expect(screen.queryByText("40%")).toBeNull();
 });

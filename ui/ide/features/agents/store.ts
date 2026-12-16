@@ -76,6 +76,7 @@ interface AgentsState {
   providers: AgentProvider[];
   /** Last reading by task, never reused across sessions with different accounts. */
   limits: Map<string, AgentLimit[]>;
+  limitReported: Map<string, number>;
   draft: Draft;
   composers: Map<string, ComposerDraft>;
   /** The composer typed in last: where "Send to Agent" adds references. */
@@ -147,6 +148,7 @@ export const useAgents = create<AgentsState>(() => ({
   changes: new Map(),
   providers: [],
   limits: new Map(),
+  limitReported: new Map(),
   draft: savedDraft(load<Partial<Draft>>(DRAFT_KEY, {})),
   composers: new Map(),
   lastComposer: HOME,
@@ -192,7 +194,8 @@ export function draftConfig(
       const choice = draft.config[o.id] ?? defaults[o.id];
       return {
         ...o,
-        current: choice !== undefined && o.values.some((v) => v.value === choice) ? choice : o.current,
+        current: choice === "" ? null
+          : choice !== undefined && o.values.some((v) => v.value === choice) ? choice : o.current,
       };
     });
   const model = config.find((o) => o.category === "model")?.current;
@@ -210,14 +213,13 @@ export function draftConfig(
   return config;
 }
 
-export function setDraftOption(id: string, value: string) {
+export function setDraftOption(id: string, value: string | null, metadata?: AgentProvider) {
   const { draft, providers } = useAgents.getState();
-  const config = draftConfig(
-    providers.find((p) => p.id === draft.provider),
-    draft,
-  );
+  const config = draftConfig(metadata ?? providers.find((p) => p.id === draft.provider), draft);
   const model = config.find((o) => o.category === "model")?.current;
-  if (model && config.find((o) => o.id === id)?.category === "thought_level") {
+  const option = config.find((o) => o.id === id);
+  if (!option || (value !== null && !option.values.some((v) => v.value === value))) return;
+  if (model && value !== null && option.category === "thought_level") {
     updateDraft({
       thoughtLevels: {
         ...draft.thoughtLevels,
@@ -225,7 +227,9 @@ export function setDraftOption(id: string, value: string) {
       },
     });
   } else {
-    updateDraft({ config: { ...draft.config, [id]: value } });
+    // Empty is a local override: reset a stored preference to the provider default
+    // without sending a made-up option value to the agent.
+    updateDraft({ config: { ...draft.config, [id]: value ?? "" } });
   }
 }
 
@@ -372,6 +376,7 @@ export function disconnect() {
     entryLoads: new Map(),
     changes: new Map(),
     limits: new Map(),
+    limitReported: new Map(),
     docked: null,
     lastTask: null,
     homeOpen: false,
@@ -402,12 +407,15 @@ function onEvent(e: AgentEvent) {
       composers.delete(e.id);
       const limits = new Map(s.limits);
       limits.delete(e.id);
+      const limitReported = new Map(s.limitReported);
+      limitReported.delete(e.id);
       const unread = new Set(s.unread);
       unread.delete(e.id);
       useAgents.setState({
         tasks,
         composers,
         limits,
+        limitReported,
         unread,
         ...(s.docked === e.id ? { docked: null } : {}),
       });
@@ -433,7 +441,7 @@ function onEvent(e: AgentEvent) {
       const limits = new Map(s.limits);
       limits.delete(e.task);
       limits.set(e.task, e.limits);
-      useAgents.setState({ limits });
+      useAgents.setState({ limits, limitReported: new Map(s.limitReported).set(e.task, Date.now()) });
       break;
     }
     case "entry": {
@@ -732,6 +740,7 @@ export function openHome(prompt?: string, launch?: { provider: string; projectRo
 export async function startTask(
   isolation: Isolation = useAgents.getState().draft.isolation,
   projectRoot: string | null = null,
+  metadata?: AgentProvider,
 ): Promise<void> {
   const { draft, providers } = useAgents.getState();
   const composer = composerDraft(HOME);
@@ -739,11 +748,16 @@ export async function startTask(
   if (draft.profileId != null && !isBoundProfile(draft)) {
     throw new Error(tx("That chat profile is no longer available for this agent. Select an available profile."));
   }
-  const options = draftConfig(
-    providers.find((p) => p.id === draft.provider),
-    draft,
-  );
-  const defaults = { ...bypassDefaults(options), ...providerDefaults(draft.provider) };
+  const provider = providers.find((p) => p.id === draft.provider);
+  if (provider?.installed === false) throw new Error(tx("This agent is not installed."));
+  const currentMetadata = metadata?.id === draft.provider && metadata.command === provider?.command ? metadata : undefined;
+  // Never reuse account-dependent settings from a different, unverified profile.
+  const options = draftConfig(currentMetadata ?? (draft.profileId == null ? provider : undefined), draft);
+  const nativeDraft = draft.provider === "claude" || draft.provider === "codex";
+  const defaults = {
+    ...(!nativeDraft && draft.profileId == null ? bypassDefaults(options) : {}),
+    ...providerDefaults(draft.provider),
+  };
   const config = options.flatMap((o) => {
     const value =
       o.category === "model" || o.category === "thought_level"

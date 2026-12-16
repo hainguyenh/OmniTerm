@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Workspace } from '../domain'
 
-import { useChatProfiles } from '../ide/features/agents/chatProfiles'
+import { loadChatProfiles, useChatProfiles } from '../ide/features/agents/chatProfiles'
 import type { ChatProfileSelection } from '../ide/features/agents/profileIdentity'
 import { Icon } from '../ide/ui'
 import { showContextMenu } from '../ide/ui/Menu'
@@ -79,6 +79,12 @@ export const SessionsQuickStart: React.FC<SessionsQuickStartProps> = ({
     launchAgent(target, command, onStart, mode, profile)
     onClose()
   }
+  const showAgentMenu = (target: QuickStartProject, at: { x: number; y: number }) => {
+    onClose()
+    void Promise.all([claudeProfilesForMenu(), loadChatProfiles()]).then(([terminals, chats]) => {
+      showContextMenu(at, agentChatMenuItems(target, onStart, false, chats, terminals))
+    })
+  }
 
   useEffect(() => {
     const onPointerDown = (event: MouseEvent) => {
@@ -154,16 +160,15 @@ export const SessionsQuickStart: React.FC<SessionsQuickStartProps> = ({
               className="inline-flex items-center gap-1 rounded px-1 text-[var(--fg)] hover:bg-[var(--bg-hover)]"
               onClick={(event) => {
                 const rect = event.currentTarget.getBoundingClientRect()
-                onClose()
-                showContextMenu({ x: rect.left, y: rect.bottom }, agentChatMenuItems(project, onStart, false, chatProfiles, claudeProfiles))
+                showAgentMenu(project, { x: rect.left, y: rect.bottom })
               }}
               onContextMenu={(event) => {
                 event.preventDefault()
                 const at = { x: event.clientX, y: event.clientY }
-                onClose()
                 if (mode === 'chat') {
-                  showContextMenu(at, agentChatMenuItems(project, onStart, false, chatProfiles, claudeProfiles))
+                  showAgentMenu(project, at)
                 } else {
+                  onClose()
                   void claudeProfilesForMenu().then(profiles => showContextMenu(at, claudeProfileMenuItems(project, onStart, profiles)))
                 }
               }}
@@ -209,11 +214,13 @@ export const SessionsQuickStart: React.FC<SessionsQuickStartProps> = ({
                 >
                   {choices.map(choice => (
                     <button
-                      key={choice.profile ? JSON.stringify([choice.profile.profileId, choice.profile.profileBindingKey]) : choice.command}
+                      key={choice.key}
                       type="button"
                       role="menuitem"
-                      onClick={() => start(project, choice.command, choice.profile)}
-                      className={row}
+                      disabled={choice.disabled}
+                      aria-disabled={choice.disabled || undefined}
+                      onClick={choice.disabled ? undefined : () => start(project, choice.command, choice.profile)}
+                      className={choice.disabled ? `${row} cursor-not-allowed text-[var(--fg-muted)] hover:bg-transparent` : row}
                     >
                       {choice.label}
                     </button>

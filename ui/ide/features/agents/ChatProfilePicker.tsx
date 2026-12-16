@@ -1,10 +1,14 @@
 import type { AgentChatProfile } from "@/bindings";
+import { useTx } from "@/platform/i18n";
 import { Select, type SelectOption } from "@/ui";
-import { isBoundProfile, sameDraftProfile, type ChatProfileSelection } from "./profileIdentity";
+import type { ClaudeProfileChoice } from "../../../utils/sessionQuickStart";
+import { sameDraftProfile, type ChatProfileSelection } from "./profileIdentity";
+import { wrapperProfileChoices } from "./wrapperProfileChoices";
 
 interface Props {
   provider: string;
   profiles: readonly AgentChatProfile[];
+  terminals?: readonly ClaudeProfileChoice[];
   profileId?: string | null;
   profileBindingKey?: string | null;
   disabled: boolean;
@@ -13,19 +17,23 @@ interface Props {
 
 const DEFAULT = "";
 const UNAVAILABLE = "unavailable";
-const optionId = (profile: ChatProfileSelection) =>
-  JSON.stringify([profile.profileId, profile.profileBindingKey]);
 
 /** Only a draft can change account. A missing or rebound profile never masquerades as the default. */
-export function ChatProfilePicker({ provider, profiles, profileId, profileBindingKey, disabled, onChange }: Props) {
-  const choices = profiles.filter((item) => item.agent === provider && isBoundProfile(item));
-  if (!choices.length && profileId == null) return null;
-  const selected = choices.find((profile) => sameDraftProfile(profile, { profileId, profileBindingKey }));
-  // These identifiers are kept by Select, not rendered. Key rows by binding
-  // instead of list position so a refresh cannot retarget a stale option.
+export function ChatProfilePicker({ provider, profiles, terminals = [], profileId, profileBindingKey, disabled, onChange }: Props) {
+  const tx = useTx();
+  const choices = wrapperProfileChoices(provider, profiles, terminals, tx);
+  if (provider !== "claude" && !choices.length && profileId == null) return null;
+  const selected = choices.find((choice) => choice.kind === "profile"
+    && sameDraftProfile(choice.selection, { profileId, profileBindingKey }));
+  // Values are stable across a refresh, and only verified native bindings are selectable.
   const options: SelectOption[] = [
     { value: DEFAULT, label: "Default profile" },
-    ...choices.map((p) => ({ value: optionId(p), label: p.displayName, verbatim: true })),
+    ...choices.map((choice) => ({
+      value: choice.key,
+      label: choice.label,
+      verbatim: true,
+      disabled: choice.kind === "terminal-only",
+    })),
   ];
   if (profileId != null && !selected) {
     options.push({ value: UNAVAILABLE, label: "Unavailable profile", disabled: true });
@@ -34,14 +42,14 @@ export function ChatProfilePicker({ provider, profiles, profileId, profileBindin
     <Select
       variant="ghost"
       aria-label="Chat profile"
-      value={profileId == null ? DEFAULT : selected ? optionId(selected) : UNAVAILABLE}
+      value={profileId == null ? DEFAULT : selected?.key ?? UNAVAILABLE}
       options={options}
       disabled={disabled}
       onChange={(value) => {
         if (value === DEFAULT) onChange(null);
-        else if (value !== UNAVAILABLE) {
-          const option = choices.find((p) => optionId(p) === value);
-          if (option) onChange({ profileId: option.profileId, profileBindingKey: option.profileBindingKey });
+        else {
+          const option = choices.find((choice) => choice.key === value);
+          if (option?.kind === "profile") onChange(option.selection);
         }
       }}
     />

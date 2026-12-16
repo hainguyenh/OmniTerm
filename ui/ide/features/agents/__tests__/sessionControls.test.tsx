@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { AgentLimit, AgentTask } from "@/bindings";
 import { useProject } from "@/platform/project";
+import { TOOLTIP_DELAY, TooltipHost } from "@/ui";
 import { SessionEditor } from "../SessionEditor";
 import { useAgents } from "../store";
 
@@ -45,6 +46,7 @@ afterEach(() => {
   useAgents.setState(initialAgents, true);
   useProject.setState(initialProject, true);
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 it("routes the header SVG through the session confirmation and blocks duplicate clicks", async () => {
@@ -91,14 +93,14 @@ it("keeps Resume and Retry task-scoped, respecting active holds and archived tas
 it("shows actual 5h and 7d reports, distinguishes missing data from 0%, and respects Usage limits", () => {
   setTask({});
   render(<SessionEditor input={input} />);
-  expect(screen.getByText("5h —")).toHaveAttribute("title", expect.stringMatching(/unavailable/i));
+  expect(screen.getByText("5h —")).toHaveAttribute("data-tooltip", expect.stringMatching(/unavailable/i));
   expect(screen.getByText("7d —")).toBeVisible();
   setTask({ provider: "codex" }, [
     { window: "five_hour", usedPercent: 0, resetsMs: null },
     { window: "seven_day", usedPercent: 94, resetsMs: Date.now() + 120_000 },
   ]);
   expect(screen.getByText("5h 0%")).toBeVisible();
-  expect(screen.getByText("7d 94%")).toHaveAttribute("title", expect.stringContaining("resets in"));
+  expect(screen.getByText("7d 94%")).toHaveAttribute("data-tooltip", expect.stringContaining("resets in"));
   setTask({}, [
     { window: "five_hour", usedPercent: Number.NaN, resetsMs: null },
     { window: "seven_day", usedPercent: 19, resetsMs: null },
@@ -107,6 +109,33 @@ it("shows actual 5h and 7d reports, distinguishes missing data from 0%, and resp
   expect(screen.getByText("7d 19%")).toBeVisible();
   act(() => useProject.setState({ settings: { agents: { showUsageLimits: false } } as typeof initialProject.settings }));
   expect(screen.queryByText(/^(5h|7d) /)).toBeNull();
+});
+
+it("opens themed quota details on hover and keyboard focus without a native title", async () => {
+  vi.useFakeTimers();
+  setTask({}, [{ window: "five_hour", usedPercent: 42, resetsMs: Date.now() + 120_000 }]);
+  render(<><SessionEditor input={input} /><TooltipHost /></>);
+  const five = screen.getByRole("img", { name: /42% used/ });
+  const week = screen.getByRole("img", { name: /7d limit unavailable/ });
+  const away = screen.getByRole("group", { name: "Session controls" });
+  for (const limit of [five, week]) {
+    expect(limit).not.toHaveAttribute("title");
+    expect(limit.tabIndex).toBe(0);
+  }
+  fireEvent.pointerOver(five);
+  await act(async () => vi.advanceTimersByTime(TOOLTIP_DELAY));
+  expect(screen.getByRole("tooltip")).toHaveTextContent(/42% used.*resets in/);
+  fireEvent.pointerOut(five, { relatedTarget: away });
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  await act(async () => week.focus());
+  expect(screen.getByRole("tooltip")).toHaveTextContent(/7d limit unavailable/);
+  fireEvent.keyDown(week, { key: "Escape" });
+  expect(week).toHaveFocus();
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  await act(async () => five.focus());
+  expect(screen.getByRole("tooltip")).toHaveTextContent(/42% used/);
+  await act(async () => five.blur());
+  expect(screen.queryByRole("tooltip")).toBeNull();
 });
 
 it("never renames unrelated quota windows or invents unsupported ones", () => {

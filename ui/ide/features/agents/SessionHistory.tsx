@@ -14,6 +14,15 @@ interface Row {
   lastUsed: number;
 }
 
+/** Normalize Windows spelling, not directory names: NTFS can be case-sensitive
+ * per directory, and an SMB host may be case-sensitive. */
+export function historyFolderKey(path: string): string {
+  if (/^(?:[a-z]:[\\/]|\\\\)/i.test(path)) {
+    return path.replace(/\\/g, "/").replace(/\/+$/, "").replace(/^[A-Z]:/, (drive) => drive.toLowerCase());
+  }
+  return path.replace(/\/+$/, "") || "/";
+}
+
 const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 function compareRows(a: Row, b: Row, order: SortOrder) {
   const byTime = b.lastUsed - a.lastUsed;
@@ -43,13 +52,14 @@ export function SessionHistory({ root, members, profileBindingKey }: {
   const scope = all ? "all" : "folder";
   const names = useMemo(() => new Map(providers.map((p) => [p.id, p.name])), [providers]);
   const { groups, hasUnverified } = useMemo(() => {
-    const folders = new Set(all && members.length ? members : [root]);
+    const folders = new Map((all && members.length ? members : [root]).filter(Boolean)
+      .map((folder) => [historyFolderKey(folder), folder]));
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const groups = new Map<string, Row[]>();
     let hasUnverified = false;
     for (const task of tasks.values()) {
-      const folder = task.projectRoot ?? task.cwd;
-      if (!folders.has(folder)) continue;
+      const folder = folders.get(historyFolderKey(task.projectRoot ?? task.cwd));
+      if (!folder) continue;
       if (profile === null) {
         if (!verifiedDefaultProfile(task)) {
           // A named alias with no binding is just as unknown as a legacy import.
@@ -114,6 +124,7 @@ export function SessionHistory({ root, members, profileBindingKey }: {
           onChange={setIncludeUnknown}
         />
       )}
+      {hasUnverified && includeUnknown && <p><T>Older sessions may not have a recorded profile. Showing them does not link them to this profile.</T></p>}
       <div role="tabpanel" id={prefix + "-panel-" + scope} aria-labelledby={prefix + "-tab-" + scope}
         className={styles.results}>
         {!loaded ? <p role="status"><T>Loading sessions…</T></p> : error ? (

@@ -35,8 +35,15 @@ browser engine for a single pane. OmniTerm takes a different approach:
 Open **Sessions > +**, choose a project and use **AI Session** to start an
 agent in a terminal or a separate chat. A new task does not stop a running
 CLI. To prefer chat, enable **Open new AI agent sessions in chat by default**
-under **AI Agents**. Named native Claude configurations can be used in chat;
-terminal-only launchers still open in a terminal.
+under **AI Agents**. Wrapper Chat lists verified local Claude configurations
+separately from shortcuts marked **Terminal only**. Use **Terminal CLI** for
+those shortcuts. A fresh Claude draft lets you choose **Default profile** or
+a verified configuration before starting; the account stays bound after Start.
+
+In an untouched Claude terminal, **Show Chat** opens a waiting view without
+sending a prompt or stopping the terminal. Return to the terminal and send a
+message before switching the conversation, or explicitly choose a profile
+for a separate draft when the launch folder is an open, trusted project.
 
 In **New Task**, search previous sessions in **Current folder** or **All**
 workspace folders. Choose a local branch and enable **Use worktree** to

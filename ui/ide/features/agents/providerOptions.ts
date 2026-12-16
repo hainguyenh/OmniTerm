@@ -17,12 +17,12 @@ export function providerOptions(
 ): SelectOption[] {
   const version = (p: AgentProvider) =>
     p.source.kind !== "registry" ? undefined : p.source.update ? tx`${p.source.update} available` : p.source.version;
-  const installed = providers.filter((p) => p.installed);
-  const missing = providers.filter((p) => !p.installed);
+  const installed = providers.filter((p) => p.installed === true);
+  const missing = providers.filter((p) => p.installed === false);
   return [
     ...installed.map((p) => ({ value: p.id, label: p.name, icon: icon(p.id), detail: version(p) })),
     ...(missing.length ? [{ value: "__missing__", label: tx("Not installed"), section: true }] : []),
-    ...missing.map((p) => ({ value: p.id, label: p.name, icon: icon(p.id), detail: p.command })),
+    ...missing.map((p) => ({ value: p.id, label: p.name, icon: icon(p.id), detail: p.command, disabled: true })),
     { value: ADD_AGENT, label: tx("More agents…") },
   ];
 }

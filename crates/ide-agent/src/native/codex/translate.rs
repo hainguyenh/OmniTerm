@@ -238,6 +238,41 @@ pub(super) fn config_options(models: &[ModelInfo], s: &Settings) -> Value {
     Value::Array(out)
 }
 
+/// Reuse the actual wrapper presets and catalog. With no thread we do not know
+/// its effective defaults; a choice is only applied if the user makes one.
+pub(super) fn draft_config(models: &[ModelInfo]) -> Value {
+    use std::collections::BTreeMap;
+
+    let mut options = config_options(models, &Settings { model: String::new(), effort: None, mode: Mode::Auto });
+    if let Some(options) = options.as_array_mut() {
+        for option in options {
+            option["currentValue"] = Value::Null;
+        }
+    }
+    let effort = models
+        .iter()
+        .filter(|m| !m.hidden && !m.efforts.is_empty())
+        .map(|m| {
+            let mut settings = Settings { model: m.id.clone(), effort: None, mode: Mode::Auto };
+            settings.fit_effort(models);
+            let selected = config_options(std::slice::from_ref(m), &settings);
+            let effort = selected
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|o| o["id"] == EFFORT)
+                .cloned()
+                .map(|mut o| {
+                    o["currentValue"] = Value::Null;
+                    o
+                })
+                .collect::<Vec<_>>();
+            (m.id.clone(), effort)
+        })
+        .collect::<BTreeMap<_, _>>();
+    json!({ "configOptions": options, "thoughtLevels": effort })
+}
+
 fn select_value(value: &str, name: &str, description: Option<&str>) -> Value {
     let mut v = json!({ "value": value, "name": name });
     if let Some(d) = description {

@@ -1244,13 +1244,17 @@ impl AgentManager {
         Ok(first)
     }
 
-    /// What `provider` reports about itself, from `initialize` alone: no session is opened,
-    /// so no MCP server, hook or sign-in runs. Remembered until `refresh`.
+    /// Initializes the provider without a session. Only the supported, verified
+    /// native Codex route may list model metadata on that existing connection.
     pub async fn probe(&self, provider: &str, refresh: bool) -> IdeResult<AgentProbe> {
-        if !refresh && let Some(p) = self.shared.probes.lock().get(provider) {
+        let spec = self.shared.spec(provider).ok_or_else(|| IdeError::invalid(format!("unknown agent {provider}")))?;
+        let default_profile_verified = chat_profiles::still_default(&spec);
+        if !refresh
+            && let Some(p) = self.shared.probes.lock().get(provider)
+            && p.default_profile_verified == default_profile_verified
+        {
             return Ok(p.clone());
         }
-        let spec = self.shared.spec(provider).ok_or_else(|| IdeError::invalid(format!("unknown agent {provider}")))?;
         let mut probe = AgentProbe {
             provider: spec.id.clone(),
             name: None,
@@ -1261,8 +1265,15 @@ impl AgentManager {
             },
             capabilities: AgentCapabilities::default(),
             auth_methods: Vec::new(),
+            draft_config: Vec::new(),
+            draft_thought_levels: BTreeMap::new(),
+            default_profile_verified,
             error: None,
         };
+        if !default_profile_verified && matches!(spec.driver, provider::Driver::Codex | provider::Driver::Claude) {
+            // A blank draft must not start a custom launcher or borrow its default account.
+            return Ok(probe);
+        }
         let stderr: Arc<Mutex<Vec<String>>> = Arc::default();
         let lines = stderr.clone();
         let on_stderr: Box<dyn Fn(String) + Send + Sync> = Box::new(move |l| lines.lock().push(l));
@@ -1277,6 +1288,24 @@ impl AgentManager {
             Ok(peer) => {
                 let params = acp::initialize_params(&client_info());
                 let r = tokio::time::timeout(PROBE_TIMEOUT, peer.request::<_, Value>("initialize", params, None)).await;
+                if matches!(&r, Ok(Ok(_)))
+                    && spec.driver == provider::Driver::Codex
+                    && default_profile_verified
+                    && let Ok(Ok(draft)) = tokio::time::timeout(
+                        Duration::from_secs(3),
+                        peer.request::<_, Value>("_omniterm/draft_config", json!({}), None),
+                    )
+                    .await
+                {
+                    probe.draft_config = config::options_of(&draft);
+                    probe.draft_thought_levels = draft
+                        .get("thoughtLevels")
+                        .and_then(Value::as_object)
+                        .into_iter()
+                        .flat_map(|levels| levels.iter())
+                        .map(|(model, options)| (model.clone(), config::parse_options(options)))
+                        .collect();
+                }
                 peer.kill();
                 match r {
                     Ok(Ok(v)) => Ok(v),

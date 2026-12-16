@@ -3,11 +3,13 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, expect, it, vi } from "vitest";
 import type { AgentTask, ProjectInfo } from "@/bindings";
 import { useProject } from "@/platform/project";
+import { tx } from "@/platform/i18n";
 import { HomeEditor } from "../HomeEditor";
 import { HOME, savedDraft, useAgents } from "../store";
+import { ADD_AGENT, providerOptions } from "../providerOptions";
 
-const { openInput, confirm, create, profiles } = vi.hoisted(() => ({
-  openInput: vi.fn(), confirm: vi.fn(), create: vi.fn(), profiles: vi.fn(),
+const { openInput, confirm, create, profiles, agentProbe, agentProviders } = vi.hoisted(() => ({
+  openInput: vi.fn(), confirm: vi.fn(), create: vi.fn(), profiles: vi.fn(), agentProbe: vi.fn(), agentProviders: vi.fn(),
 }));
 vi.mock("../chatProfiles", () => ({ useChatProfiles: profiles }));
 vi.mock("@/workbench/contributions", async (original) => ({
@@ -21,10 +23,8 @@ vi.mock("@/platform/ipc", async (original) => ({
   ...(await original<typeof import("@/platform/ipc")>()),
   call: async (result: unknown) => result,
   commands: {
-    agentProviders: () => ["claude", "codex"].map((id) => ({
-      id, name: id === "claude" ? "Claude" : "Codex", installed: true, config: [], commands: [], source: { kind: "builtin" },
-    })),
-    agentProbe: () => null,
+    agentProviders,
+    agentProbe,
     listAgentChatProfiles: () => [],
     vcsBranchInfo: (root: string) => ({ head: root === "/a/app" ? "main" : "dev" }),
     vcsBranches: () => ["main", "feature", "dev"].map((name) => ({ name, remote: false })),
@@ -42,9 +42,14 @@ function task(id: string, title: string, root: string, updatedMs: number | null,
 
 beforeEach(() => {
   vi.clearAllMocks();
+  agentProbe.mockReset().mockImplementation((provider: string) => ({ provider, defaultProfileVerified: true }));
+  agentProviders.mockReset().mockReturnValue(["claude", "codex", "copilot"].map((id) => ({
+    id, name: id === "claude" ? "Claude" : id === "codex" ? "Codex" : "GitHub Copilot",
+    command: id, installed: id !== "copilot", config: [], commands: [], source: { kind: "builtin" },
+  })));
   profiles.mockReturnValue([{ agent: "claude", profileId: "work", profileBindingKey: "work-1", displayName: "Work" }]);
   useProject.setState({ project: {
-    name: "Demo", root: "/workspace", trusted: true, isGit: true,
+    name: "Demo", root: "/a/app", trusted: true, isGit: true,
     workspace: { version: 1, name: "Demo", projects: ["/a/app", "/b/app"] },
   } as ProjectInfo });
   const tasks = [
@@ -187,14 +192,14 @@ it("restores the selected worktree base per folder without carrying it into a di
 });
 
 it("wires the draft's account to the two Home quota rings without using other profiles", async () => {
-  useAgents.setState({ limits: new Map([
+  useAgents.setState({ limitReported: new Map([["new", Date.now()], ["private", Date.now()]]), limits: new Map([
     ["new", [{ window: "five_hour", usedPercent: 23, resetsMs: null }]],
     ["private", [{ window: "seven_day", usedPercent: 77, resetsMs: null }]],
   ]) });
   render(<HomeEditor />);
   await screen.findByText("5H");
   expect(screen.getByText("7D")).toBeVisible();
-  expect(screen.getByText("23%")).toBeVisible();
+  expect(await screen.findByText("23%")).toBeVisible();
   expect(screen.queryByText("77%")).toBeNull();
   act(() => useAgents.setState((s) => ({ draft: { ...s.draft, profileId: "work", profileBindingKey: "work-1" } })));
   expect(screen.getByText("77%")).toBeVisible();
@@ -205,6 +210,7 @@ it("does not reuse old history or quota after an alias rebind, even before the u
   useAgents.setState((s) => ({
     draft: { ...s.draft, profileId: "work", profileBindingKey: "work-1" },
     limits: new Map([["private", [{ window: "five_hour", usedPercent: 33, resetsMs: null }]]]),
+    limitReported: new Map([["private", Date.now()]]),
   }));
   const { rerender } = render(<HomeEditor />);
   expect(await screen.findByTitle("Other profile")).toBeVisible();
@@ -278,4 +284,155 @@ it("sorts previous sessions with icon-only buttons that keep names and tooltips"
   expect(recent).toHaveAttribute("aria-pressed", "false");
   expect(within(screen.getByRole("tabpanel")).getAllByRole("button")
     .map((button) => button.getAttribute("title"))).toEqual(["Alpha", "Beta", "Zebra"]);
+});
+
+it("lists confirmed missing agents separately without disabling More agents", () => {
+  const providers = agentProviders();
+  const rows = providerOptions(providers, tx, (id) => id);
+  expect(rows.find((option) => option.value === "copilot")?.disabled).toBe(true);
+  expect(rows.find((option) => option.value === "claude")?.disabled).toBeUndefined();
+  expect(rows.find((option) => option.value === ADD_AGENT)?.disabled).toBeUndefined();
+});
+
+it("keeps a missing restored provider parked and skips its disabled option", async () => {
+  useAgents.setState((s) => ({ draft: { ...s.draft, provider: "copilot" } }));
+  render(<HomeEditor />);
+  const picker = await screen.findByRole("button", { name: "Agent" });
+  await waitFor(() => expect(picker).toHaveTextContent("GitHub Copilot"));
+  expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+  fireEvent.click(picker);
+  const list = await screen.findByRole("listbox", { name: "Agent" });
+  // The restored missing item must not be the active keyboard choice.
+  fireEvent.keyDown(list, { key: "Enter" });
+  await waitFor(() => expect(useAgents.getState().draft.provider).toBe("claude"));
+  expect(useAgents.getState().composers.get(HOME)?.text).toBe("Draft");
+  expect(create).not.toHaveBeenCalled();
+});
+
+const codexDraftOption = (id: string, name: string, value: string, label: string) => ({
+  id, name, category: id, current: null, via: "option",
+  values: [{ value, name: label, description: null }],
+});
+
+it("shows model and mode from a no-session probe and submits only explicitly opted-in settings", async () => {
+  agentProbe.mockImplementation((provider: string) => provider === "codex" ? {
+    provider, name: "Codex", version: "fixture", protocol: "native", error: null,
+    draftConfig: [codexDraftOption("model", "Model", "fixture-model", "Fixture model"),
+      codexDraftOption("mode", "Mode", "read-only", "Read Only")],
+  } : null);
+  useAgents.setState((s) => ({
+    draft: { ...s.draft, provider: "codex" },
+    composers: new Map([[HOME, { text: "", files: [], images: [] }]]),
+  }));
+  render(<HomeEditor />);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Model" })).toBeEnabled());
+  const model = screen.getByRole("button", { name: "Model" });
+  expect(model).toHaveTextContent("Provider Default");
+  expect(screen.getByRole("button", { name: "Mode" })).toHaveTextContent("Provider Default");
+  expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+  expect(agentProbe).toHaveBeenCalledWith("codex", false);
+  expect(create).not.toHaveBeenCalled();
+
+  fireEvent.click(model);
+  const search = await screen.findByPlaceholderText("Search…");
+  fireEvent.change(search, { target: { value: "Fixture model" } });
+  fireEvent.keyDown(search, { key: "Enter" });
+  expect(useAgents.getState().draft.config.model).toBe("fixture-model");
+  act(() => useAgents.setState({ composers: new Map([[HOME, { text: "Continue", files: [], images: [] }]]) }));
+  create.mockReturnValueOnce(task("fresh", "Continue", "/a/app", 800, { provider: "codex" }));
+  fireEvent.click(screen.getByRole("button", { name: "Start" }));
+  await waitFor(() => expect(create).toHaveBeenCalledOnce());
+  expect(create.mock.calls[0]?.[0].config).toEqual([{ id: "model", value: "fixture-model" }]);
+});
+
+it("never shows a late default-probe model for a replacement profile", async () => {
+  let settle: (metadata: unknown) => void = () => {};
+  agentProbe.mockReturnValue(new Promise((resolve) => { settle = resolve; }));
+  render(<HomeEditor />);
+  await waitFor(() => expect(agentProbe).toHaveBeenCalledWith("claude", false));
+  act(() => useAgents.setState((s) => ({ draft: { ...s.draft, profileId: "work", profileBindingKey: "work-1" } })));
+  await act(async () => settle({ provider: "claude", draftConfig: [codexDraftOption("model", "Model", "old-default", "Default model")] }));
+  const model = screen.getByRole("button", { name: "Model" });
+  expect(model).toHaveTextContent("Provider Default");
+  expect(model).toBeDisabled();
+  expect(create).not.toHaveBeenCalled();
+});
+
+it("shows verified default history when Windows saved the same folder with different separators and case", async () => {
+  const root = "D:/Example/Project";
+  useProject.setState({ project: { name: "Scoped", root, trusted: true, isGit: false } as ProjectInfo });
+  useAgents.setState({
+    draft: savedDraft({ projectRoot: root, provider: "claude" }),
+    composers: new Map([[HOME, { text: "", files: [], images: [] }]]),
+    tasks: new Map([
+      ["older", task("older", "Older saved session", "d:\\Example\\Project\\", 100)],
+      ["private", task("private", "Private route", root, 200, { profileId: "work", profileBindingKey: "work-1" })],
+      ["foreign", task("foreign", "Outside workspace", "D:/Example/Project-extra", 300)],
+      ["lower-case", task("lower-case", "Different case-sensitive folder", "D:/Example/project", 300)],
+    ]),
+  });
+  render(<HomeEditor />);
+  const row = await screen.findByTitle("Older saved session");
+  expect(screen.queryByTitle("Private route")).toBeNull();
+  expect(screen.queryByTitle("Outside workspace")).toBeNull();
+  expect(screen.queryByTitle("Different case-sensitive folder")).toBeNull();
+  fireEvent.click(row);
+  expect(openInput).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ task: "older" }) }), { focus: true });
+  expect(create).not.toHaveBeenCalled();
+});
+
+it("lets an empty draft select its verified profile before starting", async () => {
+  useAgents.setState({ composers: new Map([[HOME, { text: "", files: [], images: [] }]]) });
+  render(<HomeEditor />);
+  fireEvent.click(await screen.findByRole("button", { name: "Chat profile" }));
+  const list = await screen.findByRole("listbox", { name: "Chat profile" });
+  fireEvent.keyDown(list, { key: "End" });
+  fireEvent.keyDown(list, { key: "Enter" });
+  await waitFor(() => expect(useAgents.getState().draft.profileBindingKey).toBe("work-1"));
+  expect(confirm).not.toHaveBeenCalled();
+  expect(create).not.toHaveBeenCalled();
+  create.mockReturnValueOnce(task("fresh", "Continue", "/a/app", 800, { profileId: "work", profileBindingKey: "work-1" }));
+  act(() => useAgents.setState({ composers: new Map([[HOME, { text: "Continue", files: [], images: [] }]]) }));
+  fireEvent.click(screen.getByRole("button", { name: "Start" }));
+  await waitFor(() => expect(create).toHaveBeenCalledOnce());
+  expect(create.mock.calls[0]?.slice(1)).toEqual(["work", "work-1"]);
+});
+
+it("does not borrow the window root's model catalog for a different workspace member", async () => {
+  useAgents.setState((s) => ({ draft: { ...s.draft, provider: "codex", projectRoot: "/b/app" } }));
+  agentProbe.mockReturnValue({
+    provider: "codex", defaultProfileVerified: true,
+    draftConfig: [codexDraftOption("model", "Model", "window-root", "Window root model")],
+  });
+  render(<HomeEditor />);
+  await screen.findByRole("tab", { name: "Current folder" });
+  const model = screen.getByRole("button", { name: "Model" });
+  expect(model).toBeDisabled();
+  expect(model).toHaveTextContent("Provider Default");
+  expect(agentProbe).not.toHaveBeenCalled();
+  expect(create).not.toHaveBeenCalled();
+});
+
+it("hides default quota during a same-command provider account refresh", async () => {
+  const previous = agentProviders();
+  useAgents.setState({
+    providers: previous,
+    limits: new Map([["new", [{ window: "five_hour", usedPercent: 31, resetsMs: null }]]]),
+    limitReported: new Map([["new", Date.now()]]),
+  });
+  render(<HomeEditor />);
+  expect(await screen.findByText("31%")).toBeVisible();
+
+  let finishRefresh: (result: typeof previous) => void = () => {};
+  agentProviders.mockReturnValueOnce(new Promise((resolve) => { finishRefresh = resolve; }));
+  agentProbe.mockImplementation((provider: string) => ({ provider, defaultProfileVerified: false }));
+  fireEvent(window, new Event("focus"));
+  expect(screen.queryByText("31%")).toBeNull();
+  const replacement = previous.map((profile: { id: string }) =>
+    profile.id === "claude" ? { ...profile, env: { CLAUDE_CONFIG_DIR: "/fixture/other" } } : profile);
+  await act(async () => finishRefresh(replacement));
+  await waitFor(() => expect(useAgents.getState().providers).toBe(replacement));
+  await waitFor(() => expect(agentProbe.mock.calls.length).toBeGreaterThan(1));
+  expect(screen.queryByText("31%")).toBeNull();
+  expect(create).not.toHaveBeenCalled();
 });

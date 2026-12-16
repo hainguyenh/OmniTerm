@@ -13,37 +13,47 @@ interface DraftAccount {
   provider: string;
   profileId?: string | null;
   profileBindingKey?: string | null;
+  allowDefault?: boolean;
 }
 
-/** Passive: rendering an empty draft never starts a CLI or queries an account.
- * Each session's newest report is moved to the end of the map on receipt.
- * Both profile identity fields must be explicit nulls for a confirmed default. */
-export function DraftQuota({ provider, profileId = null, profileBindingKey }: DraftAccount) {
+const MAX_READING_AGE_MS = 10 * 60_000;
+
+/** Never starts a CLI or refreshes account data. Only a report from a verified
+ * wrapper route can contribute quota. Terminal cache files do not prove its account. */
+export function DraftQuota({ provider, profileId = null, profileBindingKey, allowDefault = true }: DraftAccount) {
   const enabled = useProject((s) => s.settings?.agents?.showUsageLimits !== false);
   const supported = provider === "claude" || provider === "codex";
-  const reported = useAgents((s) => {
+  const matched = (task: Parameters<typeof verifiedDefaultProfile>[0] & { provider: string }) =>
+    task.provider === provider && (profileId === null
+      ? allowDefault && verifiedDefaultProfile(task)
+      : matchesNamedProfile(task, provider, { profileId, profileBindingKey }));
+  const fromWrapper = useAgents((s) => {
     if (!enabled || !supported) return;
-    let latest: AgentLimit[] | undefined;
-    for (const [id, limits] of s.limits) {
+    let latest: string | undefined;
+    for (const [id] of s.limits) {
       const task = s.tasks.get(id);
-      if (task?.provider === provider && (profileId === null
-        ? verifiedDefaultProfile(task)
-        : matchesNamedProfile(task, provider, { profileId, profileBindingKey }))) latest = limits;
+      if (task && matched(task) && s.limitReported.has(id)) latest = id;
     }
     return latest;
   });
+  const cached = useAgents((s) => fromWrapper ? s.limits.get(fromWrapper) : undefined);
+  const cachedAt = useAgents((s) => fromWrapper ? s.limitReported.get(fromWrapper) : undefined);
+  const reading = cached && cachedAt != null ? { limits: cached, reportedMs: cachedAt } : null;
 
-  // Wake for a reset or to refresh the minute-resolution tooltip. No polling.
+  // Hide a percentage when its reset or freshness deadline passes. No polling.
   const [, refresh] = useReducer((count: number) => count + 1, 0);
   const now = Date.now();
+  const reported = reading && Number.isFinite(reading.reportedMs)
+    && reading.reportedMs <= now + 60_000 && now - reading.reportedMs < MAX_READING_AGE_MS ? reading : null;
   useEffect(() => {
-    const resets = reported?.flatMap((l) => l.resetsMs != null && l.resetsMs > now ? [l.resetsMs] : []);
-    if (!resets?.length) return;
-    const timer = setTimeout(refresh, Math.min(60_000, Math.min(...resets) - now));
+    if (!reported) return;
+    const resets = reported.limits.flatMap((l) => l.resetsMs != null && l.resetsMs > now ? [l.resetsMs] : []);
+    const expires = reported.reportedMs + MAX_READING_AGE_MS;
+    const timer = setTimeout(refresh, Math.min(60_000, Math.min(expires, ...resets) - now));
     return () => clearTimeout(timer);
   }, [reported, now]);
   if (!enabled || !supported) return null;
-  const limits = quotaWindows(provider, reported ?? [], now)
+  const limits = quotaWindows(provider, reported?.limits ?? [], now)
     .filter((l) => l.window === "five_hour" || l.window === "seven_day");
   if (!limits.length) return null;
   return (

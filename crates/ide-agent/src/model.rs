@@ -515,8 +515,7 @@ pub enum AgentSource {
     },
 }
 
-/// What an agent says about itself when it starts (`initialize` only: no session, so no
-/// MCP servers, hooks or sign-in run).
+/// What an agent reports without opening a session or a turn.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentProbe {
@@ -529,6 +528,10 @@ pub struct AgentProbe {
     pub capabilities: AgentCapabilities,
     /// Ways to sign in it offers.
     pub auth_methods: Vec<String>,
+    /// Select choices reported by this default launch, never inferred from another profile.
+    pub draft_config: Vec<AgentConfigOption>,
+    pub draft_thought_levels: BTreeMap<String, Vec<AgentConfigOption>>,
+    pub default_profile_verified: bool,
     /// Why it could not be started.
     pub error: Option<String>,
 }

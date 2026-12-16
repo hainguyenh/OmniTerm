@@ -2265,6 +2265,9 @@ async fn reload_providers_updates_registry_install_clears_stale_probes_and_notif
             protocol: "ACP".into(),
             capabilities: AgentCapabilities::default(),
             auth_methods: Vec::new(),
+            draft_config: Vec::new(),
+            draft_thought_levels: Default::default(),
+            default_profile_verified: false,
             error: Some("copilot --acp was not found on PATH.".into()),
         },
     );

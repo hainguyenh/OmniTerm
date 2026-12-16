@@ -31,6 +31,8 @@ export interface ListProps<T> {
   getKey: (item: T, index: number) => string;
   renderItem: (item: T, state: ListRowState) => ReactNode;
   isSection?: (item: T) => boolean;
+  /** Expose an option that the caller keeps visible but will not activate. */
+  isOptionDisabled?: (item: T) => boolean;
   renderSection?: (item: T) => ReactNode;
   activeIndex?: number;
   defaultActiveIndex?: number;
@@ -116,6 +118,7 @@ export function List<T>({
   getKey,
   renderItem,
   isSection,
+  isOptionDisabled,
   renderSection,
   activeIndex,
   defaultActiveIndex,
@@ -220,6 +223,7 @@ export function List<T>({
               key={v.key}
               id={`${baseId}-${v.index}`}
               role="option"
+              aria-disabled={isOptionDisabled?.(item) || undefined}
               aria-selected={selected}
               data-lead={isActive || undefined}
               aria-posinset={optionIndex.idx[v.index]}

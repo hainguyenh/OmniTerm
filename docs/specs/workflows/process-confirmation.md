@@ -8,12 +8,12 @@ summary: "Trace Yes/No decisions through terminal input, tab actions and wrapper
 tags: ["terminal", "interrupt", "confirmation"]
 source_paths: ["ui/components/CloseConfirmModal.tsx", "ui/components/CtrlCHint.tsx", "ui/components/TerminalView.tsx", "ui/components/__tests__/navigation-shell.test.tsx", "ui/components/__tests__/ui-shell.coverage.test.tsx", "ui/components/useMainLayoutSessions.tsx", "ui/ide/features/agents/SessionEditor.tsx", "ui/ide/features/agents/__tests__/wrapperStop.test.ts", "ui/ide/features/agents/store.ts", "ui/ide/features/debugger/actions.ts", "ui/ide/features/run/ConfigChooser.tsx", "ui/ide/features/run/RunView.tsx", "ui/ide/features/run/index.ts", "ui/ide/features/run/services.tsx", "ui/ide/features/terminal/embedded.ts", "ui/ide/features/terminal/session.ts", "ui/ide/features/terminal/store.ts", "ui/ide/platform/confirmProcessStop.ts", "ui/terminal/__tests__/stopCommand.test.ts", "ui/terminal/__tests__/terminalKeyHandler.test.ts", "ui/terminal/__tests__/terminalStopGuard.test.ts", "ui/terminal/ctrlCGuard.ts", "ui/terminal/stopCommand.ts", "ui/terminal/terminalKeyHandler.ts", "ui/terminal/terminalStopGuard.ts", "ui/workbench/__tests__/sessionTabMenu.test.ts", "ui/workbench/sessions/sessionBridge.ts", "ui/workbench/sessions/sessionClose.ts", "ui/workbench/sessions/sessionTabMenu.ts", "ui/workbench/sessions/usePublishSessionBridge.ts", "ui/workbench/settings/TerminalCtrlCForm.tsx", "ui/workbench/settings/__tests__/settingsPluginsAndTerminal.test.tsx"]
 related_specs: ["feature.children-mcp", "feature.session-usage"]
-last_doc_update_at: "2026-12-16T06:52:42+00:00"
-last_verified_at: "2026-12-16T06:52:42+00:00"
-last_verified_code_commit: "fddf984a47ada4c5c0fffa0c392e270220c3d1e7"
+last_doc_update_at: "2026-12-16T09:55:59+00:00"
+last_verified_at: "2026-12-16T09:55:59+00:00"
+last_verified_code_commit: "1e1f350117b59377081bf5db83bc49f9f73baf1b"
 last_source_change_commit: "b16db4dc8c49eea7eebd26c02b27094c61923bf5"
 last_source_change_at: "2026-12-16T10:50:30+07:00"
-source_fingerprint: "sha256:f60e2422e15fe9616791279bbc89a6c9c390ffb07b20380ccf7a538bf8078995"
+source_fingerprint: "sha256:693ca65ef5462ed2082d9cd9dcb6c594776ea565cf5a34c16cf4e1e28fd3b18b"
 ---
 
 # Confirming a stop or interrupt

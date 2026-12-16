@@ -67,7 +67,12 @@ work, Thinking expands reasoning and Verbose also expands tool output.
    and mode choices and the independent terminal action. In a scoped
    workspace's **All** view, projects without sessions remain listed with
    muted icons and no empty-state label. Only populated groups have
-   accent-colored folder icons.
+   accent-colored folder icons. In Wrapper Chat, discovered shortcuts are
+   labeled **Terminal only** and are skipped by keyboard selection; a separately
+   verified configuration can be chosen before Start. With a new Claude
+   terminal and no transcript, **Show Chat** opens a waiting tab without
+   sending or stopping anything. Return to the same terminal, send a first
+   message, and request the chat again.
 
 ## Session display
 

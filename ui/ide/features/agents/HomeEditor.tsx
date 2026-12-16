@@ -1,7 +1,7 @@
 /** New Task page: one prompt box with the agent and its settings; where it works under it. */
 import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
-import type { AgentProbe, Branch } from "@/bindings";
+import type { AgentProbe, AgentProvider, AgentTask, Branch } from "@/bindings";
 import { executeAction } from "@/platform/actions";
 import { call, commands } from "@/platform/ipc";
 import { useTx, useTxTemplate } from "@/platform/i18n";
@@ -13,9 +13,10 @@ import { Composer } from "./Composer";
 import { SubmitButton } from "./SubmitButton";
 import { canSend, emptyDraft } from "./composerModel";
 import { ChatProfilePicker } from "./ChatProfilePicker";
+import { useClaudeProfiles } from "../../../utils/useClaudeProfiles";
 import { useChatProfiles } from "./chatProfiles";
-import { sameDraftProfile, type ChatProfileSelection } from "./profileIdentity";
-import { ConfigPickers } from "./ConfigPickers";
+import { matchesNamedProfile, sameDraftProfile, verifiedDefaultProfile, type ChatProfileSelection } from "./profileIdentity";
+import { DraftConfigPickers } from "./DraftConfigPickers";
 import { providerIcon } from "./model";
 import { ADD_AGENT, providerOptions as agentOptions } from "./providerOptions";
 import {
@@ -31,7 +32,7 @@ import {
 } from "./store";
 import { useAgentSettings } from "./agentSettings";
 import { DraftQuota } from "./DraftQuota";
-import { SessionHistory } from "./SessionHistory";
+import { historyFolderKey, SessionHistory } from "./SessionHistory";
 import styles from "./Home.module.css";
 
 export function HomeEditor({ docked = false }: { docked?: boolean; input?: EditorInput }) {
@@ -39,6 +40,7 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
   const txTemplate = useTxTemplate();
   const draft = useAgents((s) => s.draft);
   const providers = useAgents((s) => s.providers);
+  const providerListReady = useAgents((s) => s.loaded);
   const history = useAgents((s) => s.history);
   const composer = useAgents((s) => s.composers.get(HOME)) ?? emptyDraft();
   const project = useProject((s) => s.project);
@@ -60,13 +62,7 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
   const question = useRef<AbortController | null>(null);
   useEffect(() => () => question.current?.abort(), [root]);
 
-  // Agents installed in Settings (its own window) show up when this one is back in front.
-  useEffect(() => {
-    const refresh = () => void refreshProviders();
-    refresh();
-    window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
-  }, []);
+  useEffect(() => { void refreshProviders(); }, []);
 
   useEffect(() => {
     let live = true;
@@ -85,13 +81,46 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
   }, [root, project?.workspace]);
 
   const profiles = useChatProfiles();
+  const terminals = useClaudeProfiles(draft.provider === "claude");
   const profileReady = draft.profileId == null
     || profiles.some((profile) => profile.agent === draft.provider && sameDraftProfile(profile, draft));
   const profileBindingKey = profileReady ? draft.profileBindingKey : null;
   const provider = providers.find((p) => p.id === draft.provider);
-  const probe = useProbe(provider?.installed && draft.profileId == null ? provider.id : null, provider?.command);
+  const agentSettings = useAgentSettings();
+  const native = provider?.id === "claude" || provider?.id === "codex";
+  // The existing host probe runs in the window root. Never present that catalog
+  // as the selected sibling's if it can have its own provider configuration.
+  const atProbeRoot = !!project?.root && historyFolderKey(project.root) === historyFolderKey(root);
+  const probe = useProbe(project?.trusted && atProbeRoot && native && provider?.installed && draft.profileId == null
+    ? provider : undefined, project?.root);
+  // Use only the latest settings actually reported by the exact profile. The
+  // provider-wide cache can contain another account's models or permissions.
+  const lastMatchingTask = useAgents((s) => {
+    if (!project?.trusted || !provider?.installed || !profileReady) return;
+    let latest: AgentTask | undefined;
+    for (const task of s.tasks.values()) {
+      if (task.provider !== provider.id || !task.config.length ||
+        historyFolderKey(task.projectRoot ?? task.cwd) !== historyFolderKey(root) || !(draft.profileId != null
+        ? matchesNamedProfile(task, provider.id, { ...draft, profileBindingKey })
+        : probe?.defaultProfileVerified && verifiedDefaultProfile(task))) continue;
+      if (!latest || (task.updatedMs ?? 0) > (latest.updatedMs ?? 0)) latest = task;
+    }
+    return latest;
+  });
+  const configProvider = provider?.installed
+    ? provider.id === "claude" || provider.id === "codex"
+      ? {
+        ...provider,
+        config: probe?.draftConfig?.length ? probe.draftConfig
+          : (lastMatchingTask?.config ?? [])
+            .filter((option) => ["model", "mode", "collaboration_mode", "approval", "permissions"].includes(option.category ?? ""))
+            .map((option) => ({ ...option, current: null })),
+        thoughtLevels: probe?.draftThoughtLevels ?? {},
+      }
+      : provider
+    : undefined;
   const agentCommands = useAgentCommands(
-    draft.profileId == null ? provider?.id : undefined,
+    project?.trusted && provider?.installed && draft.profileId == null ? provider.id : undefined,
     null,
     draft.profileId == null ? (provider?.commands ?? NO_COMMANDS) : NO_COMMANDS,
   );
@@ -160,26 +189,34 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
       void executeAction("agents.addAgent");
       return;
     }
-    if (id === draft.provider || starting || choosing || question.current) return;
+    if (id === draft.provider || starting || choosing || question.current ||
+      useAgents.getState().providers.find((choice) => choice.id === id)?.installed !== true) return;
     if (draft.profileId != null && !(await confirmDraftAccountChange())) return;
-    if (useAgents.getState().draft !== draft) return;
+    if (useAgents.getState().draft !== draft ||
+      useAgents.getState().providers.find((choice) => choice.id === id)?.installed !== true) return;
     setError(null);
     updateDraft({ provider: id, config: {} });
   };
   const canStart =
-    profileReady && canSend(composer) && !!provider?.installed && !starting && !choosing && !missingBase &&
+    project?.trusted === true && profileReady && canSend(composer) && provider?.installed === true &&
+    !starting && !choosing && !missingBase &&
     (!project?.workspace || repoState?.root === root);
 
   const start = () => {
-    if (!canStart || useAgents.getState().draft !== draft) return;
+    const current = useAgents.getState();
+    if (!canStart || current.draft !== draft || current.providers.find((choice) => choice.id === draft.provider) !== provider) return;
     setStarting(true);
     setError(null);
-    startTask(isolation, project?.workspace ? root : null)
+    startTask(isolation, project?.workspace ? root : null, configProvider)
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
       .finally(() => setStarting(false));
   };
-  const defaults = useAgentSettings().defaults;
-  const config = draftConfig(provider, draft, (provider && defaults[provider.id]) || {});
+  const defaults = agentSettings.defaults;
+  const config = draftConfig(configProvider, draft, (provider && defaults[provider.id]) || {});
+  const selectConfig = (id: string, value: string | null) => {
+    if (!starting && !choosing && useAgents.getState().draft === draft)
+      setDraftOption(id, value, configProvider);
+  };
 
   return (
     <div className={clsx(styles.home, docked && styles.docked)}>
@@ -269,7 +306,7 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
           commands={agentCommands}
           history={history}
           config={config}
-          onConfig={setDraftOption}
+          onConfig={selectConfig}
           onSubmit={start}
           disabled={!canStart}
           toolbar={
@@ -278,6 +315,7 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
                 variant="ghost"
                 aria-label="Agent"
                 value={provider?.id ?? null}
+                placeholder={providerListReady ? tx("Choose an agent") : tx("Checking for agents…")}
                 disabled={starting || choosing}
                 options={providerOptions}
                 onChange={(id) => void chooseProvider(id)}
@@ -285,12 +323,13 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
               <ChatProfilePicker
                 provider={draft.provider}
                 profiles={profiles}
+                terminals={terminals}
                 profileId={draft.profileId}
                 profileBindingKey={profileBindingKey}
                 disabled={starting || choosing}
                 onChange={(choice) => void chooseProfile(choice)}
               />
-              <ConfigPickers config={config} onChange={setDraftOption} />
+              <DraftConfigPickers config={config} onChange={selectConfig} />
             </>
           }
           actions={
@@ -311,19 +350,15 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
                 : [probe.name, probe.version, probe.protocol].filter(Boolean).join(" · ")}
             </p>
           )}
-          <DraftQuota provider={draft.provider} profileId={draft.profileId} profileBindingKey={profileBindingKey} />
+          <DraftQuota provider={draft.provider} profileId={draft.profileId} profileBindingKey={profileBindingKey}
+            allowDefault={probe?.defaultProfileVerified === true} />
         </div>
-        {(error || (provider && !provider.installed) || (provider && !provider.config.length)) && (
+        {(error || provider?.installed === false) && (
           <p
             className={error || !provider?.installed ? styles.warning : styles.note}
             role={error ? "alert" : undefined}
           >
-            {error ??
-              (provider && !provider.installed ? (
-                txTemplate(`${provider.command} was not found on PATH`)
-              ) : (
-                <T>Models and modes appear after this agent's first task.</T>
-              ))}
+            {error ?? txTemplate(`${provider?.command ?? draft.provider} was not found on PATH`)}
           </p>
         )}
         {project?.trusted && (
@@ -339,18 +374,36 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
   );
 }
 
-/** What the agent reports about itself when it starts (no session is opened), once per agent. */
-function useProbe(provider: string | null, command?: string): AgentProbe | null {
-  const [probe, setProbe] = useState<AgentProbe | null>(null);
+/** What the agent reports about itself when it starts (no session is opened). */
+function useProbe(provider: AgentProvider | undefined, root: string | undefined): AgentProbe | null {
+  const [result, setResult] = useState<{ owner: AgentProvider; key: string; probe: AgentProbe } | null>(null);
+  const [focus, setFocus] = useState({ pending: false, revision: 0 });
   useEffect(() => {
-    if (!provider) return;
     let live = true;
-    call(commands.agentProbe(provider, false))
-      .then((p) => live && setProbe(p))
-      .catch(() => {});
-    return () => {
-      live = false;
+    let revision = 0;
+    const refresh = () => {
+      const latest = ++revision;
+      const previous = useAgents.getState().providers;
+      setFocus({ pending: true, revision: latest });
+      void refreshProviders().then(() => {
+        if (live && latest === revision && useAgents.getState().providers !== previous)
+          setFocus({ pending: false, revision: latest });
+      });
     };
-  }, [provider, command]);
-  return probe?.provider === provider ? probe : null;
+    window.addEventListener("focus", refresh);
+    return () => { live = false; window.removeEventListener("focus", refresh); };
+  }, []);
+  const key = JSON.stringify([root, focus.revision]);
+  useEffect(() => {
+    setResult(null);
+    if (!provider || focus.pending) return;
+    let live = true;
+    call(commands.agentProbe(provider.id, false))
+      .then((p) => { if (live && p?.provider === provider.id) setResult({ owner: provider, key, probe: p }); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [provider, key, focus.pending]);
+  // Fresh settings can recycle the same provider id and executable. Never let
+  // its previous account metadata remain visible while the registry refreshes.
+  return result && !focus.pending && result.owner === provider && result.key === key ? result.probe : null;
 }

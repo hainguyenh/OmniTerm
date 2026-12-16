@@ -19,6 +19,7 @@
 - **Chat quota and suspension**: Active chats use their own quota and context readings. Supported Claude sessions can recover missing plan windows after a successful turn. OmniTerm's quota bridges no longer add their own status text to terminal output. A reported exhaustion can hold new chat turns; manual suspension, supported interrupts and stop actions ask for confirmation before interrupting work.
 
 ### Fixed
+- Keep the Claude profile chooser visible before Start and label shell shortcuts **Terminal only** in Wrapper Chat. On a terminal without a transcript, Show Chat now opens a waiting view without interrupting the terminal. Before Start, the composer shows model and mode controls, eligible history, and a current matching wrapper quota reading where available. Uninstalled agents remain visible but disabled. Active 5H and 7D bars use the app tooltip.
 - Show the packaged OmniTerm version in About and app information instead of the embedded IDE version.
 - Keep unsent New Task drafts and their options when reopening chat for the same agent, profile and folder. Block launches that would redirect a draft. Ask before moving a populated draft to a different profile.
 - Ignore stale terminal interrupt confirmations after reconnecting and avoid sending a second Ctrl+C if a native interrupt fails.

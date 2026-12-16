@@ -52,6 +52,7 @@ import {
   selectableText,
   useSelectionBoundary,
   showContextMenu,
+  tooltipAttrs,
   type IconName,
 } from "@/ui";
 import { useTx, tx } from "@/platform/i18n";
@@ -385,20 +386,33 @@ function Limit({ limit, now }: { limit: AgentLimit; now: number }) {
   const tx = useTx();
   if (limit.usedPercent === null) {
     const short = limit.window === "five_hour" ? "5h" : "7d";
-    const title = tx`${short} limit unavailable: the agent has not reported a current reading.`;
-    return <span className={styles.meter} title={title} aria-label={title}>{short} —</span>;
+    const detail = tx`${short} limit unavailable: the agent has not reported a current reading.`;
+    return <span className={styles.meter} {...quotaTooltip(detail)}>{short} —</span>;
   }
   const label = limitLabel(limit, now);
   const tone = quotaColor(limit.usedPercent);
   const background = tone === "red" ? "#dc4545" : tone === "orange" ? "#ef8c28" : undefined;
+  const attrs = limit.window === "five_hour" || limit.window === "seven_day"
+    ? quotaTooltip(label.detail)
+    : { title: label.detail, "aria-label": label.detail };
   return (
-    <span className={styles.meter} title={label.detail} aria-label={label.detail}>
+    <span className={styles.meter} {...attrs}>
       <span className={styles.usageBar} aria-hidden>
         <span style={{ width: `${label.percent}%`, background }} />
       </span>
       {label.short}
     </span>
   );
+}
+
+function quotaTooltip(detail: string) {
+  return {
+    ...tooltipAttrs(detail, undefined, true),
+    "data-tooltip-focus": "",
+    "aria-label": detail,
+    role: "img",
+    tabIndex: 0,
+  };
 }
 
 /** `Date.now()`, updated every `interval` ms. */

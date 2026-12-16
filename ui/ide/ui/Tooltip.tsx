@@ -1,7 +1,8 @@
 /**
  * Tooltips are attribute-driven: any element with `data-tooltip` (and optional
  * `data-tooltip-shortcut`) gets one, shown by the single `<TooltipHost/>` after
- * 600ms of hover. Hidden on scroll, key press, pointer down or leave.
+ * 600ms of hover. `data-tooltip-focus` also opens it on keyboard focus.
+ * Hidden on scroll, key press, pointer down or leave.
  */
 import { useEffect, useRef, useState } from "react";
 import clsx from "clsx";
@@ -88,11 +89,26 @@ export function TooltipHost() {
       if (!el) return;
       const to = e.relatedTarget as Node | null;
       if (to && el.contains(to)) return;
+      if (el.dataset.tooltipFocus !== undefined && el === document.activeElement) return;
       hide();
+    };
+
+    const onFocusIn = (e: FocusEvent) => {
+      const el = e.target;
+      if (!(el instanceof HTMLElement) || !el.matches("[data-tooltip][data-tooltip-focus]")) return;
+      clearTimeout(timer);
+      show(el);
+    };
+
+    const onFocusOut = (e: FocusEvent) => {
+      const el = anchorRef.current;
+      if (el?.dataset.tooltipFocus !== undefined && e.target === el) hide();
     };
 
     document.addEventListener("pointerover", onOver);
     document.addEventListener("pointerout", onOut);
+    document.addEventListener("focusin", onFocusIn);
+    document.addEventListener("focusout", onFocusOut);
     document.addEventListener("pointerdown", hide, true);
     document.addEventListener("keydown", hide, true);
     document.addEventListener("scroll", hide, true);
@@ -102,6 +118,8 @@ export function TooltipHost() {
       clearTimeout(timer);
       document.removeEventListener("pointerover", onOver);
       document.removeEventListener("pointerout", onOut);
+      document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("focusout", onFocusOut);
       document.removeEventListener("pointerdown", hide, true);
       document.removeEventListener("keydown", hide, true);
       document.removeEventListener("scroll", hide, true);

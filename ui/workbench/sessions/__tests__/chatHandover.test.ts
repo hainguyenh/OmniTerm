@@ -80,7 +80,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   Object.assign(window, { omnitermAPI: { connect: { localInput } } })
   setHandoverTimingForTests({ pollMs: 1, interruptWaitMs: 40, exitWaitMs: 40, submitDelayMs: 0 })
-  presence.getPanePresence.mockReturnValue({ agent: 'claude', profileName: 'claude-th', pid: 42, startTime: 1, claudeSessionId: SESSION })
+  presence.getPanePresence.mockReturnValue({ agent: 'claude', profileName: 'claude-th', pid: 42, startTime: 1, profileDir: PROFILE, claudeSessionId: SESSION })
   detector.resolveClaudeSessionId.mockResolvedValue(null)
   agents.importSessionTask.mockImplementation(async () => {
     order.push('import')
@@ -161,7 +161,27 @@ describe('switchToChat', () => {
     presence.getPanePresence.mockReturnValue({ agent: 'claude', profileName: 'claude-th', pid: 42, startTime: 1 })
     expect(await switchToChat('tab1')).toEqual({ ok: false, reason: 'no-session' })
     expect(localInput).not.toHaveBeenCalled()
+    expect(agents.importSessionTask).not.toHaveBeenCalled()
+    expect(chatViewLink('tab1')).toBeUndefined()
+    detector.resolveClaudeSessionId.mockResolvedValue(SESSION)
+    expect(await switchToChat('tab1')).toEqual({ ok: true, taskId: 'task1' })
+    expect(agents.importSessionTask).toHaveBeenCalledExactlyOnceWith('claude', SESSION, PROFILE)
   })
+
+  it.each([{ pid: 41 }, { startTime: 0 }, { profileDir: 'D:/other/config' }])(
+    'does not reuse a cached session when the fresh process identity has changed (%o)',
+    async (different) => {
+      const current = { agent: 'claude', profileName: 'Fixture', pid: 42, startTime: 1, profileDir: PROFILE, claudeSessionId: SESSION }
+      presence.getPanePresence.mockReturnValue({ ...current, ...different })
+      expect(await switchToChat('tab1')).toEqual({ ok: false, reason: 'no-session' })
+      expect(localInput).not.toHaveBeenCalled()
+      expect(agents.importSessionTask).not.toHaveBeenCalled()
+      expect(detector.resolveClaudeSessionId).not.toHaveBeenCalled()
+      presence.getPanePresence.mockReturnValue(current)
+      expect(await switchToChat('tab1')).toEqual({ ok: true, taskId: 'task1' })
+      expect(agents.importSessionTask).toHaveBeenCalledExactlyOnceWith('claude', SESSION, PROFILE)
+    },
+  )
 
   it('does not hand over other agents or remote panes', async () => {
     detector.detectPaneAgents.mockResolvedValue([{ ...claudeRow(), agent: 'codex' }])

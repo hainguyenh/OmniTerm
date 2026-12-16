@@ -13,7 +13,7 @@ import { useShellPanels } from '../shellPanelsStore'
 
 import { useLaunchModePicker } from './LaunchModePicker'
 import { launchAgent } from './agentLauncher'
-import { launchProfiles } from './launchProfiles'
+import { launchProfileMenuItems, launchProfiles } from './launchProfiles'
 import { focusPickerPane } from './paneQuickStartStore'
 import { quickStartAgentIconName } from './sessionIcons'
 import { useQuickStartProject } from './useQuickStartProject'
@@ -113,11 +113,7 @@ function Launcher({ paneId, workspaces, workspaceId, onStart }: LauncherProps) {
                   className="flex h-[30px] w-[26px] flex-none items-center justify-center rounded-md text-[var(--fg-muted)] hover:bg-[var(--bg-hover)]"
                   onClick={(event) => {
                     const rect = event.currentTarget.getBoundingClientRect()
-                    showContextMenu({ x: rect.left, y: rect.bottom }, choices.map((choice) => ({
-                      label: choice.label,
-                      verbatim: true,
-                      run: () => start(choice.command, choice.profile),
-                    })))
+                    showContextMenu({ x: rect.left, y: rect.bottom }, launchProfileMenuItems(choices, start))
                   }}
                 >
                   <Icon name="chevron-down" size={14} />

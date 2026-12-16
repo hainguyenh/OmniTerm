@@ -8,6 +8,7 @@ const SESSION = '0f8fad5b-d9cb-469f-a165-70867728950e'
 
 const slots = vi.hoisted(() => ({ items: [] as Array<{ slot: string; action: string; when?: string; label?: string }> }))
 const notify = vi.hoisted(() => vi.fn())
+const editor = vi.hoisted(() => ({ openInput: vi.fn(), closeInput: vi.fn() }))
 vi.mock('../../ide/workbench/contributions', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   registerMenuSlotItem: vi.fn((slot: string, item: { action: string }) => {
@@ -15,6 +16,7 @@ vi.mock('../../ide/workbench/contributions', async (importOriginal) => ({
     return () => {}
   }),
   notifications: () => ({ notify }),
+  editorService: () => editor,
 }))
 
 const handover = vi.hoisted(() => ({ switchToChat: vi.fn(), switchToTerminal: vi.fn(), showTaskTab: vi.fn() }))
@@ -70,6 +72,8 @@ beforeEach(() => {
   slots.items.length = 0
   vi.clearAllMocks()
   useTabs.setState(initialTabsState(), true)
+  editor.openInput.mockResolvedValue(undefined)
+  editor.closeInput.mockResolvedValue(true)
   handover.switchToChat.mockResolvedValue({ ok: true, taskId: 'task1' })
   handover.switchToTerminal.mockResolvedValue({ ok: true, taskId: 'task1' })
   dispose = registerChatViewActions()
@@ -147,14 +151,35 @@ describe('the chat toggle', () => {
     expect(agentViewMode('claude')).toBe('terminal')
   })
 
-  it('says why when there is no session to show yet, and keeps the terminal', async () => {
+  it('opens a passive waiting view without a toast, and closes it later on a real handover', async () => {
     act(() => setPanePresence({ s1: claude }))
     open(sessionInput('s1'))
     handover.switchToChat.mockResolvedValueOnce({ ok: false, reason: 'no-session' })
-    await act(async () => {
-      await getAction(TOGGLE_AGENT_CHAT)?.run({ ctx: {} })
-    })
-    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ title: 'No Claude session to show yet' }))
+    await act(async () => { await getAction(TOGGLE_AGENT_CHAT)?.run({ ctx: {} }) })
+    const waiting = editor.openInput.mock.calls[0]?.[0]
+    expect(waiting).toMatchObject({ kind: 'omniterm.claude-chat-waiting', data: { sessionId: 's1' } })
+    expect(notify).not.toHaveBeenCalled()
+    expect(agentViewMode('claude')).toBe('terminal')
+    expect(handover.switchToTerminal).not.toHaveBeenCalled()
+    expect(chatViewLink('s1')).toBeUndefined()
+    // The agent stays in the terminal. The next explicit Show Chat can perform a real handover.
+    open(waiting)
+    open(sessionInput('s1'))
+    await act(async () => { await getAction(TOGGLE_AGENT_CHAT)?.run({ ctx: {} }) })
+    expect(handover.switchToChat).toHaveBeenCalledTimes(2)
+    expect(editor.closeInput).toHaveBeenCalledExactlyOnceWith(waiting.key)
+    expect(agentViewMode('claude')).toBe('chat')
+  })
+
+  it('still reports a genuine handover failure instead of presenting it as an empty state', async () => {
+    act(() => setPanePresence({ s1: claude }))
+    open(sessionInput('s1'))
+    handover.switchToChat.mockResolvedValueOnce({ ok: false, reason: 'error', message: 'The session could not be loaded.' })
+    await act(async () => { await getAction(TOGGLE_AGENT_CHAT)?.run({ ctx: {} }) })
+    expect(editor.openInput).not.toHaveBeenCalled()
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({
+      level: 'error', title: 'Could not switch the pane', body: 'The session could not be loaded.',
+    }))
     expect(agentViewMode('claude')).toBe('terminal')
   })
 

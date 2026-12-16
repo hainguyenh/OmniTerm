@@ -23,7 +23,7 @@ vi.mock('../../features/agent-quota/agentQuotaAPI', async (importOriginal) => ({
 }))
 
 import { registerQuotaCommands, resetQuotaStore, updateQuota } from '../../features/agent-quota/quotaStore'
-import type { MenuItem } from '../../ide/ui/Menu'
+import { MenuList, type MenuItem } from '../../ide/ui/Menu'
 import { useWorkspaceStore } from '../../platform/workspaceStore'
 import { resetPanePresenceForTests, setPanePresence } from '../../utils/agentPresenceStore'
 import { clearStoredSessions } from '../../utils/agentSessionStorage'
@@ -187,18 +187,31 @@ describe('Sessions panel AI Session launcher', () => {
     expect(onStart).toHaveBeenCalledWith(expect.objectContaining({ cwd: 'D:/work/lib' }), 'claude')
   })
 
-  it('offers named wrapper accounts in the AI Session menu without mixing terminal launchers', async () => {
+  it('shows launcher names as Terminal only in quick start and the Wrapper chat submenu', async () => {
     profiles.chat.mockReturnValue([{ agent: 'claude', profileId: 'claude-work', profileBindingKey: 'proof', displayName: 'Work' }])
     const { onStart } = await setupEmptyProject([
-      { agent: 'claude', profileName: 'claude-personal', profileDir: null, launcher: 'claude-personal' },
+      { agent: 'claude', profileName: 'claude-extra', profileDir: null, launcher: 'claude-extra' },
     ])
     fireEvent.click(screen.getByRole('button', { name: 'Wrapper chat' }))
     fireEvent.mouseEnter(screen.getByRole('button', { name: 'Claude' }).parentElement!)
     expect(screen.getByRole('menuitem', { name: 'Work' })).toBeTruthy()
-    expect(screen.queryByRole('menuitem', { name: 'claude-personal' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'AI Session' }))
+    const quickAlias = screen.getByRole('menuitem', { name: 'claude-extra · Terminal only' })
+    expect(quickAlias).toBeDisabled()
+    fireEvent.click(quickAlias)
+    await openMenu(() => fireEvent.click(screen.getByRole('button', { name: 'AI Session' })))
     const item = lastMenu().find(entry => 'label' in entry && entry.label === 'Claude chat')
-    expect(item).toMatchObject({ submenu: [{ label: 'Claude (default)' }, { label: 'Work' }] })
+    expect(item).toMatchObject({ submenu: [
+      { label: 'Claude (default)' }, { label: 'Work' }, { label: 'claude-extra · Terminal only', disabled: true },
+    ] })
+    if (!item) throw new Error('Wrapper chat submenu missing')
+    render(<MenuList items={[item]} onDone={vi.fn()} />)
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Claude chat' }), { key: 'ArrowRight' })
+    const defaultRow = await screen.findByRole('menuitem', { name: 'Claude (default)' })
+    const marker = screen.getByRole('menuitem', { name: 'claude-extra · Terminal only' })
+    expect(marker).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(marker)
+    fireEvent.keyDown(defaultRow, { key: 'End' })
+    expect(screen.getByRole('menuitem', { name: 'Work' })).toHaveFocus()
     expect(onStart).not.toHaveBeenCalled()
   })
 
@@ -209,7 +222,7 @@ describe('Sessions panel AI Session launcher', () => {
     expect(button.getAttribute('aria-haspopup')).toBe('menu')
     fireEvent.focus(button)
     expect((await screen.findByRole('tooltip')).textContent).toBe('Start a new AI agent session')
-    fireEvent.click(button)
+    await openMenu(() => fireEvent.click(button))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(labels(lastMenu())).toEqual(expect.arrayContaining(['Antigravity chat', 'Claude CLI', 'Codex CLI']))
     run(lastMenu(), 'Claude CLI')

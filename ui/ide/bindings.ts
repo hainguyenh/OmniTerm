@@ -1825,10 +1825,7 @@ export type AgentPlanItem = {
 	status: string,
 };
 
-/**
- *  What an agent says about itself when it starts (`initialize` only: no session, so no
- *  MCP servers, hooks or sign-in run).
- */
+/**  What an agent reports without opening a session or a turn. */
 export type AgentProbe = {
 	provider: string,
 	/**  The agent's own name and version, when it reports them. */
@@ -1839,6 +1836,10 @@ export type AgentProbe = {
 	capabilities: AgentCapabilities,
 	/**  Ways to sign in it offers. */
 	authMethods: string[],
+	/**  Select choices reported by this default launch, never inferred from another profile. */
+	draftConfig: AgentConfigOption[],
+	draftThoughtLevels: { [key in string]: AgentConfigOption[] },
+	defaultProfileVerified: boolean,
 	/**  Why it could not be started. */
 	error: string | null,
 };

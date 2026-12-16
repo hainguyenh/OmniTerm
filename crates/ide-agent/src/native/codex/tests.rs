@@ -1098,6 +1098,46 @@ fn session_mcp_servers_become_thread_configuration() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn blank_draft_uses_only_initialized_model_metadata() {
+    let transcript = Transcript {
+        meta: Value::Null,
+        frames: vec![
+            (true, json!({"id": 1, "method": "initialize"})),
+            (false, json!({"id": 1, "result": {"userAgent": "codex/fixture"}})),
+            (true, json!({"method": "initialized"})),
+            (true, json!({"id": 2, "method": "model/list"})),
+            (
+                false,
+                json!({"id": 2, "result": {"data": [
+                    {"id":"fixture", "displayName":"Fixture", "isDefault": true,
+                        "supportedReasoningEfforts":[{"reasoningEffort":"xhigh", "description":"Fixture effort"}]},
+                    {"id":"hidden", "hidden":true},
+                ]}}),
+            ),
+        ],
+    };
+    let (ours, theirs) = tokio::io::duplex(1 << 16);
+    let acp = attach(Arc::new(Client::default()), |events| {
+        let (read, write) = tokio::io::split(ours);
+        Ok(Peer::connect_framed(read, write, events, Framing::Lines))
+    })
+    .unwrap();
+    let (read, write) = tokio::io::split(theirs);
+    let player = tokio::spawn(async move { play(&transcript, read, write).await });
+    assert!(request(&acp, "_omniterm/draft_config", json!({})).await.is_err());
+    request(&acp, "initialize", json!({})).await.unwrap();
+    let result = request(&acp, "_omniterm/draft_config", json!({})).await.unwrap();
+    assert_eq!(result["configOptions"][0]["options"].as_array().unwrap().len(), 1);
+    assert_eq!(result["configOptions"][0]["options"][0]["value"], "fixture");
+    assert_eq!(result["configOptions"][0]["currentValue"], Value::Null);
+    assert_eq!(result["configOptions"][1]["id"], "mode");
+    assert_eq!(result["configOptions"][1]["currentValue"], Value::Null);
+    assert_eq!(result["thoughtLevels"]["fixture"][0]["options"][0]["value"], "xhigh");
+    acp.kill();
+    player.await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn skills_are_listed_for_sessions_and_refreshed_on_change() {
     for (method, native) in
         [("session/new", "thread/start"), ("session/load", "thread/resume"), ("session/fork", "thread/fork")]
