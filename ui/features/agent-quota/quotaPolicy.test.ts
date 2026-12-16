@@ -43,6 +43,11 @@ describe('zones', () => {
     expect(zoneFor(1, 0)).toBe('over')
   })
 
+  it('uses the calm display fallback when a ratio does not match a threshold', () => {
+    expect(zoneFor(-1, 80)).toBe('calm')
+    expect(zoneFor(Number.NaN, 80)).toBe('calm')
+  })
+
   it('escalates the animation with the zone, and can be switched off', () => {
     expect(['calm', 'watch', 'warm', 'hot', 'critical', 'over'].map((zone) => animationFor(zone as never, true)))
       .toEqual(['none', 'none', 'lightning', 'fire', 'burning', 'danger'])
@@ -247,6 +252,16 @@ describe('smart interval', () => {
     expect(burnRate([{ at: NOW, usedPct: 1 }], NOW)).toBeNull()
     expect(burnRate([{ at: NOW, usedPct: 1 }, { at: NOW, usedPct: 2 }], NOW)).toBeNull()
     expect(burnRate([{ at: NOW - 3_600_000, usedPct: 1 }, { at: NOW, usedPct: 2 }], NOW)).toBeNull()
+  })
+
+  it('keeps each reading paired with its time across uneven intervals and the freshness boundary', () => {
+    expect(burnRate([], NOW)).toBeNull()
+    expect(burnRate([
+      { at: NOW - 15 * 60_000 - 1, usedPct: 99 },
+      { at: NOW - 15 * 60_000, usedPct: 5 },
+      { at: NOW - 3 * 60_000, usedPct: 41 },
+      { at: NOW, usedPct: 50 },
+    ], NOW)).toBeCloseTo(3)
   })
 
   it('polls an idle, low profile rarely', () => {

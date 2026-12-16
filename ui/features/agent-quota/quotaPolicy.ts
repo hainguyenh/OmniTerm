@@ -19,7 +19,7 @@ export const ZONE_STEPS: ReadonlyArray<{ zone: Zone; from: number }> = [
 
 export function zoneFor(usedPct: number, limit: number): Zone {
   const ratio = limit > 0 ? usedPct / limit : 1
-  return (ZONE_STEPS.find((step) => ratio >= step.from) ?? ZONE_STEPS[ZONE_STEPS.length - 1]).zone
+  return ZONE_STEPS.find((step) => ratio >= step.from)?.zone ?? 'calm'
 }
 
 export type Animation = 'none' | 'lightning' | 'fire' | 'burning' | 'danger'
