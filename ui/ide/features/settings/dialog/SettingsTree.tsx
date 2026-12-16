@@ -28,7 +28,7 @@ const GROUP_ICONS: Record<string, IconName> = {
   Terminal: "terminal",
   VCS: "branch",
   Code: "file-code",
-  Run: "run",
+  Run: "toolwindow-run",
   Updates: "download",
 };
 
