@@ -4,16 +4,16 @@ id: "feature.workbench-controls"
 title: "Project, appearance and Always Awake controls"
 kind: "feature"
 status: "verified"
-summary: "Check titlebar components for icon fills, theme pointer behavior and the Always Awake dialog width."
+summary: "Find the TLR paper treatment, titlebar controls, theme menu and Always Awake dialog sizing."
 tags: ["titlebar", "appearance", "layout"]
-source_paths: ["ui/features/always-awake/AlwaysAwakeModal.test.tsx", "ui/features/always-awake/AlwaysAwakeModal.tsx", "ui/ide/features/welcome/ProjectPopup.module.css", "ui/workbench/__tests__/workspaceTitleItems.test.tsx", "ui/workbench/titlebar/ProjectFilterItem.tsx", "ui/workbench/titlebar/ThemePickerButton.tsx", "ui/workbench/titlebar/TitlePopupList.tsx", "ui/workbench/titlebar/__tests__/themePicker.test.tsx", "ui/workbench/titlebar/themeEntries.ts"]
+source_paths: ["src-tauri/builtinThemes/terminalPaper.json", "ui/__tests__/terminalPaperTheme.test.tsx", "ui/components/themeRemix/ThemePreview.tsx", "ui/features/always-awake/AlwaysAwakeModal.test.tsx", "ui/features/always-awake/AlwaysAwakeModal.tsx", "ui/ide/editor/core/view/EditorArea.tsx", "ui/ide/features/welcome/ProjectPopup.module.css", "ui/main.tsx", "ui/platform/theme/unifiedTheme.ts", "ui/terminalPaper.css", "ui/workbench/__tests__/workspaceTitleItems.test.tsx", "ui/workbench/titlebar/ProjectFilterItem.tsx", "ui/workbench/titlebar/ThemePickerButton.tsx", "ui/workbench/titlebar/TitlePopupList.tsx", "ui/workbench/titlebar/__tests__/themePicker.test.tsx", "ui/workbench/titlebar/themeEntries.ts"]
 related_specs: ["workflow.agent-start"]
-last_doc_update_at: "2026-12-16T06:52:42+00:00"
-last_verified_at: "2026-12-16T06:52:42+00:00"
-last_verified_code_commit: "fddf984a47ada4c5c0fffa0c392e270220c3d1e7"
+last_doc_update_at: "2026-12-16T19:22:08+00:00"
+last_verified_at: "2026-12-16T19:22:08+00:00"
+last_verified_code_commit: "30a8523a0feedd6e44f6ff4c6eeb01b3466bcf71"
 last_source_change_commit: "1ac569dff7c51b5ac86e7b52c4e08b86e2bb8a20"
 last_source_change_at: "2026-12-12T15:04:28+07:00"
-source_fingerprint: "sha256:89ccc8de9f48ec62cd18add24f7d31eca0c8469f00807317799ce7bac29c5857"
+source_fingerprint: "sha256:43110f786183a750f4e1f49ad02a29660330fe76efe784786cceecc45c5ccb9d"
 ---
 
 # Project, appearance and Always Awake controls
@@ -28,6 +28,8 @@ The project filter uses a 16 px theme-accent folder outline with a transparent i
 
 The Always Awake panel requests 28.8 rem instead of 24 rem, capped at the width of the padded viewport. Its scheduling behavior is unchanged.
 
+Choose **TLR** in light or dark mode for the fine grid, warm corner tint and square controls. This restores the v0.1.15 paper treatment on the current workbench. The fine grid adapts from 64 px to 44 px on smaller screens. Dialog buttons and focused controls keep distinct outlines. The terminal’s ANSI palette and user font preference are unchanged. Switching to another theme removes the treatment.
+
 ## Code map
 
 - `ui/workbench/titlebar/ProjectFilterItem.tsx`: renders the project-filter outline.
@@ -35,7 +37,12 @@ The Always Awake panel requests 28.8 rem instead of 24 rem, capped at the width 
 - `ui/workbench/titlebar/TitlePopupList.tsx`: applies `pointerRows` only to option rows.
 - `ui/features/always-awake/AlwaysAwakeModal.tsx`: caps the wider panel within its container.
 
+- `ui/terminalPaper.css` and `ui/platform/theme/unifiedTheme.ts`: scope the paper treatment to TLR.
+- `ui/components/themeRemix/ThemePreview.tsx`: apply the same treatment to the TLR preview.
+
 ## Verification
+
+Check both TLR variants in `terminalPaperTheme.test.tsx`. Switch between TLR and a different theme in the workbench and Theme Remix. Confirm the grid never obscures terminal content or breaks dialog focus.
 
 Use `workspaceTitleItems.test.tsx`, `themePicker.test.tsx` and `AlwaysAwakeModal.test.tsx`. In the desktop app, compare the outline on light and dark backgrounds, use arrows and Enter on a theme, then check a narrow window.
 

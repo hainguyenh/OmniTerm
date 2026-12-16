@@ -16,7 +16,7 @@ const MAX_VISITED: usize = 300_000;
 
 /// How well `rel` (lowercase, `/`-separated) matches `needle` (lowercase, no spaces):
 /// lower is better, `None` when it does not match at all.
-fn rank(rel: &str, needle: &str) -> Option<u8> {
+pub(crate) fn rank(rel: &str, needle: &str) -> Option<u8> {
     let name = rel.rsplit('/').next().unwrap_or(rel);
     if name == needle {
         Some(0)

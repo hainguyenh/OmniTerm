@@ -518,7 +518,9 @@ async fn replay_steer() {
     assert_eq!(r.stop("prompt"), "end_turn");
     assert!(r.h.text(&r.session, "agent_message_chunk").contains("BANANA"));
     let steer = r.sent(0).into_iter().filter(|m| m["type"] == "user").nth(1).unwrap();
-    assert_eq!(steer["priority"], "now");
+    assert_eq!(steer["priority"], "next");
+    assert_eq!(steer["origin"]["kind"], "human");
+    assert!(r.sent(0).iter().all(|m| m["request"]["subtype"] != "interrupt"));
     assert!(steer["uuid"].as_str().unwrap().ends_with(history::STEER_MARK));
 }
 
@@ -560,7 +562,7 @@ struct Recorder {
 
 impl Cli for Recorder {
     fn launch(&self, launch: &Launch, on_stderr: OnStderr) -> std::io::Result<cli::CliIo> {
-        let real = cli::Process.launch(launch, on_stderr)?;
+        let real = cli::Process::default().launch(launch, on_stderr)?;
         self.log.lock().push(json!({ "launch": launch.args }));
         let (shim_in, from_shim) = tokio::io::duplex(1 << 20);
         let (mut to_shim, shim_out) = tokio::io::duplex(1 << 20);
@@ -794,7 +796,13 @@ async fn live_fork_and_rollback() {
     let config_dir = cli::config_dir(&[]).unwrap();
     let args = vec!["--model".to_owned(), "haiku".to_owned()];
     let connect = || {
-        Harness::connect(Arc::new(cli::Process), config_dir.clone(), pending.path().into(), cwd.clone(), args.clone())
+        Harness::connect(
+            Arc::new(cli::Process::default()),
+            config_dir.clone(),
+            pending.path().into(),
+            cwd.clone(),
+            args.clone(),
+        )
     };
     let words = "List every word I asked you to remember, comma separated, uppercase, nothing else.";
     let last = |h: &Harness, s: &str| h.text(s, "agent_message_chunk");
@@ -864,7 +872,13 @@ fn prompts_become_user_messages() {
 }
 
 fn turn(uuids: &[&str], cancelled: bool) -> Turn {
-    Turn { uuids: uuids.iter().map(|u| (*u).to_owned()).collect(), done: None, cancelled, failure: None }
+    Turn {
+        uuids: uuids.iter().map(|u| (*u).to_owned()).collect(),
+        pending_steer: None,
+        done: None,
+        cancelled,
+        failure: None,
+    }
 }
 
 #[test]

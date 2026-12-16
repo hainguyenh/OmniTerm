@@ -1,5 +1,7 @@
 /** Reading an agent conversation: quoting, file links, turn times and finding text. */
 
+import { ipcPath } from "@/platform/paths";
+
 /** `text` as a Markdown quote for the composer, followed by an empty line to type in. */
 export function quoteText(text: string): string {
   const lines = text.replace(/\s+$/, "").split("\n");
@@ -20,45 +22,66 @@ export interface PathLink {
   col?: number;
 }
 
-const PATH = /^(?:\.\/)?([\w.@-]+(?:\/[\w.@-]+)*\.[A-Za-z][A-Za-z0-9]*)(?::(\d+)(?::(\d+))?|#L(\d+))?$/;
+const DRIVE = /^[a-z]:\//i;
+const POSITION = /(?::(\d{1,9})(?::(\d{1,9}))?|#L(\d{1,9}))$/;
 
-/** Explicit Markdown links can also name files with spaces or non-ASCII names. */
+/** Explicit links already have a label; unlike prose they can name an extensionless file. */
 export function fileHref(href: string, cwd: string): PathLink | null {
-  if (!href || href.startsWith("#") || href.startsWith("//") || /^[a-z][a-z\d+.-]*:/i.test(href)) return null;
-  let decoded: string;
+  if (!href || href.length > 12_288) return null;
   try {
-    decoded = decodeURIComponent(href);
+    const value = decodeURIComponent(href);
+    if (value.startsWith("#")) return null;
+    if (/^[a-z][a-z\d+.-]*:/i.test(value) && !/^[a-z]:[\\/]/i.test(value) &&
+        !/^[\w@.-]+\.\w+:\d+(?::\d+)?$/.test(value)) return null;
+    return localPath(value, cwd, true);
   } catch {
     return null;
   }
-  const match = /^(.*?)(?::(\d+)(?::(\d+))?|#L(\d+))?$/.exec(decoded);
-  if (!match?.[1] || [...decoded].some((char) => char.charCodeAt(0) < 32)) return null;
-  const path = match[1].startsWith("/") ? match[1] : `${cwd.replace(/\/$/, "")}/${match[1]}`;
-  const link: PathLink = { path };
-  const line = match[2] ?? match[4];
-  if (line) link.line = Math.max(0, Number(line) - 1);
-  if (match[3]) link.col = Math.max(0, Number(match[3]) - 1);
-  return link;
 }
 
-/**
- * The file an inline code span names (`src/lib.rs`, `src/main.rs:12`, `a/b.ts:3:5`,
- * `/abs/x.py#L7`), resolved against `cwd`; null for text that isn't a file path
- * (`foo()`, `cargo test`, URLs, `1.5`, folders, words without an extension).
- */
+/** Lexical candidates only. The host checks the task and real path on activation, never on render. */
 export function pathLink(text: string, cwd: string): PathLink | null {
-  const t = text.trim();
-  if (!t || /\s|:\/\//.test(t)) return null;
-  const absolute = t.startsWith("/");
-  const m = PATH.exec(absolute ? t.slice(1) : t);
-  if (!m) return null;
-  const rel = m[1]!;
-  const path = absolute ? `/${rel}` : `${cwd.replace(/\/$/, "")}/${rel}`;
-  const line = m[2] ?? m[4];
-  const out: PathLink = { path };
-  if (line) out.line = Math.max(0, Number(line) - 1);
-  if (m[3]) out.col = Math.max(0, Number(m[3]) - 1);
-  return out;
+  return localPath(text.trim(), cwd, false);
+}
+
+function localPath(text: string, cwd: string, explicit: boolean): PathLink | null {
+  if (!text || text.length > 4096 || /[\p{Cc}\p{Cf}<>|"?*]/u.test(text)) return null;
+  const root = ipcPath(cwd).replace(/\/$/, "");
+  const win = DRIVE.test(root + "/");
+  if (!cwd || (!win && !root.startsWith("/") && cwd !== "/")) return null;
+  const position = POSITION.exec(text);
+  const raw = position ? text.slice(0, position.index) : text;
+  const value = win ? raw.replaceAll("\\", "/") : raw;
+  const absolute = value.startsWith("/") || DRIVE.test(value);
+  // Never accept device/UNC paths, URI schemes, NTFS streams or foreign absolute paths.
+  if (!value || value.startsWith("//") || value.includes("\\") || value.slice(DRIVE.test(value) ? 2 : 0).includes(":"))
+    return null;
+  if (!explicit) {
+    if (/[;$&`]/.test(value) || /\s[./]/.test(value)) return null;
+    if (!value.includes("/") && !/\.[\p{L}][\p{L}\d_-]*$/u.test(value) &&
+        !/^(?:Dockerfile|Makefile|README|LICENSE|Cargo.lock)$/.test(value)) return null;
+  }
+  const prefix = root + "/";
+  let rel = value;
+  if (absolute) {
+    const normalized = win ? value.toLowerCase() : value;
+    const base = win ? prefix.toLowerCase() : prefix;
+    if (normalized === base.slice(0, -1)) rel = "";
+    else if (normalized.startsWith(base)) rel = value.slice(prefix.length);
+    else return null;
+  }
+  let depth = 0;
+  for (const segment of rel.split("/")) {
+    if (!segment || segment === ".") continue;
+    if (segment === "..") {
+      if (--depth < 0) return null;
+    } else depth++;
+  }
+  const link: PathLink = { path: prefix + rel.replace(/^\.\//, "") };
+  const line = position?.[1] ?? position?.[3];
+  if (line) link.line = Math.max(0, Number(line) - 1);
+  if (position?.[2]) link.col = Math.max(0, Number(position[2]) - 1);
+  return link;
 }
 
 /** `850ms`, `12s`, `1m 05s`, `2h 03m`. */

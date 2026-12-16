@@ -182,6 +182,8 @@ function applyUnchecked(): void {
   for (const key of appliedVarKeys) if (!(key in vars)) root.style.removeProperty(key)
   appliedVarKeys = Object.keys(vars)
   root.classList.toggle('theme-square', !!selected && isSquareTheme(selected))
+  if (selected?.id === 'terminal-paper') root.dataset.terminalPaper = mode
+  else delete root.dataset.terminalPaper
   syncWindowBackground()
 
   const prev = useUnifiedTheme.getState()

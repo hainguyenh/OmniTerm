@@ -41,6 +41,7 @@ export const ThemePreview: React.FC<{ theme: AppTheme; mode: ThemeMode }> = ({ t
   return (
     <div
       data-testid={`theme-preview-${mode}`}
+      data-terminal-paper={theme.id === 'terminal-paper' ? mode : undefined}
       className={`flex min-h-0 flex-col overflow-hidden rounded-xl border${isSquareTheme(theme) ? ' theme-square' : ''}`}
       style={{
         ...(vars as React.CSSProperties),

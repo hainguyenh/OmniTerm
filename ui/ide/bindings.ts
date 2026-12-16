@@ -153,6 +153,8 @@ export const commands = {
 	agentRegistryRemove: (id: string) => typedError<null, IdeError>(__TAURI_INVOKE("agent_registry_remove", { id })),
 	/**  Lists configured and discovered MCP servers across User, Workspace, Plugin, and Built-In scopes. */
 	agentMcpList: () => typedError<McpServer[], IdeError>(__TAURI_INVOKE("agent_mcp_list")),
+	/**  Lists global MCP names and disabled flags for the task's verified agent profile. */
+	agentGlobalMcp: (task: string) => typedError<GlobalMcpServer[] | null, IdeError>(__TAURI_INVOKE("agent_global_mcp", { task })),
 	/**  Creates or updates a User or Workspace MCP server and returns the updated list. */
 	agentMcpSave: (input: McpServerInput) => typedError<McpServer[], IdeError>(__TAURI_INVOKE("agent_mcp_save", { input })),
 	/**  Enables or disables an MCP server and returns the updated list. */
@@ -177,13 +179,13 @@ export const commands = {
 	 *  With `config_dir` (a Claude configuration directory) the task runs under that account.
 	 */
 	agentImportSession: (provider: string, sessionId: string, configDir: string | null) => typedError<AgentTask, IdeError>(__TAURI_INVOKE("agent_import_session", { provider, sessionId, configDir })),
-	/**  Sends a message; while the agent works it is queued, or with `now` it interrupts the turn. */
+	/**  Sends a message; while the agent works, steer if requested and supported, else queue. */
 	agentPrompt: (task: string, prompt: AgentPrompt, now: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("agent_prompt", { task, prompt, now })),
 	/**  Drops a queued message and returns it (to edit it). */
 	agentUnqueue: (task: string, queued: string) => typedError<AgentQueued, IdeError>(__TAURI_INVOKE("agent_unqueue", { task, queued })),
-	/**  Sends a queued message now, interrupting the current turn. */
+	/**  Steer a queued message into the current turn without an interrupt. */
 	agentSendQueuedNow: (task: string, queued: string) => typedError<null, IdeError>(__TAURI_INVOKE("agent_send_queued_now", { task, queued })),
-	/**  Holds or resumes prompt dispatch for a single task. */
+	/**  Suspend or resume a session’s owned processes and queued prompts. */
 	agentSetPaused: (task: string, paused: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("agent_set_paused", { task, paused })),
 	/**  Changes a session setting (model, mode, thinking effort…). */
 	agentSetConfig: (task: string, option: string, value: string) => typedError<null, IdeError>(__TAURI_INVOKE("agent_set_config", { task, option, value })),
@@ -232,6 +234,7 @@ export const commands = {
 	notebookRestart: (id: string) => typedError<NotebookSnapshot, IdeError>(__TAURI_INVOKE("notebook_restart", { id })),
 	fsReadDir: (path: string) => typedError<FileEntry[], IdeError>(__TAURI_INVOKE("fs_read_dir", { path })),
 	fsEntryKind: (path: string) => typedError<EntryKind, IdeError>(__TAURI_INVOKE("fs_entry_kind", { path })),
+	fsResolveAgentPath: (task: string, cwd: string, path: string) => typedError<[IpcPath, EntryKind] | null, IdeError>(__TAURI_INVOKE("fs_resolve_agent_path", { task, cwd, path })),
 	/**  Size and text/binary classification, from the file's head only. */
 	fsProbe: (path: string) => typedError<FileProbe, IdeError>(__TAURI_INVOKE("fs_probe", { path })),
 	/**  Up to `len` bytes from `offset` (capped per call), base64-encoded. */
@@ -412,6 +415,7 @@ export const commands = {
 	/**  Spring Web mapping sources for the request-path index of Search Everywhere. */
 	springRouteSources: () => typedError<RouteSource[], IdeError>(__TAURI_INVOKE("spring_route_sources")),
 	findFiles: (query: string, limit: number) => typedError<FileMatch[], IdeError>(__TAURI_INVOKE("find_files", { query, limit })),
+	findFileReferences: (root: IpcPath, task: string | null, query: string, request: RequestId) => typedError<[FileMatch[], boolean], IdeError>(__TAURI_INVOKE("find_file_references", { root, task, query, request })),
 	findFilesNamed: (name: string) => typedError<IpcPath[], IdeError>(__TAURI_INVOKE("find_files_named", { name })),
 	/**  Files in ignored folders matching `query` (Search Everywhere, "Include non-project items"). */
 	findIgnoredFiles: (query: string, limit: number) => typedError<FileMatch[], IdeError>(__TAURI_INVOKE("find_ignored_files", { query, limit })),
@@ -1757,6 +1761,8 @@ export type AgentEvent =
 { type: "append"; task: string; subagent: string | null; index: number; from: number; text: string } | 
 /**  Account limits from this task's session. Other tasks can use another profile. */
 { type: "limits"; task: string; provider: string; limits: AgentLimit[] } |
+/**  A successful final turn, never an idle snapshot, cancellation or rejection. */
+{ type: "turnCompleted"; task: string } |
 /**  The installed or configured agent providers changed. */
 { type: "providers" };
 
@@ -1897,6 +1903,8 @@ export type AgentQuestionOption = {
 export type AgentQueued = {
 	id: string,
 	prompt: AgentPrompt,
+	/**  Never auto-send a message whose previous delivery was not confirmed. */
+	deliveryUncertain?: boolean,
 };
 
 export type AgentRegistry = {
@@ -2053,7 +2061,10 @@ export type AgentTask = {
 	queue: AgentQueued[],
 	/**  Hold new and queued prompts without ending this session. */
 	paused?: boolean,
-	/**  "quota" when the provider reported exhaustion; absent for a manual hold. */
+	/**
+	 *  "quota" for an automatic hold, "quotaWhileSuspended" if a usage update arrived
+	 *  during a manual freeze, "resumeNeeded" after a partial release. Absent for a purely manual hold.
+	 */
 	pauseReason?: string | null,
 	/**  A live exhausted window has no reported reset; wait for a fresh reading. */
 	quotaBlocked?: boolean,
@@ -4861,6 +4872,11 @@ export type GitSettings = {
 	 *  the system git reads correctly) instead of in process.
 	 */
 	cliStatus?: boolean,
+};
+
+export type GlobalMcpServer = {
+	name: string,
+	disabled: boolean,
 };
 
 export type GoBuildTags = {

@@ -146,7 +146,7 @@ pub(crate) fn replayer(path: &Path) -> (Connector, Arc<Mutex<Report>>) {
     let connections = Arc::new(Mutex::new(load(path).into_iter()));
     let report = Arc::new(Mutex::new(Report::default()));
     let rep = report.clone();
-    let connector: Connector = Arc::new(move |_spec, _cwd, client, _stderr| {
+    let connector: Connector = Arc::new(move |_spec, _cwd, client, _stderr, _processes| {
         let frames = connections.lock().next().ok_or_else(|| std::io::Error::other("no more recorded connections"))?;
         let (ours, theirs) = tokio::io::duplex(1 << 20);
         tokio::spawn(play(frames, theirs, rep.clone()));
@@ -184,7 +184,7 @@ fn scrub(v: &mut Value) {
 pub(crate) fn recorder(out: PathBuf) -> Connector {
     let file = Arc::new(Mutex::new(String::new()));
     let connections = Arc::new(Mutex::new(0u32));
-    Arc::new(move |spec, cwd, client, on_stderr| {
+    Arc::new(move |spec, cwd, client, on_stderr, _processes| {
         let program = {
             let path = Path::new(&spec.command);
             if path.components().count() > 1 || path.is_absolute() {

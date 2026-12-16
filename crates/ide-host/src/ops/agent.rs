@@ -3,6 +3,7 @@
 use super::{Channel, Emit};
 use crate::Host;
 use crate::rpc::Dispatcher;
+use ide_agent::mcp::GlobalMcpServer;
 use ide_agent::registry::{AgentRegistry, RegistryPaths};
 use ide_agent::{
     AgentChange, AgentChatProfile, AgentCommand, AgentEntry, AgentEvent, AgentProbe, AgentPrompt, AgentProvider,
@@ -223,7 +224,7 @@ pub async fn create(
     project.agents.create_with_profile(request, profile_id, profile_binding_key).await
 }
 
-/// Sends a message; while the agent works it is queued, or with `now` it interrupts the turn.
+/// Sends a message; while the agent works, steer if requested and supported, else queue.
 pub async fn prompt(host: &Host, window: &str, task: String, prompt: AgentPrompt, now: bool) -> IdeResult<()> {
     host.require_trust(window)?;
     host.project(window)?.agents.prompt(&task, prompt, now).await
@@ -234,16 +235,17 @@ pub fn unqueue(host: &Host, window: &str, task: String, queued: String) -> IdeRe
     host.project(window)?.agents.unqueue(&task, &queued)
 }
 
-/// Sends a queued message now, interrupting the current turn.
-pub fn send_queued_now(host: &Host, window: &str, task: String, queued: String) -> IdeResult<()> {
+/// Steer a queued message into the current turn without an interrupt.
+pub async fn send_queued_now(host: &Host, window: &str, task: String, queued: String) -> IdeResult<()> {
     host.require_trust(window)?;
-    host.project(window)?.agents.send_queued_now(&task, &queued)
+    host.project(window)?.agents.send_queued_now(&task, &queued).await
 }
 
 /// Holds or resumes prompt dispatch for a single task.
-pub fn set_paused(host: &Host, window: &str, task: String, paused: bool) -> IdeResult<()> {
+pub async fn set_paused(host: &Host, window: &str, task: String, paused: bool) -> IdeResult<()> {
     host.require_trust(window)?;
-    host.project(window)?.agents.set_paused(&task, paused)
+    let project = host.project(window)?;
+    host.blocking(move || project.agents.set_paused(&task, paused)).await
 }
 
 /// Changes a session setting (model, mode, thinking effort…).
@@ -403,6 +405,13 @@ pub fn mcp_list(host: &Host, window: &str) -> IdeResult<Vec<McpServer>> {
     Ok(ide_agent::mcp::servers_from_settings(&user, &workspace))
 }
 
+/// Read-only inventory of the agent's global MCP names for a trusted task.
+pub async fn global_mcp(host: &Host, window: &str, task: String) -> IdeResult<Option<Vec<GlobalMcpServer>>> {
+    let project = host.project(window)?;
+    project.require_trust()?;
+    host.blocking(move || project.agents.global_mcp(&task)).await
+}
+
 /// Creates or updates a User or Workspace MCP server and returns the updated list.
 pub fn mcp_save(host: &Host, window: &str, input: McpServerInput) -> IdeResult<Vec<McpServer>> {
     update_mcp_maps(host, window, |user, workspace, project_root| {
@@ -443,6 +452,7 @@ pub(crate) fn register(d: &mut Dispatcher) {
     });
     d.add("agent_registry_remove", |c| async move { registry_remove(&c.host, &c.window, c.arg("id")?).await });
     d.add("agent_mcp_list", |c| async move { mcp_list(&c.host, &c.window) });
+    d.add("agent_global_mcp", |c| async move { global_mcp(&c.host, &c.window, c.arg("task")?).await });
     d.add("agent_mcp_save", |c| async move { mcp_save(&c.host, &c.window, c.arg("input")?) });
     d.add(
         "agent_mcp_set_enabled",
@@ -464,11 +474,13 @@ pub(crate) fn register(d: &mut Dispatcher) {
         prompt(&c.host, &c.window, c.arg("task")?, c.arg("prompt")?, c.arg("now")?).await
     });
     d.add("agent_unqueue", |c| async move { unqueue(&c.host, &c.window, c.arg("task")?, c.arg("queued")?) });
+    d.add("agent_send_queued_now", |c| async move {
+        send_queued_now(&c.host, &c.window, c.arg("task")?, c.arg("queued")?).await
+    });
     d.add(
-        "agent_send_queued_now",
-        |c| async move { send_queued_now(&c.host, &c.window, c.arg("task")?, c.arg("queued")?) },
+        "agent_set_paused",
+        |c| async move { set_paused(&c.host, &c.window, c.arg("task")?, c.arg("paused")?).await },
     );
-    d.add("agent_set_paused", |c| async move { set_paused(&c.host, &c.window, c.arg("task")?, c.arg("paused")?) });
     d.add("agent_set_config", |c| async move {
         set_config(&c.host, &c.window, c.arg("task")?, c.arg("option")?, c.arg("value")?).await
     });
@@ -500,6 +512,18 @@ pub(crate) fn register(d: &mut Dispatcher) {
     d.add("agent_rollback_changes", |c| async move {
         rollback_changes(&c.host, &c.window, c.arg("task")?, c.arg("paths")?).await
     });
+}
+
+pub(super) fn validate_reference_root(root: &std::path::Path, requested: &std::path::Path) -> IdeResult<()> {
+    // Membership first: canonicalizing a renderer-supplied path can itself
+    // touch an unrelated volume or UNC share. Metadata containers are not
+    // projects; an attached workspace lists its primary checkout explicitly.
+    let workspace = ide_workspace::workspace::Workspace::load(root)?;
+    let member = workspace.as_ref().map_or(root == requested, |w| w.projects.iter().any(|p| p == requested));
+    if !member || !requested.is_absolute() || dunce::canonicalize(requested)? != requested {
+        return Err(IdeError::invalid("Select the current project or a linked folder"));
+    }
+    Ok(())
 }
 
 fn validate_project_root(root: &std::path::Path, requested: Option<&std::path::Path>) -> IdeResult<std::path::PathBuf> {
@@ -550,8 +574,11 @@ mod tests {
         assert!(validate_project_root(&root, Some(&member)).is_err());
         ide_workspace::workspace::Workspace::save(&root, "Workspace", vec![member.clone()], true).unwrap();
         assert_eq!(validate_project_root(&root, Some(&member)).unwrap(), dunce::canonicalize(&member).unwrap());
+        assert!(validate_reference_root(&root, &dunce::canonicalize(&root).unwrap()).is_err());
+        assert!(validate_reference_root(&root, &dunce::canonicalize(&member).unwrap()).is_ok());
         for rejected in [other, member.join("child"), member.join("../other"), "relative".into()] {
             assert!(validate_project_root(&root, Some(&rejected)).is_err(), "{rejected:?}");
+            assert!(validate_reference_root(&root, &rejected).is_err());
         }
     }
 }

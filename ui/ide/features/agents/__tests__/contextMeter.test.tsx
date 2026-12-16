@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { ContextMeter } from "../ContextMeter";
 
 vi.mock("@/ui", () => ({
+  tooltipAttrs: (text: string) => ({ "data-tooltip": text }),
   T: ({ children }: { children: ReactNode }) => children,
   Popup: ({ open, children }: { open: boolean; children: ReactNode }) => open ? <div role="dialog">{children}</div> : null,
 }));
@@ -75,4 +76,50 @@ it("keeps deferred schemas out of the bar and subtracts only reported reserves",
   fireEvent.click(screen.getByText("MCP tools (1)"));
   expect(panel.querySelector("details")).toHaveAttribute("open");
   expect(panel).toHaveTextContent("search");
+});
+
+it("explains the effective window, reuse, and transcript counts without exposing messages or file names", () => {
+  render(<ContextMeter usage={{
+    used: 227373, size: 1000000, context: { autoCompactWindow: 400000 },
+    breakdown: { "Cache read": 226201, "Cache creation": 696, Output: 474, Input: 2 },
+  }} model="Example model" entries={[
+    { type: "user", text: "private prompt", attachments: ["private.png"] },
+    { type: "agent", text: "private reply" },
+  ]} />);
+  fireEvent.click(screen.getByRole("button", { name: /context window/i }));
+  const panel = screen.getByRole("dialog");
+  expect(panel).toHaveTextContent("Example model");
+  expect(panel).toHaveTextContent("227,373 / 400,000 tokens");
+  expect(panel).toHaveTextContent("40.0% of model capacity");
+  expect(panel).toHaveTextContent("Free space: 172,627");
+  expect(panel).toHaveTextContent("Total input: 226,899");
+  expect(panel).toHaveTextContent("New input: 698");
+  expect(panel).toHaveTextContent("Input reused: 99.7%");
+  expect(panel).toHaveTextContent("<0.1%");
+  expect(panel).not.toHaveTextContent("Until auto-compact");
+  expect(panel).toHaveTextContent("User messages: 1");
+  expect(panel).toHaveTextContent("Attachments: 1");
+  expect(panel).not.toHaveTextContent("private");
+});
+
+it("recognizes included counts even when totals are incomplete, and reports real headroom", () => {
+  const { rerender } = render(<ContextMeter usage={{
+    used: 300, size: 1000, context: { autoCompactWindow: 500, autoCompactThreshold: 430, buffer: 70 },
+    breakdown: { Input: 120, "Cached (included in input)": 90, Output: 60, "Reasoning (included in output)": 25 },
+  }} />);
+  fireEvent.click(screen.getByRole("button", { name: /context window/i }));
+  const panel = screen.getByRole("dialog");
+  expect(panel).toHaveTextContent("Total input: 120");
+  expect(panel).toHaveTextContent("New input: 30");
+  expect(panel).toHaveTextContent("Input reused: 75.0%");
+  expect(panel).toHaveTextContent("Until auto-compact: 130");
+  expect(panel).toHaveTextContent("Free space: 130");
+  expect(panel).toHaveTextContent("Uncategorized: 120");
+  expect(panel.querySelectorAll("[data-segment]")).toHaveLength(4);
+  rerender(<ContextMeter usage={{
+    used: 0, size: 100, context: { isAutoCompactEnabled: false, autoCompactThreshold: 75, buffer: 25 },
+    breakdown: { Input: 0, Output: 0, "Cache read": 0 },
+  }} />);
+  expect(panel).toHaveTextContent("Free space: 100");
+  expect(panel).not.toHaveTextContent(/Input reused|Until auto-compact|NaN|Infinity/);
 });

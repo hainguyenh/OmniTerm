@@ -91,7 +91,7 @@ fn tokio_block<F: std::future::Future>(f: F) -> F::Output {
 }
 
 fn manager(dir: &Path, agent: Arc<FakeV2Agent>) -> AgentManager {
-    let connector: Connector = Arc::new(move |_spec, _cwd, client, _stderr| {
+    let connector: Connector = Arc::new(move |_spec, _cwd, client, _stderr, _processes| {
         let (a, b) = tokio::io::duplex(1 << 20);
         let (ar, aw) = tokio::io::split(a);
         let (br, bw) = tokio::io::split(b);

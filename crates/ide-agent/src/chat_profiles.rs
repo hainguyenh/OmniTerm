@@ -355,7 +355,7 @@ mod tests {
         let launched = Arc::new(Mutex::new(Vec::<Vec<(String, String)>>::new()));
         let connector: Connector = {
             let launches = launched.clone();
-            Arc::new(move |spec, _, _, _| {
+            Arc::new(move |spec, _, _, _, _| {
                 launches.lock().push(spec.env.clone());
                 Err(std::io::Error::other("fixture start (no CLI)"))
             })

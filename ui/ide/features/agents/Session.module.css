@@ -461,8 +461,13 @@
   color: var(--link);
   cursor: pointer;
 }
-.fileLink:hover {
+.fileLink:hover,
+.fileLink:focus-visible {
   text-decoration: underline;
+}
+.fileLink:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .markdown :global(ul),

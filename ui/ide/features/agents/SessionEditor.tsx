@@ -91,6 +91,7 @@ import {
   type PermissionEntry,
 } from "./permission";
 import { Markdown } from "./Markdown";
+import { TranscriptNavigation } from "./TranscriptNavigation";
 import { useAgentErrorText } from "./loginHint";
 import {
   branchLabel,
@@ -211,19 +212,21 @@ function TaskSession({ id, docked }: { id: string; docked: boolean }) {
         ) : (
           <SessionHeader task={task} head={head} controls={controls} />
         )}
-        <FoldedContent.Provider value={finding && shown}>
-          <Stream
-            key={view ?? ""}
-            task={task}
-            entries={viewEntries ?? null}
-            loadError={loadError}
-            subagent={view ? (cards.at(-1) ?? null) : null}
-            onOpenSubagent={openSubagent}
-            finding={finding && shown}
-            findFocus={findFocus}
-            onCloseFind={() => setFinding(false)}
-          />
-        </FoldedContent.Provider>
+        <TranscriptNavigation task={task}>
+          <FoldedContent.Provider value={finding && shown}>
+            <Stream
+              key={view ?? ""}
+              task={task}
+              entries={viewEntries ?? null}
+              loadError={loadError}
+              subagent={view ? (cards.at(-1) ?? null) : null}
+              onOpenSubagent={openSubagent}
+              finding={finding && shown}
+              findFocus={findFocus}
+              onCloseFind={() => setFinding(false)}
+            />
+          </FoldedContent.Provider>
+        </TranscriptNavigation>
         {view ? (
           <ChildConversation
             taskId={task.id}
@@ -334,7 +337,7 @@ function SessionHeader({
           </>
         )}
         {" · "}
-        <T>{statusLabel(task.status)}</T>
+        <T>{task.pauseReason === "resumeNeeded" ? "Resume needed" : task.paused && task.pauseReason !== "quota" ? "Suspended" : statusLabel(task.status)}</T>
         {task.status === "limited" && task.resetsMs != null && ` · ${tx`resets ${formatSentAt(task.resetsMs)}`}`}
       </span>
       {task.status !== "archived" && (
@@ -342,12 +345,14 @@ function SessionHeader({
           icon={action === "suspend" ? "pause" : action === "retry" ? "refresh" : "resume"}
           aria-label={action === "suspend" ? "Suspend" : action === "retry" ? "Retry" : "Resume"}
           title={
-            action === "suspend" ? "Suspend new turns and request interruption of the current turn"
+            action === "suspend" ? "Suspend this session’s local agent and its child processes"
             : action === "wait" ? "Resume when quota is available"
             : action === "retry" ? "Retry queued messages without replaying the rejected prompt"
-            : "Resume and release queued messages"
+            : task.pauseReason === "quotaWhileSuspended" ? "Resume local processes; queued messages remain on hold"
+            : task.pauseReason === "quota" ? "Resume and release queued messages"
+            : "Resume this session’s local processes and pending work"
           }
-          disabled={action === "wait" || (!!task.paused && isBusy(task.status)) || changingPause || sending}
+          disabled={action === "wait" || (task.pauseReason === "quota" && isBusy(task.status)) || changingPause || sending}
           onClick={togglePause}
         />
       )}
@@ -371,7 +376,7 @@ function Meters({ task, entries }: { task: AgentTask; entries: AgentEntry[] | nu
   const work = show?.showWorkTime !== false && entries ? workTime(entries, busy ? now : null) : 0;
   return (
     <span className={styles.meters}>
-      {usage && <ContextMeter usage={usage} />}
+      {usage && <ContextMeter usage={usage} model={task.model} entries={entries} />}
       {limits.map((l) => (
         <Limit key={l.window} limit={l} now={now} />
       ))}
@@ -2550,6 +2555,7 @@ function WorkingRow({
   entries: AgentEntry[] | null;
   subagent: SubagentEntry | null;
 }) {
+  if (task.paused && task.pauseReason !== "quota") return null;
   if (subagent) {
     if (!subagentWorking(subagent.status)) return null;
     return (
@@ -2686,7 +2692,7 @@ function SessionComposer({
     [entries],
   );
   // Only a running turn of an agent that takes messages mid-turn can be steered: otherwise
-  // "now" would cancel the turn, so the message waits for it instead.
+  // the message waits for it instead. A rejected steer never interrupts the turn.
   const steers =
     whileRunning === "steer" &&
     !!task.capabilities?.steer &&
@@ -2735,11 +2741,16 @@ function SessionComposer({
       {task.paused && task.status !== "archived" && (
         <div role="status" className={styles.banner}>
           <span className={styles.bannerText}>
-            {quotaHold ? <T>Quota exhausted. New turns are on hold.</T> : <T>New turns are on hold.</T>}
-            {busy && <>{" "}<T>The current turn may still finish.</T></>}
+            {quotaHold ? <T>Quota exhausted. New turns are on hold.</T>
+              : task.pauseReason === "resumeNeeded" ? <T>Some local work may still be suspended. Retry Resume.</T>
+              : busy ? <T>Local agent processes suspended. The current turn is preserved.</T>
+              : <T>Session suspended. New turns are on hold.</T>}
+            {busy && quotaHold && <>{" "}<T>The current turn may still finish.</T></>}
             {waitingForQuota && reset != null && ` ${tx`Resume after ${formatSentAt(reset)}.`}`}
             {action === "wait" && !waitingForQuota && <>{" "}<T>Waiting for an updated quota reading.</T></>}
-            {action === "retry" ? (
+            {task.pauseReason === "quotaWhileSuspended" ? (
+              <>{" "}<T>Resume processes now. Quota still holds queued messages.</T></>
+            ) : action === "retry" ? (
               <>{" "}<T>Retry releases queued messages, not the rejected prompt. The limit may still apply.</T></>
             ) : (
               <>{" "}<T>Resume to allow new turns and release queued messages.</T></>
@@ -2789,7 +2800,7 @@ function SessionComposer({
         meters={<Meters task={task} entries={entries} />}
         actions={
           <>
-            {busy && <IconButton icon="stop" title="Stop" onClick={() => void cancelTask(task.id)} />}
+            {busy && (!task.paused || quotaHold) && <IconButton icon="stop" title="Stop" onClick={() => void cancelTask(task.id)} />}
             <SubmitButton
               provider={task.provider}
               label={busy ? "Queue" : "Send"}
@@ -2850,6 +2861,15 @@ function BackgroundTasks({ task }: { task: AgentTask }) {
 }
 
 function Queue({ task }: { task: AgentTask }) {
+  const [sending, setSending] = useState(false);
+  const busy = isBusy(task.status);
+  const canSteer = (images: number) =>
+    task.status === "running" && !!task.capabilities?.steer && (!images || !!task.capabilities.images);
+  const send = (id: string) => {
+    if (sending) return;
+    setSending(true);
+    void sendQueuedNow(task.id, id).catch(fail).finally(() => setSending(false));
+  };
   const fail = (e: unknown) =>
     notifications().notify({
       level: "error",
@@ -2862,11 +2882,24 @@ function Queue({ task }: { task: AgentTask }) {
         <div key={q.id} className={styles.queued}>
           <Icon name="pause" size={12} className={styles.muted} />
           <span className={styles.queuedText} title={q.prompt.text}>
+            {q.deliveryUncertain && <strong><T>Delivery unconfirmed. Check before resending.</T>{" "}</strong>}
             {q.prompt.text || <T>Image</T>}
           </span>
-          <IconButton disabled={!!task.paused} icon="arrow-up" title="Send now" onClick={() => void sendQueuedNow(task.id, q.id).catch(fail)} />
-          <IconButton icon="edit" title="Edit" onClick={() => void editQueued(task.id, q.id).catch(fail)} />
-          <IconButton icon="close" title="Remove" onClick={() => void removeQueued(task.id, q.id).catch(fail)} />
+          <IconButton
+            disabled={sending || !!task.paused || task.status === "archived" || (busy && !canSteer(q.prompt.images.length))}
+            icon="arrow-up"
+            aria-label="Send now"
+            title={
+              task.paused ? "Resume the session to send"
+                : q.deliveryUncertain ? "Check the conversation before resending. This message won’t send automatically."
+                : !busy ? "Send now"
+                : canSteer(q.prompt.images.length) ? "Steer the current turn without stopping subagents"
+                : "This turn can’t accept a steer. The message stays queued."
+            }
+            onClick={() => send(q.id)}
+          />
+          <IconButton disabled={sending} icon="edit" title="Edit" onClick={() => void editQueued(task.id, q.id).catch(fail)} />
+          <IconButton disabled={sending} icon="close" title="Remove" onClick={() => void removeQueued(task.id, q.id).catch(fail)} />
         </div>
       ))}
     </div>

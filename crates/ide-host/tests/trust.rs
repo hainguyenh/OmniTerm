@@ -22,6 +22,21 @@ fn host(base: &Path, environment: bool) -> Arc<Host> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn chat_path_resolution_requires_trust_and_a_known_session() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(tmp.path()).unwrap().join("project");
+    std::fs::create_dir(&root).unwrap();
+    let host = host(&tmp.path().join("app"), false);
+    host.open_project("main", &root).unwrap();
+    let lookup =
+        || ide_host::ops::fs::resolve_agent_path(&host, "main", "missing-task".into(), root.clone(), root.clone());
+    assert_eq!(lookup().await.unwrap_err().kind, ide_core::error::ErrorKind::Unavailable);
+    host.set_project_trust(&root, true, false).await.unwrap();
+    assert_eq!(lookup().await.unwrap_err().kind, ide_core::error::ErrorKind::NotFound);
+    host.close_project("main");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn application_commands_work_in_restricted_projects_and_without_a_project() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("project");
@@ -504,4 +519,35 @@ async fn a_restricted_project_is_indexed_only_once_it_is_trusted() {
     assert!(!project.index.is_held(), "trusting the project starts its index");
     assert!(project.index.wait_idle(std::time::Duration::from_secs(30)), "indexing did not finish");
     assert!(project.index.find_files("main.rs", 10).iter().any(|m| m.rel_path == "src/main.rs"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn file_references_require_trust_and_stay_in_the_selected_project_without_an_index() {
+    use ide_core::RequestId;
+    use ide_host::ops::nav::find_file_references;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let base = dunce::canonicalize(tmp.path()).unwrap();
+    let root = base.join("project");
+    for rel in ["src/Example.ts", "node_modules/Example.ts", "ignored/Example.ts"] {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "").unwrap();
+    }
+    std::fs::write(root.join(".gitignore"), "ignored/\n").unwrap();
+    let host = host(&base.join("app"), false);
+    host.open_project("main", &root).unwrap();
+    let lookup =
+        |path: &Path, task| find_file_references(&host, "main", path.into(), task, "example".into(), RequestId::next());
+    assert!(lookup(&root, None).await.is_err());
+    host.set_project_trust(&root, true, false).await.unwrap();
+    assert!(lookup(&base, None).await.is_err());
+    assert!(lookup(&root.join("src"), None).await.is_err());
+    assert!(lookup(&root, Some("unknown-task".to_owned())).await.is_err());
+    let (matches, clipped) = lookup(&root, None).await.unwrap();
+    assert!(!clipped);
+    assert_eq!(matches.len(), 1);
+    assert_eq!(matches[0].rel_path, "src/Example.ts");
+    assert_eq!(matches[0].path.0, root.join("src/Example.ts"));
+    host.close_project("main");
 }

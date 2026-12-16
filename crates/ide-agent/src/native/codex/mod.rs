@@ -10,7 +10,7 @@ mod tests;
 use super::Shim;
 use crate::acp::AUTH_REQUIRED;
 use crate::provider::ProviderSpec;
-use ide_jsonrpc::{Framing, Handler, Peer, RpcError, codes};
+use ide_jsonrpc::{Handler, Peer, RpcError, codes};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -34,10 +34,11 @@ pub(crate) fn connect(
     cwd: &Path,
     client: Arc<dyn Handler>,
     on_stderr: Box<dyn Fn(String) + Send + Sync>,
+    processes: &ide_jsonrpc::session::SessionProcesses,
 ) -> std::io::Result<Peer> {
     attach(client, |events| {
         let command = super::newest_install(&spec.command);
-        Peer::spawn_framed(&command, &spec.args, cwd, &spec.env, events, on_stderr, Framing::Lines)
+        Peer::spawn_session(&command, &spec.args, cwd, &spec.env, events, on_stderr, processes)
     })
 }
 
@@ -528,7 +529,10 @@ impl CodexShim {
         let turn = self.state.lock().threads.get(session).and_then(|t| t.turn.clone());
         let turn = turn.ok_or_else(|| invalid("no turn is running"))?;
         let input = translate::user_input(params.get("prompt").unwrap_or(&Value::Null));
-        self.call("turn/steer", json!({ "threadId": session, "expectedTurnId": turn, "input": input })).await?;
+        let request = self.call("turn/steer", json!({ "threadId": session, "expectedTurnId": turn, "input": input }));
+        tokio::time::timeout(std::time::Duration::from_secs(4), request)
+            .await
+            .map_err(|_| error(codes::INTERNAL_ERROR, "Codex did not acknowledge the steer"))??;
         Ok(json!({}))
     }
 

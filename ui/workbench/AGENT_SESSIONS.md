@@ -102,6 +102,27 @@ work, Thinking expands reasoning and Verbose also expands tool output.
     longer running**. Close the dialog without stopping the run. The stop
     action must remain separate from opening details.
 
+## File references and navigation
+
+With indexing off in a trusted project, type `@` and part of a nested
+file name. Try a path with spaces, **Tab** into a folder and **Enter** to
+attach one file. Change a query rapidly; never select a stale match. Check
+that a similarly named file in a different workspace folder stays out.
+
+In a chat reply, open a relative file, an absolute file with a source
+position and a directory. Verify a regular editor tab for files and Explorer
+selection for folders. Repeat in a worktree. Missing or external files,
+escaping links and untrusted projects must not open a target.
+
+## Agent notifications
+
+Enable only **Needs your input** for an AI terminal, and only **Agent
+finished** for a wrapper. In an inactive session, check that an approval
+prompt and a completed turn each trigger their own alert once. Canceling a
+turn, an initial prompt or a quiet shell should never report completion.
+Verify that reopening Settings retains all four choices. No terminal output,
+prompt text or chat titles should appear in these alerts.
+
 ## Wrapper controls
 
 12. Inspect Model Context Protocol (MCP) servers supplied to the current
@@ -110,13 +131,21 @@ work, Thinking expands reasoning and Verbose also expands tool output.
     should say so. Supported changes affect only the current session and
     may apply on resume. Check that they do not become another session's
     defaults and that a failed change is not displayed as successful.
+    In **Agent global config**, check a disabled server and a name shared
+    with the session. Confirm a shared name appears once. Reopen the menu
+    after a configuration change. Verify only names and disabled flags appear,
+    that there is no global edit action and that an invalid configuration
+    never exposes parser details or values from the file.
 13. Open the context indicator. Compare used and total tokens and any
     category breakdown against the agent's report. Repeat with partial data:
     an unavailable value is not a measured zero. With a 1M model ceiling and
     a 400K effective auto-compact window, verify the meter uses the 400K
     budget and distinguishes a reported trigger, deferred tools and reserved
     space. Disable auto-compaction and verify a matching report restores the
-    model ceiling. A missing category must not be invented.
+    model ceiling. A missing category must not be invented. Compare **Of used**
+    and **Of window**. Verify cached input is not counted twice, retained
+    free space excludes the reserve, and transcript activity counts contain
+    no prompt text or file names.
 14. In the non-docked layout, drag the divider for the changes/files sidebar
     in both directions. Check the arrow keys with the divider focused.
     Confirm the file list and conversation stay usable after resizing.
@@ -133,10 +162,14 @@ work, Thinking expands reasoning and Verbose also expands tool output.
 
 16. With a turn in progress and a second prompt waiting, use the **Suspend**
     icon at the top right of the chat header. Verify its tooltip and label.
-    Confirming the action requests a cooperative interruption of the current
-    turn, not an operating-system process freeze. Check that new sends,
-    **Send now**, edits that would rerun a turn and queue advancement are
-    blocked while suspended. The transcript and queued prompts must survive.
+    Confirm that this session’s local launcher and its children stop advancing,
+    another session keeps working, and **Resume** continues the same turn.
+    Windows uses a private job and Unix uses the launcher’s process group.
+    Remote services and detached work outside these boundaries are not suspended.
+    If active work cannot be isolated, expect an error rather than cancellation
+    or a false success. Check that new sends, **Send now**, edits that would
+    rerun a turn and queue advancement are blocked while suspended. The
+    transcript and queued prompts must survive.
 
     Separately, simulate a usage-limit rejection or an exhausted, unexpired
     window for the active model. This automatically holds future dispatches;
@@ -152,8 +185,10 @@ work, Thinking expands reasoning and Verbose also expands tool output.
     | Exhausted live window with no reset | Wait for a fresh reading for that same window |
     | Rejection without a current window or reset | Explicit retry, never silent replay |
 
-    **Resume** releases held work in queue order. It does not replay a
-    rejected prompt. A repeat rejection suspends dispatch again.
+    **Resume** releases held work in queue order after the active turn ends.
+    It does not replay a rejected prompt. If a quota report arrives during a
+    manual freeze, first resume local processes; the quota hold remains.
+    A repeat rejection suspends dispatch again.
 
 17. Open a subagent transcript from chat and from the terminal. Check
     formatted messages and tool activity. **Enable chat** starts off for
@@ -169,11 +204,18 @@ work, Thinking expands reasoning and Verbose also expands tool output.
     a signal to be sent to the parent or a guessed process.
 19. Verify centered **Yes** / **No** confirmation for supported process
     stops, disconnects and actions that interrupt an active turn. Exercise
-    **Stop Current Process**, an embedded terminal interrupt, **Send now**
-    during an active turn, a busy chat suspension and an active child stop.
+    **Stop Current Process**, an embedded terminal interrupt, a busy chat
+    suspension and an active child stop.
     **No** is focused by default. **No** or **Escape** must leave the target
     running. **Yes** must affect only the selected target. A repeated
     shortcut must not queue dialogs or approve a different target.
+
+    **Send now** on a queued message must not ask to stop anything. Verify
+    the agent accepts a steer without stopping subagents (Claude waits for a
+    safe tool boundary; Codex targets the current turn ID). Unsupported or
+    rejected messages stay queued. If delivery is unconfirmed, check that
+    the item stays visible and never replays automatically, even after Resume.
+    Remove it if received, or send it explicitly after checking.
 
     In the main terminal, check Ctrl+C with an active process, a remote
     session, a linked agent and unknown process state. Copying a selection

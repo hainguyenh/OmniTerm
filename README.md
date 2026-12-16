@@ -52,8 +52,21 @@ worktree instead of changing your current checkout.
 
 With **Show usage limits** on, supported agents show 5H and 7D usage at
 the bottom right of a new task. A dash means no current reading. Open the
-context indicator in an active chat to see the available breakdown. Use the
-top-right header action to suspend or resume.
+context indicator to compare context usage, free space and cache reuse.
+Open **MCP** to compare the session’s server list with the selected agent’s
+read-only global configuration. A server name does not confirm a connection.
+
+**Send now** steers a supported turn without stopping subagents. Use the
+header’s **Suspend** and **Resume** for the session’s local processes.
+This does not freeze remote services or detached processes.
+
+Type `@` in a prompt to find a file. Use **Tab** on a folder to explore it,
+or **Enter** to attach the selection. In a reply, follow a path inside the
+session’s checkout to open a file in an editor or reveal a folder in Explorer.
+
+In **Settings > Appearance & Behavior > Notifications > AI agents**, choose
+**Agent finished** and **Needs your input** separately for chat and AI
+terminals. Terminal alerts are off by default.
 
 See [Agent session checks](ui/workbench/AGENT_SESSIONS.md) and the
 [v0.2.1 implementation map](docs/specs/INDEX.md).
@@ -115,6 +128,8 @@ treats a connected SSH PTY as active; the feature is Windows-first.
 Manage plugins via **Settings > Plugins**.
 
 ## Themes
+
+Choose **TLR** for the light paper or dark graphite workbench with a subtle grid and warm corner tint.
 
 Built-in themes are JSON files in `src-tauri/builtinThemes/`. User-created themes are stored as JSON
 in OmniTerm's application data `themes` folder. Open **Theme Remix** to create, duplicate, and edit

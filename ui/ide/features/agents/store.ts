@@ -22,6 +22,7 @@ import { call, commands, isTauri } from "@/platform/ipc";
 import { editorService, notifications, notifyTabTitlesChanged, toolWindowService } from "@/workbench/contributions";
 import { tx } from "@/platform/i18n";
 import { confirm } from "@/workbench/messages";
+import { notifyAgent } from "@/workbench/agentNotifications";
 import { confirmProcessStop } from "@/platform/confirmProcessStop";
 import { bypassDefaults, canSend, emptyDraft, toPrompt, type ComposerDraft, type FileRef } from "./composerModel";
 import { withQuote } from "./conversation";
@@ -400,6 +401,13 @@ function onEvent(e: AgentEvent) {
       }
       break;
     }
+    case "turnCompleted": {
+      const task = s.tasks.get(e.task);
+      if (task?.status === "ready" && !task.paused && !viewing(task.id)) {
+        notifyAgent("chat", "finished", sessionKey(task.id), () => openTask(task.id));
+      }
+      break;
+    }
     case "removed": {
       const tasks = new Map(s.tasks);
       tasks.delete(e.id);
@@ -474,27 +482,22 @@ function onEvent(e: AgentEvent) {
 
 function notifyChange(prev: AgentTask | undefined, task: AgentTask) {
   const change = attentionChange(prev?.status, task.status);
-  if (!change) return;
-  if (viewing(task.id)) return;
-  const body =
-    change === "input"
-      ? "Waiting for your answer"
-      : change === "failed"
-        ? (task.error ?? "The agent stopped")
-        : "Finished";
+  const key = sessionKey(task.id);
+  if (prev?.status === "needsInput" && task.status !== "needsInput") notifications().expire?.(key);
+  // Ready also follows a cancellation; only turnCompleted proves normal completion.
+  if (!change || change === "finished" || viewing(task.id)) return;
+  if (change === "input") {
+    notifyAgent("chat", change, key, () => openTask(task.id));
+    return;
+  }
   notifications().notify({
-    level: change === "failed" ? "error" : "info",
+    level: "error",
     title: task.title,
-    body,
-    key: `agent:${task.id}`,
+    body: task.error ?? "The agent stopped",
+    key,
     group: "tools",
-    sticky: change !== "finished",
-    actions: [
-      {
-        label: change === "finished" ? "Review" : "Open",
-        run: () => openTask(task.id),
-      },
-    ],
+    sticky: true,
+    actions: [{ label: "Open", run: () => openTask(task.id) }],
   });
 }
 
@@ -843,12 +846,10 @@ function remember(text: string) {
   save(HISTORY_KEY, history);
 }
 
-/** Sends the session composer's message: queued while the agent works, or with `now` interrupting it. */
+/** Sends the session composer's message: queued while the agent works, or steered if supported. */
 export async function sendMessage(task: string, now: boolean): Promise<void> {
   const composer = composerDraft(task);
   if (!canSend(composer)) return;
-  // Even steering can fall back to interrupting a turn when the provider rejects it.
-  if (now && !(await confirmInterruption(task))) return;
   await call(commands.agentPrompt(task, toPrompt(composer), now));
   updateComposer(task, emptyDraft());
 }
@@ -971,7 +972,6 @@ export async function editQueued(task: string, queued: string): Promise<void> {
 
 export const removeQueued = (task: string, queued: string) => call(commands.agentUnqueue(task, queued));
 export async function sendQueuedNow(task: string, queued: string) {
-  if (!(await confirmInterruption(task))) return;
   await call(commands.agentSendQueuedNow(task, queued));
 }
 export const setTaskConfig = (task: string, option: string, value: string) =>
@@ -1045,13 +1045,8 @@ export async function stopBackgroundTask(task: string, background: string) {
   await call(commands.agentStopBackground(task, background));
 }
 
-async function confirmInterruption(task: string): Promise<boolean> {
-  const current = useAgents.getState().tasks.get(task);
-  return !current || !isBusy(current.status) || confirmProcessStop("agent", current.title || task);
-}
-
 export async function changeSuspension(task: AgentTask) {
-  if (!task.paused && isBusy(task.status) && !(await confirmProcessStop("agent", task.title || task.id, "suspend"))) return;
+  if (!task.paused && (isBusy(task.status) || task.background?.length) && !(await confirmProcessStop("agent", task.title || task.id, "suspend"))) return;
   await call(commands.agentSetPaused(task.id, !task.paused));
 }
 export const respond = (task: string, permission: number, option: string | null) =>

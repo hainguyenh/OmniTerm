@@ -1,7 +1,7 @@
 //! IPC commands of `ide_host::ops::nav` (the shared implementation).
 
 use crate::state::AppState;
-use ide_core::{DocId, IdeResult, IpcPath, Pos};
+use ide_core::{DocId, IdeResult, IpcPath, Pos, RequestId};
 #[allow(unused_imports)]
 pub use ide_host::ops::nav::*;
 use ide_index::{ExtensionCount, FileMatch, IndexStatus, SymbolFilter, SymbolMatch};
@@ -40,6 +40,19 @@ pub fn index_file_extensions(window: Window, state: State<'_, AppState>) -> IdeR
 #[specta::specta]
 pub fn find_files(window: Window, state: State<'_, AppState>, query: String, limit: u32) -> IdeResult<Vec<FileMatch>> {
     ide_host::ops::nav::find_files(&state.host, window.label(), query, limit)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn find_file_references(
+    window: Window,
+    state: State<'_, AppState>,
+    root: IpcPath,
+    task: Option<String>,
+    query: String,
+    request: RequestId,
+) -> IdeResult<(Vec<FileMatch>, bool)> {
+    ide_host::ops::nav::find_file_references(&state.host, window.label(), root, task, query, request).await
 }
 
 #[tauri::command]

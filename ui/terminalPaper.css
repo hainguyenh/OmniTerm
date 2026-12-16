@@ -1,0 +1,118 @@
+/* TLR's technical-paper finish. Each Remix preview carries its own mode,
+   independent of the active window. Never draw on the transparent window root. */
+[data-terminal-paper] {
+  --paper-grid-line: rgba(23, 23, 22, 0.035);
+  --paper-ambient: rgba(169, 111, 40, 0.07);
+  --paper-step: 64px;
+}
+
+[data-terminal-paper='dark'] {
+  --paper-grid-line: rgba(233, 229, 221, 0.025);
+  --paper-ambient: rgba(213, 164, 95, 0.055);
+}
+
+@media (max-width: 767px) {
+  [data-terminal-paper] {
+    --paper-step: 44px;
+  }
+}
+
+/* Paint the clipped workbench surfaces, not xterm, the editor text layer,
+   or the frame's optional project-colour gradient. */
+[data-terminal-paper]:not(:root),
+:root[data-terminal-paper] :is([data-toolwindow], [data-empty-editor], [data-pane-id], [data-project-opening]),
+:root[data-terminal-paper] :is([data-session-agent-header], .detach-window-enter, .detach-window-enter > .bg-theme-sidebar) {
+  background-image:
+    radial-gradient(ellipse at 85% 0%, var(--paper-ambient), transparent 45%),
+    linear-gradient(to right, var(--paper-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--paper-grid-line) 1px, transparent 1px);
+  background-size: auto, var(--paper-step) var(--paper-step), var(--paper-step) var(--paper-step);
+}
+
+/* The bundled JetBrains Mono face is available even without a system install.
+   An explicit UI font set by Appearance still wins over this token. */
+:root[data-terminal-paper] {
+  --font-ui: var(--font-mono);
+  --shadow-dialog: 0 8px 24px rgba(23, 23, 22, 0.12);
+}
+
+/* Paper light uses the same colour for the sidebar and terminal selection.
+   Give a focused tree row its own visible amber tint on that surface. */
+:root[data-terminal-paper] :is([data-anchor='left'], [data-anchor='right']) [data-toolwindow] {
+  --bg-tree-hover: var(--theme-hover-bg);
+  --bg-tree-selected-inactive: color-mix(in srgb, var(--theme-fg) 10%, var(--theme-sidebar-bg));
+  --bg-tree-selected: color-mix(in srgb, var(--accent) 26%, var(--theme-sidebar-bg));
+}
+
+:root[data-terminal-paper] [data-session-agent-header] button:not(:disabled):hover {
+  background-color: var(--theme-hover-bg);
+}
+
+:root[data-terminal-paper] :is(.nc-dialog-title, [data-dialog-titlebar]) {
+  font-family: 'Orbitron', var(--font-ui);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+:root[data-terminal-paper] .nc-dialog-panel {
+  box-shadow: var(--shadow-dialog);
+}
+
+:root[data-terminal-paper='light'] [data-dialog-footer] button,
+:root[data-terminal-paper='light'] .nc-dialog-btn-primary {
+  --bg-button-primary: #242321;
+  --fg-button-primary: #e9e5dd;
+  --bg-button-primary-hover: #7b4b16;
+}
+
+:root[data-terminal-paper] .nc-dialog-btn-primary {
+  background: var(--bg-button-primary);
+  border-color: var(--bg-button-primary);
+  color: var(--fg-button-primary);
+}
+
+:root[data-terminal-paper='light'] .nc-dialog-btn-destructive {
+  color: var(--theme-bg);
+  opacity: 1;
+}
+
+:root[data-terminal-paper] .nc-dialog-btn-primary:not(:disabled):hover {
+  background: #7b4b16;
+  border-color: #7b4b16;
+  color: #e9e5dd;
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-terminal-paper] .nc-dialog-btn-primary:not(:disabled):active {
+    transform: translateY(1px);
+  }
+}
+
+:root[data-terminal-paper] .nc-dialog-panel button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 3px;
+  box-shadow: none;
+}
+
+:root[data-terminal-paper] :is(input[type='date'], input[type='time'], input[type='datetime-local']) {
+  accent-color: var(--accent);
+}
+
+/* Only the restored Windows shell and semantic indicators escape
+   index.css's universal !important square-corner reset. */
+:root.win-window[data-terminal-paper] .app-window-rounded {
+  border-radius: 8px !important;
+}
+
+:root[data-terminal-paper] :is([data-run-chooser] span[role='img'], input[type='radio']) {
+  border-radius: 50% !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-terminal-paper] :is(.nc-dialog-backdrop, .nc-dialog-panel, .nc-dialog-footer button) {
+    animation: none;
+    transition: none;
+    transform: none;
+  }
+}

@@ -1,5 +1,5 @@
 .popup {
-  width: min(360px, calc(100vw - 16px));
+  width: min(472px, calc(100vw - 16px));
   max-height: min(70vh, 640px);
   overflow: auto;
 }
@@ -52,11 +52,11 @@
 .row {
   display: grid;
   align-items: center;
-  gap: 7px;
-  grid-template-columns: 9px minmax(0, 1fr) max-content 5.5ch;
+  gap: 6px;
+  grid-template-columns: 9px minmax(0, 1fr) 10ch 7ch 9ch;
 }
 
-.row span:nth-last-child(-n+2) {
+.row span:nth-last-child(-n+3) {
   text-align: end;
 }
 
@@ -73,4 +73,23 @@
 .details .line {
   padding-inline-start: 14px;
   padding-top: 4px;
+}
+
+.row:first-child {
+  color: var(--fg-muted);
+  padding-block-end: 5px;
+  border-bottom: 1px solid var(--border);
+}
+
+.section {
+  display: grid;
+  gap: 5px;
+  border-top: 1px solid var(--border);
+  padding-block-start: 8px;
+}
+
+.stats {
+  display: grid;
+  gap: 4px 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
 }

@@ -7,7 +7,7 @@ import { TOOLTIP_DELAY, TooltipHost } from "@/ui";
 import { SessionEditor } from "../SessionEditor";
 import { useAgents } from "../store";
 
-const { confirmStop, setPaused } = vi.hoisted(() => ({ confirmStop: vi.fn(), setPaused: vi.fn() }));
+const { confirmStop, setPaused, sendNow } = vi.hoisted(() => ({ confirmStop: vi.fn(), setPaused: vi.fn(), sendNow: vi.fn() }));
 vi.mock("@/platform/confirmProcessStop", () => ({ confirmProcessStop: confirmStop }));
 vi.mock("@/platform/ipc", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/platform/ipc")>();
@@ -15,7 +15,7 @@ vi.mock("@/platform/ipc", async (importOriginal) => {
     ...actual,
     isTauri: () => false,
     call: async (result: unknown) => result,
-    commands: { ...actual.commands, agentSetPaused: setPaused },
+    commands: { ...actual.commands, agentSetPaused: setPaused, agentSendQueuedNow: sendNow },
   };
 });
 
@@ -82,8 +82,11 @@ it("keeps Resume and Retry task-scoped, respecting active holds and archived tas
   fireEvent.click(get("Retry"));
   await waitFor(() => expect(get("Retry")).toBeEnabled());
   expect(setPaused).toHaveBeenCalledWith(task.id, false);
-  setTask({ paused: true, status: "running" });
+  setTask({ paused: true, status: "running", pauseReason: "quota", quotaBlocked: true });
   expect(get("Resume")).toBeDisabled();
+  setTask({ paused: true, status: "running" });
+  expect(get("Resume")).toBeEnabled();
+  expect(get("Resume")).toHaveAttribute("data-tooltip", expect.stringContaining("processes"));
   setTask({ paused: true });
   expect(get("Resume")).toBeEnabled();
   setTask({ status: "archived" });
@@ -159,4 +162,28 @@ it("keeps another Claude task's limits out of this conversation and drops expire
   expect(screen.queryByText("5h 61%")).toBeNull();
   rerender(<SessionEditor input={{ ...input, key: other.id, data: { task: other.id } }} />);
   expect(screen.getByText("5h 61%")).toBeVisible();
+});
+
+it("only offers active-turn steering for providers that support the queued content", async () => {
+  const queued = { id: "pending", prompt: { text: "next", files: [], images: [] } };
+  setTask({ status: "running", queue: [queued] });
+  render(<SessionEditor input={input} />);
+  const send = () => screen.getByRole("button", { name: "Send now" });
+  expect(send()).toBeDisabled();
+  expect(send()).toHaveAttribute("data-tooltip", expect.stringContaining("queued"));
+  const capabilities = { steer: true, images: false } as AgentTask["capabilities"];
+  setTask({ status: "running", queue: [queued], capabilities });
+  expect(send()).toBeEnabled();
+  expect(send()).toHaveAttribute("data-tooltip", expect.stringContaining("Steer"));
+  fireEvent.click(send());
+  await waitFor(() => expect(send()).toBeEnabled());
+  expect(sendNow).toHaveBeenCalledWith(task.id, queued.id);
+  expect(confirmStop).not.toHaveBeenCalled();
+  setTask({ status: "ready", queue: [{ ...queued, deliveryUncertain: true }] });
+  expect(screen.getByText(/Delivery unconfirmed/)).toBeVisible();
+  expect(send()).toHaveAttribute("data-tooltip", expect.stringContaining("automatically"));
+  setTask({ status: "running", queue: [queued], capabilities, paused: true });
+  expect(send()).toBeDisabled();
+  setTask({ status: "ready", queue: [queued] });
+  expect(send()).toBeEnabled();
 });

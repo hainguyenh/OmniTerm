@@ -183,6 +183,9 @@ impl Dispatcher {
         .add("cancel_task", |c| async move { Ok(ide_core::task::cancel(c.arg::<TaskId>("id")?)) })
         .add("fs_read_dir", |c| async move { ops::fs::read_dir(&c.host, &c.window, c.arg("path")?).await })
         .add("fs_entry_kind", |c| async move { ops::fs::entry_kind(&c.host, c.arg("path")?).await })
+        .add("fs_resolve_agent_path", |c| async move {
+            ops::fs::resolve_agent_path(&c.host, &c.window, c.arg("task")?, c.arg("cwd")?, c.arg("path")?).await
+        })
         .add("fs_create_file", |c| async move { ops::fs::create_file(&c.host, &c.window, c.arg("path")?) })
         .add("fs_create_file_bytes", |c| async move {
             ops::fs::create_file_bytes(&c.host, c.arg("path")?, c.arg("data")?).await

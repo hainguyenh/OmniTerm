@@ -4,6 +4,28 @@ use ide_core::{IdeResult, RequestId};
 use ide_vfs::FileEntry;
 use std::path::PathBuf;
 
+mod agent_path;
+
+pub async fn resolve_agent_path(
+    host: &Host,
+    window: &str,
+    task: String,
+    cwd: PathBuf,
+    path: PathBuf,
+) -> IdeResult<Option<(ide_core::IpcPath, ide_vfs::EntryKind)>> {
+    let project = host.project(window)?;
+    project.require_trust()?;
+    host.blocking(move || {
+        let original = project.agents.reference_project(&task, &cwd)?;
+        super::agent::validate_reference_root(&project.root, &original)?;
+        project.require_trust()?;
+        let result = agent_path::resolve(&cwd, &path);
+        project.require_trust()?;
+        Ok(result)
+    })
+    .await
+}
+
 pub async fn entry_kind(host: &Host, path: PathBuf) -> IdeResult<ide_vfs::EntryKind> {
     host.blocking(move || {
         let meta = std::fs::metadata(path)?;

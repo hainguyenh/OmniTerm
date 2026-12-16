@@ -3,6 +3,9 @@
 //! `session/new`, `session/load`, and `session/fork`, plus one-way import from `.mcp.json` /
 //! `.vscode/mcp.json`.
 
+mod global;
+pub use global::GlobalMcpServer;
+
 use crate::acp::Negotiated;
 use crate::{AgentMcpServer, McpKeyValue, McpScope, McpServer, McpServerInput, McpTransport};
 use serde_json::{Value, json};

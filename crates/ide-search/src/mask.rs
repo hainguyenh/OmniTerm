@@ -27,7 +27,7 @@ pub fn project_exclude_masks(patterns: &[String]) -> Vec<String> {
 
 /// Masks without a `/` match the file name; masks with one match the path
 /// relative to the project root (`src/**/*.ts`).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct FileMask {
     include_name: GlobSet,
     include_path: GlobSet,

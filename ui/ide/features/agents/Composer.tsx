@@ -7,6 +7,7 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -39,8 +40,6 @@ import {
   MAX_IMAGE_BYTES,
   applyCompletion,
   atEdgeLine,
-  isPathQuery,
-  mergeMatches,
   resolveTyped,
   completionAt,
   imageFromDataUrl,
@@ -54,18 +53,18 @@ import {
   type Completion,
   type FileRef,
 } from "./composerModel";
-import { composerDraft, updateComposer, useAgents } from "./store";
+import { HOME, composerDraft, updateComposer, useAgents } from "./store";
 import { ImagePreview, imageSrc } from "./ImagePreview";
+import { useFileReferences, type FileItem } from "./useFileReferences";
 import { useCompletionAnchor } from "./useCompletionAnchor";
 import { useAgentSettings } from "./agentSettings";
 import styles from "./Composer.module.css";
 import { isImeKey } from "@/platform/ime";
 
 const MAX_PROMPT_HEIGHT = 280;
-const MAX_ITEMS = 12;
 
 type Item =
-  | { kind: "file"; path: string; rel: string; dir?: boolean }
+  | FileItem
   | { kind: "command"; command: AgentCommand }
   | { kind: "section"; source: "command" | "skill" };
 
@@ -127,14 +126,15 @@ export function Composer(props: ComposerProps) {
   const draft = useAgents((s) => s.composers.get(id));
   const text = draft?.text ?? "";
   const images = draft?.images ?? [];
-  const tokens = useMemo(() => messageTokens(text), [text]);
+  const tokens = useMemo(() => messageTokens(text, draft?.files ?? []), [text, draft?.files]);
   const [preview, setPreview] = useState<AgentImage | null>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
   const underlayRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const [completion, setCompletion] = useState<Completion | null>(null);
-  const [files, setFiles] = useState<Item[]>([]);
+  const listId = useId();
+  const fileSearch = useFileReferences(root, id === HOME ? null : id, completion?.kind === "file" ? completion.query : null);
   const [active, setActive] = useState(0);
   const composing = useRef(false);
   const recalled = useRef<{ index: number; stash: string }>({ index: -1, stash: "" });
@@ -172,71 +172,9 @@ export function Composer(props: ComposerProps) {
   }, []);
   useLayoutEffect(syncUnderlay, [text, syncUnderlay]);
 
-  // `@` completion: project file search, mapped into the task's directory.
-  useEffect(() => {
-    if (completion?.kind !== "file") return;
-    let alive = true;
-    const query = completion.query;
-    const timer = setTimeout(() => {
-      if (isPathQuery(query)) {
-        // Outside the index: list the directory typed so far.
-        const typed = /(^|\/)\.\.?$/.test(query) ? `${query}/` : query;
-        const dirPart = typed.slice(0, typed.lastIndexOf("/") + 1);
-        const last = typed.slice(dirPart.length);
-        call(commands.pathCompletions(`${typed.startsWith("/") ? "" : root}/_`, typed))
-          .then((found) => {
-            if (!alive) return;
-            setFiles(
-              found
-                .filter((f) => f.name.toLowerCase().startsWith(last.toLowerCase()))
-                .slice(0, MAX_ITEMS)
-                .map((f) => {
-                  const rel = `${dirPart}${f.name}`;
-                  return { kind: "file", rel, dir: f.dir, path: resolveTyped(root, rel) };
-                }),
-            );
-          })
-          .catch(() => alive && setFiles([]));
-        return;
-      }
-      Promise.all([call(commands.findFiles(query, MAX_ITEMS)), call(commands.findDirs(query, MAX_ITEMS))])
-        .then(async ([found, dirs]) => {
-          if (!alive) return;
-          // A bare `@`: the index has nothing to match on, so list the root instead of
-          // showing no popup at all.
-          if (!query && found.length + dirs.length === 0) {
-            const top = await call(commands.pathCompletions(`${root}/_`, "")).catch(() => []);
-            if (!alive) return;
-            setFiles(
-              top.slice(0, MAX_ITEMS).map((f) => ({
-                kind: "file",
-                rel: f.name,
-                dir: f.dir,
-                path: resolveTyped(root, f.name),
-              })),
-            );
-            return;
-          }
-          setFiles(
-            mergeMatches(found, dirs, MAX_ITEMS).map((f) => ({
-              kind: "file",
-              rel: f.rel,
-              dir: f.dir,
-              path: root === projectRoot ? f.path : `${root}/${f.rel}`,
-            })),
-          );
-        })
-        .catch(() => alive && setFiles([]));
-    }, 60);
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-    };
-  }, [completion?.kind, completion?.query, root, projectRoot]);
-
   const items: Item[] = useMemo(() => {
     if (!completion) return [];
-    if (completion.kind === "file") return files;
+    if (completion.kind === "file") return fileSearch.items;
     const out: Item[] = [];
     let source: "command" | "skill" | undefined;
     for (const command of matchCommands(props.commands, completion.query)) {
@@ -248,9 +186,9 @@ export function Composer(props: ComposerProps) {
       out.push({ kind: "command", command });
     }
     return out;
-  }, [completion, files, props.commands]);
+  }, [completion, fileSearch.items, props.commands]);
   const activeIndex = items[active] && !isSection(items[active]!) ? active : firstSelectable(items, isSection);
-  const open = !!completion && items.length > 0;
+  const open = !!completion && (completion.kind === "file" || items.length > 0);
   const completionAnchor = useCompletionAnchor(ref, open ? completion.to : null, text);
 
   const setText = (value: string, caret?: number, restoreSelection = true) => {
@@ -271,14 +209,16 @@ export function Composer(props: ComposerProps) {
     if (!item || item.kind === "section" || !completion) return;
     if (item.kind === "file") {
       const rel = item.dir ? `${item.rel}/` : item.rel;
-      // A folder stays referenced while its `@folder/` is left as typed (`toPrompt`).
-      const current = composerDraft(id);
-      updateComposer(id, { files: [...current.files, { path: item.path, rel } satisfies FileRef] });
       if (item.dir && descend) {
-        const insert = mentionOf(rel);
+        // Keep quoted paths open for names containing whitespace. Tab only
+        // navigates; a folder is not attached until explicitly accepted.
+        const insert = mentionOf(rel).replace(/"$/, "");
         setText(text.slice(0, completion.from) + insert + text.slice(completion.to), completion.from + insert.length);
         return;
       }
+      const current = composerDraft(id);
+      const keep = current.files.filter((file) => file.rel !== rel);
+      updateComposer(id, { files: [...keep, { path: item.path, rel } satisfies FileRef] });
       const next = applyCompletion(text, completion, mentionOf(rel));
       setText(next.text, next.caret);
     } else {
@@ -433,13 +373,17 @@ export function Composer(props: ComposerProps) {
       }
     }
     if (open) {
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (items.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
         e.preventDefault();
         const next = listNavigate(e.key, { items, active: activeIndex, isSection, wrap: true });
         if (next !== null) setActive(next);
         return;
       }
-      if (e.key === "Enter" || e.key === "Tab") {
+      // Enter must not send an incomplete prompt while search is pending.
+      // Explicit submit shortcuts and focus traversal keep their normal behavior.
+      const picking = items.length && (e.key === "Enter" || e.key === "Tab");
+      const loading = e.key === "Enter" && fileSearch.status === "loading";
+      if ((picking || loading) && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         accept(items[activeIndex], e.key === "Tab");
         return;
@@ -504,7 +448,17 @@ export function Composer(props: ComposerProps) {
           className={styles.popup}
           role="presentation"
         >
-          <List
+          {!items.length && (
+            <div role="status" className={styles.searchHint}>
+              {fileSearch.status === "loading" ? tx("Searching files…")
+                : fileSearch.status === "outside" ? tx("Search inside this project. Use a relative path.")
+                : fileSearch.status === "error" ? tx("File search unavailable. Check the folder and project trust.")
+                  : fileSearch.status === "limited" ? tx("Search incomplete. Try a folder prefix.")
+                    : tx("No matching files or folders. Try another name.")}
+            </div>
+          )}
+          {items.length > 0 && <List
+            id={listId}
             items={items}
             getKey={(item) =>
               item.kind === "section"
@@ -540,7 +494,14 @@ export function Composer(props: ComposerProps) {
                 </>
               )
             }
-          />
+          />}
+          {completion.kind === "file" && fileSearch.status !== "loading" && (
+            <div className={styles.searchHint}>
+              {fileSearch.status === "limited" && items.length > 0 && <span>{tx("Partial results · Narrow by folder")}</span>}
+              {items.length > 0 && <span>{tx("↑↓ Select · Enter Attach · Tab Open folder")}</span>}
+              <span>{tx("Esc Dismiss")}</span>
+            </div>
+          )}
         </Popup>
       )}
       {images.length > 0 && (
@@ -587,6 +548,9 @@ export function Composer(props: ComposerProps) {
           autoCapitalize="off"
           value={text}
           aria-label={tx("Message")}
+          aria-autocomplete="list"
+          aria-controls={open && items.length ? listId : undefined}
+          aria-activedescendant={open && activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined}
           placeholder={tx(props.placeholder)}
           onChange={(e) => setText(e.target.value, e.target.selectionStart, false)}
           // The controlled text, not the event's value: closing the completion popup can emit a
@@ -596,8 +560,9 @@ export function Composer(props: ComposerProps) {
             composing.current = true;
             setCompletion(null);
           }}
-          onCompositionEnd={() => {
+          onCompositionEnd={(e) => {
             composing.current = false;
+            setCompletion(completionAt(e.currentTarget.value, e.currentTarget.selectionStart));
           }}
           onBlur={() => setCompletion(null)}
           onKeyDown={onKeyDown}

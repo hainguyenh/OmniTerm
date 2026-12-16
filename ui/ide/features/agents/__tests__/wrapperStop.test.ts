@@ -22,14 +22,13 @@ beforeEach(() => {
   useAgents.setState({ tasks: new Map([[task.id, task]]) });
 });
 
-it("leaves turns, child processes and queues alone on No or Escape", async () => {
+it("leaves turns and child processes alone on No or Escape", async () => {
   confirmStop.mockResolvedValue(false);
   await cancelTask(task.id);
   await cancelTask(task.id, "child");
   await stopBackgroundTask(task.id, "job");
   await changeSuspension(task);
-  await sendQueuedNow(task.id, "next");
-  expect(confirmStop).toHaveBeenCalledTimes(5);
+  expect(confirmStop).toHaveBeenCalledTimes(4);
   expect(invoke).not.toHaveBeenCalled();
 });
 
@@ -39,4 +38,10 @@ it("routes confirmed child stops and suspension only to their intended targets",
   await changeSuspension(task);
   expect(confirmStop).toHaveBeenCalledWith("agent", task.title, "suspend");
   expect(invoke.mock.calls).toEqual([["child", "root", "child"], ["pause", "root", true]]);
+});
+
+it("steers a queued prompt directly without asking to stop the root or any child", async () => {
+  await sendQueuedNow(task.id, "next");
+  expect(confirmStop).not.toHaveBeenCalled();
+  expect(invoke.mock.calls).toEqual([["now", "root", "next"]]);
 });

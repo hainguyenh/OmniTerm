@@ -1,6 +1,7 @@
 //! IPC commands of `ide_host::ops::agent` (the shared implementation).
 
 use crate::state::AppState;
+use ide_agent::mcp::GlobalMcpServer;
 use ide_agent::registry::AgentRegistry;
 use ide_agent::{
     AgentChange, AgentChatProfile, AgentCommand, AgentEntry, AgentEvent, AgentProbe, AgentPrompt, AgentProvider,
@@ -102,6 +103,17 @@ pub fn agent_mcp_list(window: Window, state: State<'_, AppState>) -> IdeResult<V
     agent::mcp_list(&state.host, window.label())
 }
 
+/// Lists global MCP names and disabled flags for the task's verified agent profile.
+#[tauri::command]
+#[specta::specta]
+pub async fn agent_global_mcp(
+    window: Window,
+    state: State<'_, AppState>,
+    task: String,
+) -> IdeResult<Option<Vec<GlobalMcpServer>>> {
+    agent::global_mcp(&state.host, window.label(), task).await
+}
+
 /// Creates or updates a User or Workspace MCP server and returns the updated list.
 #[tauri::command]
 #[specta::specta]
@@ -199,7 +211,7 @@ pub fn agent_import_session(
     agent::import_session(&state.host, window.label(), provider, session_id, config_dir)
 }
 
-/// Sends a message; while the agent works it is queued, or with `now` it interrupts the turn.
+/// Sends a message; while the agent works, steer if requested and supported, else queue.
 #[tauri::command]
 #[specta::specta]
 pub async fn agent_prompt(
@@ -224,23 +236,23 @@ pub fn agent_unqueue(
     agent::unqueue(&state.host, window.label(), task, queued)
 }
 
-/// Sends a queued message now, interrupting the current turn.
+/// Steer a queued message into the current turn without an interrupt.
 #[tauri::command]
 #[specta::specta]
-pub fn agent_send_queued_now(
+pub async fn agent_send_queued_now(
     window: Window,
     state: State<'_, AppState>,
     task: String,
     queued: String,
 ) -> IdeResult<()> {
-    agent::send_queued_now(&state.host, window.label(), task, queued)
+    agent::send_queued_now(&state.host, window.label(), task, queued).await
 }
 
-/// Holds or resumes prompt dispatch for a single task.
+/// Suspend or resume a session’s owned processes and queued prompts.
 #[tauri::command]
 #[specta::specta]
-pub fn agent_set_paused(window: Window, state: State<'_, AppState>, task: String, paused: bool) -> IdeResult<()> {
-    agent::set_paused(&state.host, window.label(), task, paused)
+pub async fn agent_set_paused(window: Window, state: State<'_, AppState>, task: String, paused: bool) -> IdeResult<()> {
+    agent::set_paused(&state.host, window.label(), task, paused).await
 }
 
 /// Changes a session setting (model, mode, thinking effort…).

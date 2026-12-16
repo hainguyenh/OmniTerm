@@ -82,7 +82,7 @@ fn lexical_parts(path: &Path) -> Option<(Vec<String>, bool)> {
 
 /// A name Windows opens as a device in every folder (`NUL`, `COM1`, `con.txt`): what comes
 /// before the first `.`, trailing spaces ignored.
-fn names_device(name: &str) -> bool {
+pub fn names_device(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or_default().trim_end_matches(' ').to_ascii_uppercase();
     match stem.as_str() {
         "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" => true,

@@ -9,6 +9,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import AppearanceMenu from '../components/AppearanceMenu'
+import { ThemePreview } from '../components/themeRemix/ThemePreview'
 import { useProject } from '../ide/platform/project'
 import { themeGroups } from '../ide/platform/themes'
 import { useThemeOverride } from '../ide/workbench/theme'
@@ -46,6 +47,20 @@ describe('TLR built-in theme', () => {
     expect(light['--theme-font-mono']).toContain('JetBrains Mono')
   })
 
+  it('ships the responsive technical-paper finish without texturing the transparent window root', () => {
+    const ui = path.resolve(BUILTIN_DIR, '../../ui')
+    expect(fs.readFileSync(path.join(ui, 'main.tsx'), 'utf8')).toContain("import './terminalPaper.css'")
+    const sheet = fs.readFileSync(path.join(ui, 'terminalPaper.css'), 'utf8')
+    expect(sheet).toContain('[data-terminal-paper]:not(:root)')
+    expect(sheet).toContain('[data-toolwindow]')
+    expect(sheet).toContain('[data-empty-editor]')
+    expect(sheet).toContain('radial-gradient(ellipse at 85% 0%')
+    expect(sheet).toContain('--paper-step: 64px')
+    expect(sheet).toContain('--paper-step: 44px')
+    expect(sheet).toContain(':root.win-window[data-terminal-paper] .app-window-rounded')
+    expect(sheet).not.toContain('#root')
+  })
+
   it('is a square theme', () => {
     expect(isSquareTheme(TLR)).toBe(true)
   })
@@ -73,6 +88,33 @@ describe('TLR in the theme pickers', () => {
     document.getElementById('omniterm-theme-palette')?.remove()
     document.documentElement.removeAttribute('data-color-theme')
     document.documentElement.removeAttribute('data-omni-theme-kind')
+    document.documentElement.removeAttribute('data-terminal-paper')
+    document.documentElement.classList.remove('theme-square')
+  })
+
+  it('removes the paper treatment on a live theme switch, even within one mode', () => {
+    const root = document.documentElement
+    const select = (theme: AppTheme) => {
+      useProject.setState({ settings: { appearance: { theme: omniChoiceId(theme.id, 'dark') } } as never })
+    }
+    select(TLR)
+    expect(root.dataset.terminalPaper).toBe('dark')
+    select(TOKYO_NIGHT)
+    expect(root).not.toHaveAttribute('data-terminal-paper')
+    expect(root.classList.contains('theme-square')).toBe(false)
+  })
+
+  it('keeps the light and dark preview treatments local to each TLR draft', () => {
+    const { rerender } = render(
+      <>
+        <ThemePreview theme={TLR} mode="dark" />
+        <ThemePreview theme={TLR} mode="light" />
+      </>,
+    )
+    expect(screen.getByTestId('theme-preview-dark')).toHaveAttribute('data-terminal-paper', 'dark')
+    expect(screen.getByTestId('theme-preview-light')).toHaveAttribute('data-terminal-paper', 'light')
+    rerender(<ThemePreview theme={TOKYO_NIGHT} mode="light" />)
+    expect(screen.getByTestId('theme-preview-light')).not.toHaveAttribute('data-terminal-paper')
   })
 
   it('is offered in both modes under the TLR label', () => {
@@ -88,6 +130,7 @@ describe('TLR in the theme pickers', () => {
     useProject.setState({ settings: { appearance: { theme: omniChoiceId('terminal-paper', mode) } } as never })
     const root = document.documentElement
     expect(root.dataset.theme).toBe(mode)
+    expect(root.dataset.terminalPaper).toBe(mode)
     expect(root.style.getPropertyValue('--theme-bg')).toBe(background)
     expect(root.style.getPropertyValue('--theme-accent')).toBe(accent)
     expect(root.classList.contains('theme-square')).toBe(true)

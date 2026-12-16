@@ -535,6 +535,14 @@ async fn a_v2_prompt_resolves_when_its_session_goes_idle() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_v2_idle_after_running_is_not_a_synthetic_success() {
+    let updates = vec![state("s", json!({ "state": "running" })), state("s", json!({ "state": "idle" }))];
+    let (conn, _) = connect(scripted(Ok(json!({ "messageId": "m" })), updates)).await;
+    let reply: Value = conn.request("session/prompt", json!({ "sessionId": "s", "prompt": [] }), None).await.unwrap();
+    assert!(reply["stopReason"].is_null());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_failed_v2_turn_is_an_error_and_a_queued_cancel_is_a_cancelled_turn() {
     let failed = state(
         "s",

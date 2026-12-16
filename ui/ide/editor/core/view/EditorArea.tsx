@@ -119,7 +119,7 @@ function EmptyEditorArea() {
     });
   }, []);
   return (
-    <div ref={ref} className={clsx(styles.area, styles.emptyArea)}>
+    <div ref={ref} className={clsx(styles.area, styles.emptyArea)} data-empty-editor="">
       <EmptyEditor />
       {over && <div className={clsx(styles.dropZone, styles["drop-center"])} aria-hidden="true" />}
     </div>

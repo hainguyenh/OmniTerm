@@ -115,7 +115,8 @@ fn verify_launch_account(command: &std::process::Command) -> std::io::Result<()>
 }
 
 /// The real `claude`.
-pub(super) struct Process;
+#[derive(Default)]
+pub(super) struct Process(pub ide_jsonrpc::session::SessionProcesses);
 
 impl Cli for Process {
     fn launch(&self, l: &Launch, on_stderr: OnStderr) -> std::io::Result<CliIo> {
@@ -137,7 +138,7 @@ impl Cli for Process {
         if l.named_profile {
             verify_launch_account(cmd.as_std())?;
         }
-        let mut child = cmd.spawn()?;
+        let mut child = self.0.spawn(&mut cmd)?;
         let stdin = child.stdin.take().ok_or_else(|| std::io::Error::other("no stdin"))?;
         let stdout = child.stdout.take().ok_or_else(|| std::io::Error::other("no stdout"))?;
         if let Some(stderr) = child.stderr.take() {
@@ -149,10 +150,7 @@ impl Cli for Process {
             tokio::select! {
                 _ = child.wait() => {}
                 _ = token.cancelled() => {
-                    if let Some(pid) = child.id() {
-                        let _ = tokio::task::spawn_blocking(move || ide_core::process::kill_tree_of(pid)).await;
-                    }
-                    let _ = child.start_kill();
+                    child.kill_tree().await;
                     let _ = child.wait().await;
                 }
             }

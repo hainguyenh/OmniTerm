@@ -30,6 +30,7 @@ import {
 } from "../model/behaviorSchema";
 import { ACCENT_PRESETS, LIMITS, type ThemeId } from "../model/schema";
 import type { PageSpec } from "./spec";
+import { AgentNotificationSettings } from "./AgentNotificationSettings";
 import { HTTP_PROXY_PAGE } from "./httpProxy";
 import styles from "./Behavior.module.css";
 import { LOCALES, SUPPORTED_LOCALES, tx, useT } from "@/platform/i18n";
@@ -828,6 +829,15 @@ export const BEHAVIOR_PAGES: PageSpec[] = [
           { kind: "toggle", key: "notifications.balloons", label: "Display balloon notifications" },
           { kind: "toggle", key: "notifications.sound", label: "Play sound" },
         ],
+      },
+      {
+        title: "AI agents",
+        options: [{
+          kind: "custom",
+          label: "AI agent notifications",
+          keywords: ["Agent finished", "Needs your input", "Chat wrapper", "AI terminal", "Permission", "Approval"],
+          component: AgentNotificationSettings,
+        }],
       },
       {
         title: "Groups",

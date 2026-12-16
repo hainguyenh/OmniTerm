@@ -7,6 +7,8 @@
 //!   cancellation (`$/cancelRequest`) and handlers for server→client traffic.
 
 pub mod output;
+pub mod session;
+use session::{ManagedChild, SessionProcesses};
 
 pub mod framing {
     use crate::output::trim_line_end as trim_line;
@@ -388,6 +390,31 @@ impl Peer {
         on_stderr: Box<dyn Fn(String) + Send + Sync>,
         framing: Framing,
     ) -> std::io::Result<Self> {
+        Self::spawn_stdio(command, args, cwd, env, handler, on_stderr, (framing, None))
+    }
+
+    /// Agent line transport under the owning task's process controller.
+    pub fn spawn_session(
+        command: &str,
+        args: &[String],
+        cwd: &std::path::Path,
+        env: &[(String, String)],
+        handler: Arc<dyn Handler>,
+        on_stderr: Box<dyn Fn(String) + Send + Sync>,
+        processes: &SessionProcesses,
+    ) -> std::io::Result<Self> {
+        Self::spawn_stdio(command, args, cwd, env, handler, on_stderr, (Framing::Lines, Some(processes)))
+    }
+
+    fn spawn_stdio(
+        command: &str,
+        args: &[String],
+        cwd: &std::path::Path,
+        env: &[(String, String)],
+        handler: Arc<dyn Handler>,
+        on_stderr: Box<dyn Fn(String) + Send + Sync>,
+        (framing, processes): (Framing, Option<&SessionProcesses>),
+    ) -> std::io::Result<Self> {
         use std::process::Stdio;
         // Windows resolves a bare name only as `.exe`; find the file a child
         // would (`PATH` × `PATHEXT`, e.g. `codex` → `codex.cmd`) first.
@@ -405,7 +432,10 @@ impl Peer {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
-        let mut child = cmd.spawn()?;
+        let mut child = match processes {
+            Some(session) => session.spawn(&mut cmd)?,
+            None => ManagedChild::new(cmd.spawn()?, None),
+        };
         let stdin = child.stdin.take().ok_or_else(|| std::io::Error::other("child stdin unavailable"))?;
         let stdout = child.stdout.take().ok_or_else(|| std::io::Error::other("child stdout unavailable"))?;
         let stderr = child.stderr.take();
@@ -429,16 +459,13 @@ impl Peer {
     /// Kills `child` when the connection is torn down; closes the connection when it exits.
     /// After an exit of its own, the connection is reported closed only once what the
     /// process wrote last (stderr, stray stdout) has been read, so a crash report has it.
-    fn supervise(&self, mut child: tokio::process::Child, stderr_task: Option<tokio::task::JoinHandle<()>>) {
+    fn supervise(&self, mut child: ManagedChild, stderr_task: Option<tokio::task::JoinHandle<()>>) {
         let inner = self.inner.clone();
         tokio::spawn(async move {
             let (status, killed) = tokio::select! {
                 status = child.wait() => (status.ok(), false),
                 _ = inner.kill.cancelled() => {
-                    if let Some(pid) = child.id() {
-                        let _ = tokio::task::spawn_blocking(move || ide_core::process::kill_tree_of(pid)).await;
-                    }
-                    let _ = child.start_kill();
+                    child.kill_tree().await;
                     (child.wait().await.ok(), true)
                 }
             };
@@ -493,7 +520,7 @@ impl Peer {
         W: AsyncWrite + Unpin + Send + 'static,
     {
         let peer = Self::start(reader, writer, handler, true, child.id(), Framing::ContentLength, None);
-        peer.supervise(child, None);
+        peer.supervise(ManagedChild::new(child, None), None);
         peer
     }
 

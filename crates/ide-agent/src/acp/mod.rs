@@ -259,7 +259,8 @@ impl Dialect {
                 data: e.and_then(|e| e.get("data")).cloned(),
             }),
             _ => {
-                let mut v = json!({ "stopReason": stop.unwrap_or("end_turn") });
+                // Idle settles the request, but only an explicit stop reason proves completion.
+                let mut v = json!({ "stopReason": stop });
                 if let Some(u) = update.get("usage").filter(|u| !u.is_null()) {
                     v["usage"] = u.clone();
                 }

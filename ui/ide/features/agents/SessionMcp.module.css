@@ -15,12 +15,12 @@
   bottom: calc(100% + 6px);
   display: grid;
   gap: 8px;
-  max-height: 230px;
+  max-height: min(360px, 55vh);
   overflow: auto;
   padding: 10px;
   position: absolute;
   inset-inline-end: 0;
-  width: 245px;
+  width: min(300px, calc(100vw - 36px));
   z-index: 5;
 }
 
@@ -29,12 +29,31 @@
 }
 
 .panel ul {
-  list-style-type: disc;
+  list-style: none;
   margin-block: 0;
-  padding-inline-start: 16px;
+  padding: 0;
 }
 
 .panel label {
   display: grid;
   gap: 3px;
+}
+
+.global {
+  border-top: 1px solid var(--border-button);
+  padding-top: 8px;
+}
+
+.panel li {
+  align-items: baseline;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+  padding-block: 2px;
+}
+
+.panel small {
+  color: var(--fg-muted);
+  text-align: end;
 }

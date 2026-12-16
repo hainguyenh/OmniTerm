@@ -5,6 +5,7 @@ import { OutputHighlighter, type HighlightScope } from '../highlighter'
 import { MAX_SCROLLBACK_BYTES, loadScrollback, saveScrollback } from './scrollbackStore'
 import { OutputRate, ScrollbackBuffer } from './scrollbackBuffer'
 import type { SessionStatus } from '../components/MainLayout'
+import { createAgentAlerts } from '../terminal/agentAlerts'
 import { OutputGate } from '../ide/features/terminal/outputGate'
 import { workflowSettings } from '../ide/platform/workflowSettings'
 
@@ -121,14 +122,20 @@ export const attachTerminalStream = ({
   // them, so a pane that cannot keep up slows the stream instead of queueing it in memory.
   let receivedBytes = 0 // arrived since the last paint
   let inFlightBytes = 0 // painted, not parsed yet
+  const alerts = isLocal ? createAgentAlerts(id, term, visible) : null
+  let liveOutput = false
+  let replayBytes = 0
   let disposed = false
   const paint = (data: string) => {
+    const live = liveOutput
+    liveOutput = false
     const bytes = receivedBytes
     receivedBytes = 0
     inFlightBytes += bytes
     writeChunked(term, data, () => {
       inFlightBytes -= bytes
       if (!disposed && bytes > 0) api.ack?.(bytes)
+      if (live && !disposed) alerts?.live()
     })
   }
   // Paints at the configured rate (Settings › Tools › Terminal › Maximum refresh rate), and at most
@@ -204,6 +211,7 @@ export const attachTerminalStream = ({
     // flood skips smart colouring (its escape state still advances) so the regex never falls behind.
     const wanted: HighlightScope = smartColors() ? 'all' : linkColors?.() ? 'links' : 'none'
     const scope = wanted !== 'none' && outputRate.flooding(text.length, Date.now()) ? 'none' : wanted
+    liveOutput = true
     emit(highlighter.transform(text, scope))
   }
 
@@ -219,11 +227,12 @@ export const attachTerminalStream = ({
     const queuedReplay = gatedReplay
     gated = null
     gatedReplay = []
-    queued.forEach((text, i) => handleText(text, queuedReplay[i]))
+    queued.forEach((text, i) => handleText(text, queuedReplay[i] ?? true))
     refit()
   }
 
   const cleanupReady = api.onReady((_, replay) => {
+    if (mode === 'connect' && replay?.available !== false) replayBytes = replay?.bytes ?? 0
     if (historyState === 'pending') {
       historyDecisionKnown = true
       const daemonHasHistory = replay?.available === true
@@ -245,7 +254,8 @@ export const attachTerminalStream = ({
       onStatus('connected')
     }
     const text = decoder.decode(data, { stream: true })
-    const replay = expectingReplay
+    const replay = expectingReplay || replayBytes > 0
+    replayBytes = Math.max(0, replayBytes - data.byteLength)
     expectingReplay = false
     if (gated !== null) {
       gated.push(text)
@@ -258,6 +268,7 @@ export const attachTerminalStream = ({
   })
 
   const cleanupError = api.onError((err: string) => {
+    alerts?.dispose()
     setStreamActive(false)
     onStatus('error')
     if (isUnavailableSessionError(err)) onUnavailable()
@@ -269,6 +280,7 @@ export const attachTerminalStream = ({
   // script's `pause` looked identical to one that had frozen, and every key typed into it was
   // silently dropped by the backend ("Session not found").
   const markExited = (code?: number) => {
+    alerts?.dispose()
     setStreamActive(false)
     term.options.cursorBlink = false
     term.options.disableStdin = true
@@ -355,6 +367,7 @@ export const attachTerminalStream = ({
 
   return {
     dispose: () => {
+      alerts?.dispose()
       cleanupReady()
       cleanupData()
       cleanupError()

@@ -435,3 +435,19 @@
   text-overflow: ellipsis;
   color: var(--fg-subtle);
 }
+
+.popup [role="option"] {
+  cursor: pointer;
+}
+.searchHint {
+  padding: 7px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  justify-content: space-between;
+  color: var(--fg-muted);
+  font-size: var(--fs-small);
+}
+.items + .searchHint {
+  border-top: 1px solid var(--border);
+}

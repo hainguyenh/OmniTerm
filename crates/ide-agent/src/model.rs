@@ -113,7 +113,8 @@ pub struct AgentTask {
     /// Hold new and queued prompts without ending this session.
     #[serde(default)]
     pub paused: bool,
-    /// "quota" when the provider reported exhaustion; absent for a manual hold.
+    /// "quota" for an automatic hold, "quotaWhileSuspended" if a usage update arrived
+    /// during a manual freeze, "resumeNeeded" after a partial release. Absent for a purely manual hold.
     #[serde(default)]
     pub pause_reason: Option<Box<str>>,
     /// A live exhausted window has no reported reset; wait for a fresh reading.
@@ -296,6 +297,9 @@ pub struct AgentPrompt {
 pub struct AgentQueued {
     pub id: String,
     pub prompt: AgentPrompt,
+    /// Never auto-send a message whose previous delivery was not confirmed.
+    #[serde(default)]
+    pub delivery_uncertain: bool,
 }
 
 /// A setting chosen for a new task, by [`AgentConfigOption::id`].
@@ -599,6 +603,10 @@ pub enum AgentEvent {
         task: String,
         provider: String,
         limits: Vec<AgentLimit>,
+    },
+    /// A successful final turn, never an idle snapshot, cancellation or rejection.
+    TurnCompleted {
+        task: String,
     },
     /// The installed or configured agent providers changed.
     Providers,

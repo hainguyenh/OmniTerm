@@ -57,6 +57,7 @@ pub(crate) fn connect(
     cwd: &Path,
     client: Arc<dyn Handler>,
     on_stderr: Box<dyn Fn(String) + Send + Sync>,
+    processes: &ide_jsonrpc::session::SessionProcesses,
 ) -> std::io::Result<Peer> {
     let config = Config {
         program: super::newest_install(&spec.command),
@@ -67,7 +68,7 @@ pub(crate) fn connect(
         pending_dir: std::env::temp_dir().join("omniterm-claude"),
         cwd: cwd.to_path_buf(),
     };
-    let shim = Shim::new(config, Arc::new(cli::Process), Arc::from(on_stderr));
+    let shim = Shim::new(config, Arc::new(cli::Process(processes.clone())), Arc::from(on_stderr));
     Ok(super::serve(shim, client))
 }
 
@@ -88,7 +89,7 @@ pub(crate) async fn discover(spec: ProviderSpec, cwd: PathBuf) -> Result<Discove
         let mut args = spec.args;
         args.extend(Start::New { id: uuid::Uuid::new_v4().to_string() }.args());
         let launch = Launch { program: spec.command, args, cwd, env: spec.env, named_profile: false };
-        let mut io = cli::Process.launch(&launch, Arc::new(|_| {})).map_err(|e| e.to_string())?;
+        let mut io = cli::Process::default().launch(&launch, Arc::new(|_| {})).map_err(|e| e.to_string())?;
         let _stop = io.kill.clone().drop_guard();
         let mut lines = BufReader::new(io.stdout).lines();
         let init = control(
@@ -200,6 +201,9 @@ struct State {
 struct Turn {
     /// The uuids of its messages: the prompt, then steers.
     uuids: Vec<String>,
+    /// Only a lifecycle receipt from this process can promote a provisional
+    /// message to the last UUID we wait for when ending the turn.
+    pending_steer: Option<(String, oneshot::Sender<()>)>,
     done: Option<oneshot::Sender<TurnEnd>>,
     cancelled: bool,
     failure: Option<TurnEnd>,
@@ -494,8 +498,7 @@ impl Shim {
             }
             "_omniterm/steer" => {
                 let session = self.session(&params)?;
-                session.steer(params.get("prompt").cloned().unwrap_or_default()).map_err(invalid)?;
-                Ok(json!({}))
+                rt.block_on(session.steer(params.get("prompt").cloned().unwrap_or_default()))
             }
             "_omniterm/stop_subagent" => {
                 let session = self.session(&params)?;
@@ -863,7 +866,8 @@ impl Session {
             }
             let (tx, rx) = oneshot::channel();
             st.probe.invalidate();
-            st.turn = Some(Turn { uuids: vec![uuid], done: Some(tx), cancelled: false, failure: None });
+            st.turn =
+                Some(Turn { uuids: vec![uuid], pending_steer: None, done: Some(tx), cancelled: false, failure: None });
             if !proc.send(&message) {
                 st.turn = None;
                 return Err(internal("Claude Code is not running"));
@@ -873,18 +877,32 @@ impl Session {
         Ok(rx.await.unwrap_or_else(|_| TurnEnd::Fail { message: "Claude Code exited.".into(), data: None }))
     }
 
-    fn steer(&self, prompt: Value) -> Result<(), String> {
+    async fn steer(&self, prompt: Value) -> RpcResult {
         let uuid = new_uuid(true);
-        let mut message = user_message(&prompt, &uuid, true);
-        message["priority"] = json!("now");
-        let mut st = self.st.lock();
-        let proc = st.proc.clone().ok_or("Claude Code is not running")?;
-        let turn = st.turn.as_mut().filter(|t| !t.cancelled).ok_or("no turn is running")?;
-        turn.uuids.push(uuid);
-        if !proc.send(&message) {
-            return Err("Claude Code is not running".into());
+        let message = user_message(&prompt, &uuid, true);
+        let (tx, rx) = oneshot::channel();
+        {
+            let mut st = self.st.lock();
+            let proc = st.proc.clone().ok_or_else(|| invalid("Claude Code is not running"))?;
+            let turn = st
+                .turn
+                .as_mut()
+                .filter(|t| !t.cancelled && t.pending_steer.is_none())
+                .ok_or_else(|| invalid("no turn is available"))?;
+            if !proc.send(&message) {
+                return Err(invalid("Claude Code is not running"));
+            }
+            turn.pending_steer = Some((uuid.clone(), tx));
         }
-        Ok(())
+        if matches!(tokio::time::timeout(Duration::from_secs(4), rx).await, Ok(Ok(()))) {
+            return Ok(json!({}));
+        }
+        if let Some(turn) = self.st.lock().turn.as_mut()
+            && turn.pending_steer.as_ref().is_some_and(|(id, _)| id == &uuid)
+        {
+            turn.pending_steer = None;
+        }
+        Err(internal("Claude Code did not acknowledge the steer"))
     }
 
     fn cancel(&self) {
@@ -1048,6 +1066,14 @@ impl Session {
                 "command_lifecycle" => {
                     let uuid = msg.get("command_uuid").and_then(Value::as_str);
                     let state = msg.get("state").and_then(Value::as_str);
+                    if matches!(state, Some("queued" | "started" | "completed"))
+                        && st.proc.as_ref().is_some_and(|current| Arc::ptr_eq(current, proc))
+                        && let Some(turn) = st.turn.as_mut()
+                        && let Some((id, receipt)) = turn.pending_steer.take_if(|(id, _)| Some(id.as_str()) == uuid)
+                    {
+                        turn.uuids.push(id);
+                        let _ = receipt.send(());
+                    }
                     let last = st.turn.as_ref().and_then(|t| t.uuids.last()).map(String::as_str);
                     if uuid.is_some() && uuid == last && matches!(state, Some("completed" | "cancelled")) {
                         let stop = if state == Some("cancelled") || st.turn.as_ref().is_some_and(|t| t.cancelled) {
@@ -1417,15 +1443,20 @@ fn user_message(prompt: &Value, uuid: &str, steer: bool) -> Value {
         }
     }
     content.extend(context);
-    let _ = steer;
-    json!({
+    let mut message = json!({
         "type": "user",
         "uuid": uuid,
         "session_id": "",
         "parent_tool_use_id": Value::Null,
         "origin": { "kind": "human" },
         "message": { "role": "user", "content": content },
-    })
+    });
+    if steer {
+        // "now" can interrupt even with human origin. "next" waits for the
+        // running tools to finish, then joins the same turn if still available.
+        message["priority"] = json!("next");
+    }
+    message
 }
 
 /// A file reference as Claude Code's `@` mention.

@@ -26,7 +26,10 @@ pub use model::*;
 
 use conversation::{Conversation, SavedSubagent, Session};
 use ide_core::{IdeError, IdeResult, IpcPath};
-use ide_jsonrpc::{Framing, Handler, Peer, RpcError, codes};
+#[cfg(test)]
+use ide_jsonrpc::Framing;
+use ide_jsonrpc::session::SessionProcesses;
+use ide_jsonrpc::{Handler, Peer, RpcError, codes};
 use ide_vcs::Repo;
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
@@ -47,6 +50,16 @@ const REPLAY_GRACE: Duration = Duration::from_millis(300);
 /// Notifications are delivered on their own thread: the last `session/update`s of a turn
 /// can trail its `session/prompt` response by this much.
 const TURN_GRACE: Duration = Duration::from_millis(100);
+
+/// Bound attachment preparation and the receipt separately: before the write a
+/// timeout is a refusal; afterwards replaying may duplicate a delivered prompt.
+const STEER_TIMEOUT: Duration = Duration::from_secs(5);
+const UNCONFIRMED: &str = "Delivery unconfirmed. Check the conversation before resending.";
+
+enum SteerFailure {
+    Rejected(AgentPrompt),
+    Unconfirmed,
+}
 const STDERR_LINES: usize = 20;
 /// An agent idle this long after its turn is stopped when it can reload its session
 /// (`session/load`): the next message starts it again where it left off.
@@ -90,7 +103,13 @@ pub struct AgentPaths {
 
 /// Starts the ACP server of a provider in a directory, speaking to `client`.
 type Connector = Arc<
-    dyn Fn(&provider::ProviderSpec, &Path, Arc<dyn Handler>, Box<dyn Fn(String) + Send + Sync>) -> std::io::Result<Peer>
+    dyn Fn(
+            &provider::ProviderSpec,
+            &Path,
+            Arc<dyn Handler>,
+            Box<dyn Fn(String) + Send + Sync>,
+            &SessionProcesses,
+        ) -> std::io::Result<Peer>
         + Send
         + Sync,
 >;
@@ -376,6 +395,21 @@ struct TaskState {
     adopt_history: bool,
 }
 
+impl TaskState {
+    fn can_dispatch_next(&self) -> bool {
+        self.task.queue.first().is_some_and(|q| !q.delivery_uncertain)
+    }
+
+    fn manually_paused(&self) -> bool {
+        self.task.paused && self.task.pause_reason.as_deref() != Some("quota")
+    }
+
+    fn hold_for_quota(&mut self) {
+        self.task.pause_reason = Some(if self.manually_paused() { "quotaWhileSuspended" } else { "quota" }.into());
+        self.task.paused = true;
+    }
+}
+
 /// A running agent and its session.
 #[derive(Clone)]
 struct Live {
@@ -395,6 +429,7 @@ struct Task {
     shared: Arc<Shared>,
     state: Mutex<TaskState>,
     live: Mutex<Option<Live>>,
+    processes: SessionProcesses,
     /// Serializes starting the agent.
     connecting: tokio::sync::Mutex<()>,
     /// Unanswered permission requests: where to send the chosen option id.
@@ -404,8 +439,9 @@ struct Task {
     replaying: AtomicBool,
     /// Set while `session/load` replays history the task adopts (`TaskFile::adopt_history`).
     adopting: AtomicBool,
-    /// The current turn is being cancelled to send the first queued message right away.
-    send_now: AtomicBool,
+    /// Keep a mid-turn send and its acknowledgement inside the same turn. The item
+    /// stays in the queue until accepted; edits and queue drainage cannot race it.
+    steering: tokio::sync::Mutex<()>,
     /// The user stopped the current turn. A stop that reaches the agent before it took the
     /// prompt can be ignored, so it is sent again once the turn shows signs of life.
     cancel_pending: AtomicBool,
@@ -435,12 +471,12 @@ impl AgentManager {
 
     /// Loads the project's saved tasks. Spawned work runs on `runtime`.
     pub fn new(paths: AgentPaths, runtime: tokio::runtime::Handle) -> Self {
-        let connector: Connector = Arc::new(|spec, cwd, client, on_stderr| match spec.driver {
+        let connector: Connector = Arc::new(|spec, cwd, client, on_stderr, processes| match spec.driver {
             provider::Driver::Acp => {
-                Peer::spawn_framed(&spec.command, &spec.args, cwd, &spec.env, client, on_stderr, Framing::Lines)
+                Peer::spawn_session(&spec.command, &spec.args, cwd, &spec.env, client, on_stderr, processes)
             }
-            provider::Driver::Codex => native::codex::connect(spec, cwd, client, on_stderr),
-            provider::Driver::Claude => native::claude::connect(spec, cwd, client, on_stderr),
+            provider::Driver::Codex => native::codex::connect(spec, cwd, client, on_stderr, processes),
+            provider::Driver::Claude => native::claude::connect(spec, cwd, client, on_stderr, processes),
         });
         Self::with_connector(paths, runtime, connector)
     }
@@ -597,6 +633,32 @@ impl AgentManager {
 
     fn task(&self, id: &str) -> IdeResult<Arc<Task>> {
         self.tasks.read().get(id).cloned().ok_or_else(|| IdeError::not_found(format!("no agent task {id}")))
+    }
+
+    /// Map the selected task directory to its original project for the host's
+    /// membership check. A worktree must still belong to this project's store.
+    pub fn reference_project(&self, id: &str, selected: &Path) -> IdeResult<PathBuf> {
+        let task = self.task(id)?;
+        let (cwd, original, isolation) = {
+            let state = task.state.lock();
+            let task = &state.task;
+            (task.cwd.0.clone(), task.project_root.clone(), task.isolation)
+        };
+        let original = original.map(|p| p.0).unwrap_or_else(|| self.shared.paths.project_root.clone());
+        if cwd != selected || !cwd.is_absolute() || dunce::canonicalize(&cwd)? != cwd {
+            return Err(IdeError::invalid("The chat folder changed"));
+        }
+        match isolation {
+            // Imported local chats may store the workspace container as the
+            // original project. The host must check the exact selected member.
+            Isolation::Local => Ok(cwd),
+            Isolation::Worktree
+                if cwd.parent() == Some(dunce::canonicalize(&self.shared.paths.worktrees_dir)?.as_path()) =>
+            {
+                Ok(original)
+            }
+            _ => Err(IdeError::invalid("The chat folder is outside this project")),
+        }
     }
 
     /// The entries of the task's conversation, or of its subagent `subagent`'s.
@@ -902,8 +964,7 @@ impl AgentManager {
         Ok(task)
     }
 
-    /// Sends a message. While the agent works it is queued, or with `now` the current turn
-    /// is cancelled and the message goes next.
+    /// While the agent works, try steering with `now`; otherwise queue without interrupting.
     pub async fn prompt(&self, id: &str, prompt: AgentPrompt, now: bool) -> IdeResult<()> {
         let task = self.task(id)?;
         let prompt = clean(prompt).ok_or_else(|| IdeError::invalid("empty message"))?;
@@ -911,12 +972,14 @@ impl AgentManager {
             return Err(IdeError::invalid("resume the session before sending"));
         }
         // An agent that takes messages mid-turn gets it right away.
-        let prompt = match now {
-            true => match task.steer(prompt).await {
+        let prompt = if now && let Ok(_sending) = task.steering.try_lock() {
+            match task.steer(prompt).await {
                 Ok(()) => return Ok(()),
-                Err(prompt) => prompt,
-            },
-            false => prompt,
+                Err(SteerFailure::Rejected(prompt)) => prompt,
+                Err(SteerFailure::Unconfirmed) => return Err(IdeError::internal(UNCONFIRMED)),
+            }
+        } else {
+            prompt
         };
         let start = {
             let mut s = task.state.lock();
@@ -927,12 +990,9 @@ impl AgentManager {
                 return Err(IdeError::invalid("resume the session before sending"));
             }
             if s.busy {
-                let item = AgentQueued { id: uuid::Uuid::new_v4().simple().to_string(), prompt };
-                if now {
-                    s.task.queue.insert(0, item);
-                } else {
-                    s.task.queue.push(item);
-                }
+                let item =
+                    AgentQueued { id: uuid::Uuid::new_v4().simple().to_string(), prompt, delivery_uncertain: false };
+                s.task.queue.push(item);
                 None
             } else {
                 s.busy = true;
@@ -946,18 +1006,16 @@ impl AgentManager {
             None => {
                 task.persist();
                 task.emit_task();
-                if now {
-                    task.send_now.store(true, Ordering::Release);
-                    task.cancel();
-                }
             }
         }
         Ok(())
     }
 
-    /// Manually suspend with a cooperative turn interrupt. Resume drains the queue once.
+    /// Manually pause this session's owned launches without closing its turn.
+    /// A quota hold is separate: it blocks later prompts, not the running work.
     pub fn set_paused(&self, id: &str, paused: bool) -> IdeResult<()> {
         let task = self.task(id)?;
+        let guard = task.steering.try_lock().map_err(|_| IdeError::invalid("a message is being sent"))?;
         let next = {
             let mut s = task.state.lock();
             if s.task.status == AgentStatus::Archived {
@@ -966,36 +1024,57 @@ impl AgentManager {
             if s.task.paused == paused {
                 return Ok(());
             }
-            if !paused
-                && s.task.pause_reason.as_deref() == Some("quota")
-                && (s.task.quota_blocked || s.task.resets_ms.is_some_and(|reset| reset > now_ms()))
-            {
+            let quota = s.task.pause_reason.as_deref() == Some("quota");
+            if quota && (s.task.quota_blocked || s.task.resets_ms.is_some_and(|reset| reset > now_ms())) {
                 return Err(IdeError::invalid("wait for the quota window to reset before resuming"));
             }
-            if !paused && s.busy {
-                return Err(IdeError::invalid("wait for the current turn to finish before resuming"));
+            if quota && s.busy {
+                return Err(IdeError::invalid("wait for the current turn to finish before releasing queued work"));
             }
-            s.task.paused = paused;
-            s.task.pause_reason = None;
-            s.task.resets_ms = None;
-            if !paused && s.task.status == AgentStatus::Limited {
-                s.task.status = AgentStatus::Ready;
-                s.task.error = None;
+            if paused && (s.task.status == AgentStatus::Starting || task.cancel_pending.load(Ordering::Acquire)) {
+                return Err(IdeError::invalid("wait until the session finishes starting or stopping"));
             }
-            if !paused && !s.busy && !s.task.queue.is_empty() {
-                s.busy = true;
-                Some(s.task.queue.remove(0))
-            } else {
+            if let Err(error) = task.processes.set_paused(paused, s.busy || !s.background_tasks.is_empty()) {
+                if task.processes.needs_resume() {
+                    s.task.paused = true;
+                    if s.task.pause_reason.as_deref() != Some("quotaWhileSuspended") {
+                        s.task.pause_reason = Some("resumeNeeded".into());
+                    }
+                    drop(s);
+                    task.persist();
+                    task.emit_task();
+                }
+                return Err(IdeError::internal(format!("Could not change session suspension: {error}")));
+            }
+            if s.task.pause_reason.as_deref() == Some("quotaWhileSuspended") {
+                // A final usage event raced the freeze. Resume the existing process
+                // so it can finish, but keep the quota gate on the next prompt.
+                s.task.pause_reason = Some("quota".into());
                 None
+            } else {
+                s.task.paused = paused;
+                s.task.pause_reason = None;
+                s.task.resets_ms = None;
+                if !paused && s.task.status == AgentStatus::Limited {
+                    s.task.status = AgentStatus::Ready;
+                    s.task.error = None;
+                }
+                if !paused && !s.busy && s.can_dispatch_next() {
+                    s.busy = true;
+                    Some(s.task.queue.remove(0))
+                } else {
+                    None
+                }
             }
         };
-        if paused && task.state.lock().busy {
-            task.cancel();
-        }
+        task.idle_epoch.fetch_add(1, Ordering::AcqRel);
         task.persist();
         task.emit_task();
+        drop(guard);
         if let Some(item) = next {
             self.shared.runtime.spawn(async move { task.run(item.prompt).await });
+        } else if !paused && !task.state.lock().busy {
+            task.release_when_idle();
         }
         Ok(())
     }
@@ -1003,6 +1082,7 @@ impl AgentManager {
     /// Drops a queued message.
     pub fn unqueue(&self, id: &str, queued: &str) -> IdeResult<AgentQueued> {
         let task = self.task(id)?;
+        let _guard = task.steering.try_lock().map_err(|_| IdeError::invalid("a message is being sent"))?;
         let item = {
             let mut s = task.state.lock();
             let i =
@@ -1014,35 +1094,64 @@ impl AgentManager {
         Ok(item)
     }
 
-    /// Sends queued message `queued` next, cancelling the current turn if there is one.
-    pub fn send_queued_now(&self, id: &str, queued: &str) -> IdeResult<()> {
+    /// Send a selected item into the live turn, never replacing that turn. A refusal
+    /// leaves its identity and queue order intact, including files and images.
+    pub async fn send_queued_now(&self, id: &str, queued: &str) -> IdeResult<()> {
         let task = self.task(id)?;
-        let idle = {
+        let guard = task.steering.try_lock().map_err(|_| IdeError::invalid("a message is being sent"))?;
+        let (prompt, busy, uncertain) = {
             let mut s = task.state.lock();
-            if s.task.paused {
+            if s.task.paused || s.task.status == AgentStatus::Archived {
                 return Err(IdeError::invalid("resume the session before sending"));
             }
             let i =
                 s.task.queue.iter().position(|q| q.id == queued).ok_or_else(|| IdeError::not_found("already sent"))?;
-            let item = s.task.queue.remove(i);
             if s.busy {
-                s.task.queue.insert(0, item);
-                None
+                // Until a definitive answer, even a dropped IPC future must not
+                // let run() replay this message as soon as the turn finishes.
+                let item = &mut s.task.queue[i];
+                let old = std::mem::replace(&mut item.delivery_uncertain, true);
+                (item.prompt.clone(), true, old)
             } else {
                 s.busy = true;
-                Some(item)
+                (s.task.queue.remove(i).prompt, false, false)
             }
+        };
+        let start = if busy {
+            // Do not write to the provider until a restart would also see the
+            // no-replay marker. A disk error must leave the message editable.
+            if task.save_snapshot().is_err() {
+                if let Some(item) = task.state.lock().task.queue.iter_mut().find(|q| q.id == queued) {
+                    item.delivery_uncertain = uncertain;
+                }
+                task.emit_task();
+                return Err(IdeError::internal("Could not save the queue. Your message was not sent."));
+            }
+            match task.steer(prompt).await {
+                Ok(()) => task.state.lock().task.queue.retain(|q| q.id != queued),
+                Err(SteerFailure::Rejected(_)) => {
+                    if let Some(item) = task.state.lock().task.queue.iter_mut().find(|q| q.id == queued) {
+                        item.delivery_uncertain = uncertain;
+                    }
+                    task.persist();
+                    task.emit_task();
+                    return Err(IdeError::invalid("This turn could not accept a steer. Your message is still queued."));
+                }
+                Err(SteerFailure::Unconfirmed) => {
+                    task.persist();
+                    task.emit_task();
+                    return Err(IdeError::internal(UNCONFIRMED));
+                }
+            }
+            None
+        } else {
+            Some(prompt)
         };
         task.persist();
         task.emit_task();
-        match idle {
-            Some(item) => {
-                self.shared.runtime.spawn(async move { task.run(item.prompt).await });
-            }
-            None => {
-                task.send_now.store(true, Ordering::Release);
-                task.cancel();
-            }
+        drop(guard);
+        if let Some(prompt) = start {
+            self.shared.runtime.spawn(async move { task.run(prompt).await });
         }
         Ok(())
     }
@@ -1050,6 +1159,9 @@ impl AgentManager {
     /// Changes a session setting (model, mode…): right away when the agent runs, else when it next starts.
     pub async fn set_config(&self, id: &str, option: &str, value: String) -> IdeResult<()> {
         let task = self.task(id)?;
+        if task.state.lock().manually_paused() {
+            return Err(IdeError::invalid("resume the session first"));
+        }
         let target = {
             let s = task.state.lock();
             let o =
@@ -1100,6 +1212,9 @@ impl AgentManager {
     /// its first message.
     pub async fn fork(&self, id: &str, turns: Option<u32>) -> IdeResult<AgentTask> {
         let source = self.task(id)?;
+        if source.state.lock().manually_paused() {
+            return Err(IdeError::invalid("resume the session first"));
+        }
         if source.state.lock().busy {
             return Err(IdeError::invalid("wait until the agent is done"));
         }
@@ -1282,6 +1397,7 @@ impl AgentManager {
             &self.shared.paths.project_root,
             Arc::new(ide_jsonrpc::NoopHandler),
             on_stderr,
+            &SessionProcesses::default(),
         );
         let reply = match started {
             Err(e) => Err(format!("Couldn't start {} (`{}`): {e}", spec.name, spec.command)),
@@ -1344,6 +1460,9 @@ impl AgentManager {
     /// Queued messages stay queued. With `subagent`, stops only that subagent's work.
     pub fn cancel(&self, id: &str, subagent: Option<String>) -> IdeResult<()> {
         let task = self.task(id)?;
+        if task.state.lock().manually_paused() {
+            return Err(IdeError::invalid("resume the session first"));
+        }
         match subagent {
             None => task.cancel(),
             Some(sub) => {
@@ -1362,6 +1481,9 @@ impl AgentManager {
     /// Stops background task `background` of task `id`.
     pub async fn stop_background(&self, id: &str, background: &str) -> IdeResult<()> {
         let task = self.task(id)?;
+        if task.state.lock().manually_paused() {
+            return Err(IdeError::invalid("resume the session first"));
+        }
         let live = task.live.lock().clone().ok_or_else(|| IdeError::invalid("the agent is not running"))?;
         if !live.capabilities.background_tasks {
             return Err(IdeError::invalid("this agent can't stop a background task"));
@@ -1377,6 +1499,9 @@ impl AgentManager {
     /// Request an acknowledged provider stop, never a process-tree or root cancellation.
     pub async fn stop_subagent(&self, id: &str, child: &str) -> IdeResult<()> {
         let task = self.task(id)?;
+        if task.state.lock().manually_paused() {
+            return Err(IdeError::invalid("resume the session first"));
+        }
         let live = task.live.lock().clone().ok_or_else(|| IdeError::invalid("the agent is not running"))?;
         {
             let s = task.state.lock();
@@ -1600,6 +1725,10 @@ impl Task {
     fn restore(file: TaskFile, shared: Arc<Shared>) -> Arc<Self> {
         let mut task = file.task;
         task.quota_blocked = false;
+        // An OS hold never survives the process owner. Keep only the quota gate.
+        if task.pause_reason.as_deref() == Some("quotaWhileSuspended") {
+            task.pause_reason = Some("quota".into());
+        }
         config::add_client_options(&task.provider, &mut task.config);
         let conversation = Conversation::restore(file.entries, file.subagents);
         Arc::new(Self {
@@ -1621,12 +1750,13 @@ impl Task {
                 adopt_history: file.adopt_history,
             }),
             live: Mutex::new(None),
+            processes: SessionProcesses::default(),
             connecting: tokio::sync::Mutex::new(()),
             permissions: Mutex::new(HashMap::new()),
             next_permission: AtomicU32::new(1),
             replaying: AtomicBool::new(false),
             adopting: AtomicBool::new(false),
-            send_now: AtomicBool::new(false),
+            steering: tokio::sync::Mutex::new(()),
             cancel_pending: AtomicBool::new(false),
             turn_started: AtomicBool::new(false),
             turns: AtomicU64::new(0),
@@ -1715,10 +1845,16 @@ impl Task {
     }
 
     fn persist(&self) {
+        if let Err(e) = self.save_snapshot() {
+            tracing::warn!("saving agent task {}: {e}", self.id);
+        }
+    }
+
+    fn save_snapshot(&self) -> Result<(), String> {
         // Held from snapshot to rename, so saves land in order and none follows a delete.
         let deleted = self.deleted.lock();
         if *deleted {
-            return;
+            return Err("task deleted".into());
         }
         let bytes = {
             let s = self.state.lock();
@@ -1737,9 +1873,7 @@ impl Task {
             })
         };
         let path = self.shared.paths.store_dir.join(format!("{}.json", self.id));
-        if let Err(e) = bytes.map_err(|e| e.to_string()).and_then(|b| write_file(&path, &b)) {
-            tracing::warn!("saving agent task {}: {e}", self.id);
-        }
+        bytes.map_err(|e| e.to_string()).and_then(|b| write_file(&path, &b))
     }
 
     /// A replayed update the conversation already holds: dropped, unless the task adopts it.
@@ -1819,9 +1953,15 @@ impl Task {
             {
                 let mut s = self.state.lock();
                 if s.task.paused {
-                    s.task.queue.insert(0, AgentQueued { id: uuid::Uuid::new_v4().simple().to_string(), prompt });
+                    s.task.queue.insert(
+                        0,
+                        AgentQueued {
+                            id: uuid::Uuid::new_v4().simple().to_string(),
+                            prompt,
+                            delivery_uncertain: false,
+                        },
+                    );
                     self.cancel_pending.store(false, Ordering::Release);
-                    self.send_now.store(false, Ordering::Release);
                     s.busy = false;
                     drop(s);
                     self.persist();
@@ -1833,29 +1973,30 @@ impl Task {
             // Hold immediately, before the end-of-turn grace period admits a steer.
             if let Err(Failure { limit: Some(_), .. }) = &result {
                 let mut s = self.state.lock();
-                s.task.paused = true;
-                s.task.pause_reason = Some("quota".into());
+                s.hold_for_quota();
             }
-            self.cancel_pending.store(false, Ordering::Release);
+            // Some peers return a normal end after a cancelled permission.
+            let mut cancelled = self.cancel_pending.swap(false, Ordering::AcqRel);
             tokio::time::sleep(TURN_GRACE).await;
+            let steering = self.steering.lock().await;
             let changed = self.state.lock().conversation.end_turn(Some(now_ms()));
             self.mark_dirty(changed);
-            let send_now = self.send_now.swap(false, Ordering::AcqRel);
             let next = {
                 let mut s = self.state.lock();
                 let go_on = !s.task.paused
                     && s.task.status != AgentStatus::Archived
                     && match &result {
-                        Ok(stop) => stop != "cancelled" || send_now,
+                        Ok(stop) => stop != "cancelled",
                         Err(_) => false,
                     };
-                let next = (go_on && !s.task.queue.is_empty()).then(|| s.task.queue.remove(0));
+                let next = (go_on && s.can_dispatch_next()).then(|| s.task.queue.remove(0));
                 if next.is_none() {
-                    self.cancel_pending.store(false, Ordering::Release);
+                    cancelled |= self.cancel_pending.swap(false, Ordering::AcqRel);
                     s.busy = false;
                 }
                 next
             };
+            drop(steering);
             if self.state.lock().task.status == AgentStatus::Archived {
                 self.persist();
                 return;
@@ -1867,8 +2008,11 @@ impl Task {
             }
             match (next, result) {
                 (Some(queued), _) => prompt = queued.prompt,
-                (None, Ok(_)) => {
+                (None, Ok(stop)) => {
                     self.set_status(AgentStatus::Ready, None);
+                    if !cancelled && stop == "end_turn" {
+                        self.shared.emit(AgentEvent::TurnCompleted { task: self.id.clone() });
+                    }
                     return self.release_when_idle();
                 }
                 (None, Err(failure)) => return self.fail(failure),
@@ -1907,6 +2051,9 @@ impl Task {
             }
             let live = {
                 let mut live = task.live.lock();
+                if task.state.lock().manually_paused() || task.idle_epoch.load(Ordering::Acquire) != epoch {
+                    return;
+                }
                 if live.as_ref().is_some_and(|l| l.resumable && !l.peer.is_closed()) { live.take() } else { None }
             };
             if let Some(live) = live {
@@ -1929,8 +2076,7 @@ impl Task {
         if let Some(resets) = failure.limit {
             {
                 let mut s = self.state.lock();
-                s.task.paused = true;
-                s.task.pause_reason = Some("quota".into());
+                s.hold_for_quota();
                 s.task.resets_ms = s.task.resets_ms.into_iter().chain(resets).reduce(f64::max);
             }
             self.set_status(AgentStatus::Limited, Some(failure.message));
@@ -1946,28 +2092,47 @@ impl Task {
     }
 
     /// Adds `prompt` to the running turn when the agent takes that; gives it back otherwise.
-    async fn steer(self: &Arc<Self>, prompt: AgentPrompt) -> Result<(), AgentPrompt> {
+    async fn steer(self: &Arc<Self>, prompt: AgentPrompt) -> Result<(), SteerFailure> {
         let live = self.live.lock().clone().filter(|l| l.capabilities.steer && !l.peer.is_closed());
         let running = {
             let s = self.state.lock();
-            !s.task.paused && s.busy && s.task.status == AgentStatus::Running
+            !s.task.paused
+                && !self.cancel_pending.load(Ordering::Acquire)
+                && s.busy
+                && s.task.status == AgentStatus::Running
         };
         let Some(live) = live.filter(|l| running && (prompt.images.is_empty() || l.capabilities.images)) else {
-            return Err(prompt);
+            return Err(SteerFailure::Rejected(prompt));
         };
-        let content = self.content(&live, &prompt).await;
+        let Ok(content) = tokio::time::timeout(STEER_TIMEOUT, self.content(&live, &prompt)).await else {
+            return Err(SteerFailure::Rejected(prompt));
+        };
         {
             let s = self.state.lock();
-            if s.task.paused || !s.busy || s.task.status != AgentStatus::Running {
-                return Err(prompt);
+            if s.task.paused
+                || self.cancel_pending.load(Ordering::Acquire)
+                || !s.busy
+                || s.task.status != AgentStatus::Running
+            {
+                return Err(SteerFailure::Rejected(prompt));
             }
         }
-        let sent: Result<Value, RpcError> =
-            live.peer.request("_omniterm/steer", json!({ "sessionId": live.session, "prompt": content }), None).await;
-        if let Err(e) = sent {
-            // The turn ended meanwhile: the message waits for the next one instead.
-            tracing::debug!("agent task {}: steering failed: {e}", self.id);
-            return Err(prompt);
+        let request = live.peer.request::<_, Value>(
+            "_omniterm/steer",
+            json!({ "sessionId": live.session, "prompt": content }),
+            None,
+        );
+        match tokio::time::timeout(STEER_TIMEOUT, request).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(RpcError::Server {
+                code: codes::INVALID_PARAMS | codes::METHOD_NOT_FOUND | codes::INVALID_REQUEST,
+                ..
+            })) => {
+                return Err(SteerFailure::Rejected(prompt));
+            }
+            // Lost connections, internal errors and timeouts can occur after
+            // acceptance. Keep the draft, but never send it again automatically.
+            _ => return Err(SteerFailure::Unconfirmed),
         }
         let attachments = prompt
             .files
@@ -2029,7 +2194,8 @@ impl Task {
         let result: Result<Value, RpcError> =
             live.peer.request("session/prompt", json!({ "sessionId": live.session, "prompt": content }), None).await;
         match result {
-            Ok(v) => Ok(v.get("stopReason").and_then(Value::as_str).unwrap_or("end_turn").to_owned()),
+            // Missing stop reasons can advance the queue, but do not prove a successful turn.
+            Ok(v) => Ok(v.get("stopReason").and_then(Value::as_str).unwrap_or_default().to_owned()),
             Err(e) => Err(self.failure(e)),
         }
     }
@@ -2151,7 +2317,7 @@ impl Task {
         });
         // Speaks ACP v1 or v2, whichever the agent chooses; the task sees v1 either way.
         let client = acp::Dialect::wrap(Arc::new(Client { task: Arc::downgrade(self) }));
-        let peer = (self.shared.connector)(&spec, &cwd, client.clone(), on_stderr)
+        let peer = (self.shared.connector)(&spec, &cwd, client.clone(), on_stderr, &self.processes)
             .map(|peer| acp::Conn::new(peer, client))
             .map_err(|e| format!("Couldn't start {} (`{}`): {e}", spec.name, spec.command))?;
 
@@ -2414,8 +2580,7 @@ impl Task {
                     let changed = blocked != s.task.quota_blocked
                         || (hit && (s.task.pause_reason.as_deref() != Some("quota") || reset != s.task.resets_ms));
                     if changed && s.task.status != AgentStatus::Archived {
-                        s.task.paused = true;
-                        s.task.pause_reason = Some("quota".into());
+                        s.hold_for_quota();
                         s.task.resets_ms = reset;
                         s.task.quota_blocked = blocked;
                     }

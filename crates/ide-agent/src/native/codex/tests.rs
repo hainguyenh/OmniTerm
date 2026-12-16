@@ -7,6 +7,7 @@
 
 use super::translate::*;
 use super::*;
+use ide_jsonrpc::Framing;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};

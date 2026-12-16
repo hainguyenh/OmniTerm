@@ -6,14 +6,14 @@ kind: "feature"
 status: "verified"
 summary: "Start in projectIndexing and ide-index for the build template, search masks or Stop Scan."
 tags: ["index", "search", "cancel"]
-source_paths: ["crates/ide-core/src/event.rs", "crates/ide-core/src/settings.rs", "crates/ide-host/src/index_scope.rs", "crates/ide-host/src/ops/project.rs", "crates/ide-host/src/ops/search.rs", "crates/ide-host/src/project.rs", "crates/ide-host/tests/index_exclusions.rs", "crates/ide-index/src/filter.rs", "crates/ide-index/src/lib.rs", "crates/ide-index/src/tests.rs", "crates/ide-index/src/worker.rs", "crates/ide-search/src/engine.rs", "crates/ide-search/src/files.rs", "crates/ide-search/src/ignored.rs", "crates/ide-search/src/lib.rs", "crates/ide-search/src/mask.rs", "src-tauri/src/ide/project_bridge.rs", "ui/ide/features/settings/components/Form.module.css", "ui/ide/features/settings/components/Form.tsx", "ui/ide/features/settings/components/SettingHelp.tsx", "ui/ide/features/settings/dialog/SettingsDialog.tsx", "ui/ide/features/settings/model/__tests__/indexSettings.test.ts", "ui/ide/features/settings/model/indexSchema.ts", "ui/ide/features/settings/model/schema.ts", "ui/ide/features/settings/pages/OptionsPage.tsx", "ui/ide/features/settings/pages/__tests__/indexing.test.tsx", "ui/ide/features/settings/pages/indexing.tsx", "ui/ide/features/settings/pages/spec.ts", "ui/ide/workbench/StatusBar.module.css", "ui/ide/workbench/StatusBar.tsx", "ui/ide/workbench/__tests__/stopScan.test.tsx", "ui/ide/workbench/tasks.ts", "ui/platform/indexScope.ts", "ui/workbench/__tests__/projectIndexing.test.ts", "ui/workbench/projectIndexing.ts"]
-related_specs: ["architecture.workspace-storage", "feature.commit-projects"]
-last_doc_update_at: "2026-12-16T08:14:10+00:00"
-last_verified_at: "2026-12-16T08:14:10+00:00"
-last_verified_code_commit: "27c33178c60fafc5053089001052c8b8ff2d2c0c"
+source_paths: ["crates/ide-core/src/event.rs", "crates/ide-core/src/settings.rs", "crates/ide-host/src/index_scope.rs", "crates/ide-host/src/ops/nav.rs", "crates/ide-host/src/ops/project.rs", "crates/ide-host/src/ops/search.rs", "crates/ide-host/src/project.rs", "crates/ide-host/tests/index_exclusions.rs", "crates/ide-index/src/filter.rs", "crates/ide-index/src/lib.rs", "crates/ide-index/src/tests.rs", "crates/ide-index/src/worker.rs", "crates/ide-search/src/engine.rs", "crates/ide-search/src/files.rs", "crates/ide-search/src/ignored.rs", "crates/ide-search/src/lib.rs", "crates/ide-search/src/mask.rs", "crates/ide-search/src/references.rs", "src-tauri/src/ide/project_bridge.rs", "ui/ide/features/settings/components/Form.module.css", "ui/ide/features/settings/components/Form.tsx", "ui/ide/features/settings/components/SettingHelp.tsx", "ui/ide/features/settings/dialog/SettingsDialog.tsx", "ui/ide/features/settings/model/__tests__/indexSettings.test.ts", "ui/ide/features/settings/model/indexSchema.ts", "ui/ide/features/settings/model/schema.ts", "ui/ide/features/settings/pages/OptionsPage.tsx", "ui/ide/features/settings/pages/__tests__/indexing.test.tsx", "ui/ide/features/settings/pages/indexing.tsx", "ui/ide/features/settings/pages/spec.ts", "ui/ide/workbench/StatusBar.module.css", "ui/ide/workbench/StatusBar.tsx", "ui/ide/workbench/__tests__/stopScan.test.tsx", "ui/ide/workbench/tasks.ts", "ui/platform/indexScope.ts", "ui/workbench/__tests__/projectIndexing.test.ts", "ui/workbench/projectIndexing.ts"]
+related_specs: ["architecture.workspace-storage", "feature.commit-projects", "workflow.chat-paths"]
+last_doc_update_at: "2026-12-16T19:22:08+00:00"
+last_verified_at: "2026-12-16T19:22:08+00:00"
+last_verified_code_commit: "30a8523a0feedd6e44f6ff4c6eeb01b3466bcf71"
 last_source_change_commit: "cd42a9b7dd053e5207bdf1475d4460e57cba541b"
 last_source_change_at: "2026-12-16T14:28:01+07:00"
-source_fingerprint: "sha256:0c971b1ff182da232090fbff637a7c9f91f0f9e9166962e0c4391ee7a859dbae"
+source_fingerprint: "sha256:262bf1b65139103ffbc68bd0915fe8ec550b174af40e61dbecbbb36cb89080b7"
 ---
 
 # Index exclusions and scan cancellation
@@ -29,6 +29,8 @@ Avoid walking generated dependencies by default and allow cancellation without c
 3. Index updates and ordinary project searches apply exclusions. **Include ignored files** can search ignored or excluded paths without indexing them. Git metadata, ignored names and explicit search exclusions still apply.
 4. **Stop Scan** on the status bar or in **Background Tasks** targets the current scan ID. Cancellation stops ongoing traversal or parsing, not the worker or file watcher. Committed work remains available unless the scope changes. **Index Project** starts another scan.
 
+The [chat attachment picker](../workflows/chat-paths.md) can perform its own short, names-only lookup inside a trusted checkout. Typing `@` neither starts the index nor removes the project’s search exclusions. Canceling that lookup is independent of **Stop Scan**.
+
 ## Code map
 
 - `ui/workbench/projectIndexing.ts`: offers the opening prompt.
@@ -36,6 +38,7 @@ Avoid walking generated dependencies by default and allow cancellation without c
 - `crates/ide-core/src/settings.rs`: supplies corresponding native defaults.
 - `crates/ide-host/src/project.rs`: combines project exclusions for indexing and search.
 - `crates/ide-host/src/ops/search.rs`: applies the search override.
+- `crates/ide-search/src/references.rs`: handles bounded name lookup for chat, including the case where indexing is off.
 - `crates/ide-index/src/worker.rs`: tracks cancellation during the active pass.
 
 ## Verification

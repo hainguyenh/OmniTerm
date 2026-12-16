@@ -34,6 +34,8 @@ pub(crate) struct FakeAgent {
     permission_replies: Mutex<Vec<Value>>,
     /// Without `loadSession` (a session lives only as long as its process).
     no_load: bool,
+    reject_steering: bool,
+    late_steer_ack: bool,
     auth_on_new: bool,
     auth_on_load: bool,
     authenticate_method: Option<String>,
@@ -170,6 +172,11 @@ impl Handler for FakeAgent {
                 self.calls.lock().push(format!("{method} {}", params["taskId"]));
                 Ok(json!({}))
             }
+            "_omniterm/steer" if self.late_steer_ack => {
+                std::thread::sleep(STEER_TIMEOUT + Duration::from_millis(300));
+                Ok(json!({}))
+            }
+            "_omniterm/steer" if self.reject_steering => Err((codes::INVALID_PARAMS, "no running turn".into())),
             "_omniterm/rollback" | "_omniterm/steer" => {
                 let detail = params.get("turns").cloned().unwrap_or_else(|| params["prompt"][0]["text"].clone());
                 self.calls.lock().push(format!("{method} {detail}"));
@@ -298,6 +305,15 @@ impl Handler for FakeAgent {
                     self.say(&session, &format!("answered {outcome} {option} {answers}"));
                     return Ok(json!({ "stopReason": "end_turn" }));
                 }
+                if text == "finish during steer" {
+                    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+                    while !self.calls.lock().iter().any(|c| c == "_omniterm/steer")
+                        && std::time::Instant::now() < deadline
+                    {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    return Ok(json!({"stopReason": "end_turn"}));
+                }
                 if text == "wait" {
                     // Works until cancelled.
                     while !self.calls.lock().iter().any(|c| c == "session/cancel") {
@@ -355,7 +371,7 @@ fn manager_at(dir: &Path, models_file: &Path, agent: Arc<FakeAgent>) -> AgentMan
     // These tests speak to FakeAgent, never an installed CLI, including after a provider reload.
     let agents = dir.join("agents");
     provider::set_builtin_command(&agents, "claude", Some(&dir.join("missing-claude").to_string_lossy())).unwrap();
-    let connector: Connector = Arc::new(move |_spec, _cwd, client, _stderr| {
+    let connector: Connector = Arc::new(move |_spec, _cwd, client, _stderr, _processes| {
         let (a, b) = duplex(1 << 20);
         let (ar, aw) = tokio::io::split(a);
         let (br, bw) = tokio::io::split(b);
@@ -978,6 +994,10 @@ async fn a_task_runs_asks_for_permission_and_survives_a_restart() {
         assert!(
             events.iter().any(|e| matches!(e, AgentEvent::Task { task } if task.status == AgentStatus::NeedsInput))
         );
+        assert_eq!(
+            events.iter().filter(|e| matches!(e, AgentEvent::TurnCompleted { task: id } if id == &task.id)).count(),
+            1
+        );
         let limits = events.iter().find_map(|e| match e {
             AgentEvent::Limits { task: id, provider, limits } if id == &task.id => {
                 Some((provider.as_str(), limits.clone()))
@@ -1034,7 +1054,7 @@ fn text(t: &str) -> AgentPrompt {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn messages_sent_while_busy_are_queued_and_send_now_interrupts() {
+async fn messages_sent_while_busy_are_queued_and_send_now_steers() {
     let tmp = tempfile::tempdir().unwrap();
     let agent = Arc::new(FakeAgent::default());
     let mgr = manager(tmp.path(), agent.clone());
@@ -1055,14 +1075,16 @@ async fn messages_sent_while_busy_are_queued_and_send_now_interrupts() {
     assert_eq!(queue.iter().map(|q| q.prompt.text.as_str()).collect::<Vec<_>>(), ["again"]);
     assert!(mgr.prompt(&task.id, text("  "), false).await.is_err());
 
-    mgr.send_queued_now(&task.id, &queue[0].id).unwrap();
-    for _ in 0..500 {
-        if mgr.entries(&task.id, None).unwrap().iter().any(|e| *e == AgentEntry::Agent { text: "second turn".into() }) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    wait_for(&mgr, &task.id, AgentStatus::Ready).await;
+    let handle = mgr.task(&task.id).unwrap();
+    handle.on_update(None, &json!({"sessionUpdate":"subagent_update", "sessionId":"c1", "state":{"state":"running"}}));
+    mgr.send_queued_now(&task.id, &queue[0].id).await.unwrap();
+    assert!(mgr.send_queued_now(&task.id, &queue[0].id).await.is_err());
+    let calls = agent.calls.lock().clone();
+    assert!(calls.iter().any(|c| c == "_omniterm/steer \"again\""));
+    assert!(!calls.iter().any(|c| c == "session/cancel"));
+    assert_eq!(calls.iter().filter(|c| *c == "session/prompt").count(), 1);
+    assert_eq!(handle.state.lock().task.status, AgentStatus::Running);
+    assert!(matches!(mgr.entries(&task.id, None).unwrap().last(), Some(AgentEntry::User { steered: true, .. })));
     let users: Vec<String> = mgr
         .entries(&task.id, None)
         .unwrap()
@@ -1076,9 +1098,6 @@ async fn messages_sent_while_busy_are_queued_and_send_now_interrupts() {
     assert!(mgr.task(&task.id).unwrap().state.lock().task.queue.is_empty());
 
     // Stopping a turn keeps the queue for later.
-    mgr.prompt(&task.id, text("wait"), false).await.unwrap();
-    wait_for(&mgr, &task.id, AgentStatus::Running).await;
-    agent.calls.lock().retain(|c| c != "session/cancel");
     mgr.prompt(&task.id, text("later"), false).await.unwrap();
     mgr.cancel(&task.id, None).unwrap();
     wait_for(&mgr, &task.id, AgentStatus::Ready).await;
@@ -1344,6 +1363,9 @@ async fn skipped_qwen_questions_cancel_the_request() {
 async fn cancelling_resolves_the_open_permission_and_delete_forgets_the_task() {
     let tmp = tempfile::tempdir().unwrap();
     let mgr = manager(tmp.path(), Arc::new(FakeAgent::default()));
+    let events = Arc::new(Mutex::new(Vec::<AgentEvent>::new()));
+    let sink = events.clone();
+    mgr.subscribe(Arc::new(move |e| sink.lock().push(e)));
     let task = mgr
         .create(NewAgentTask {
             project_root: None,
@@ -1361,6 +1383,7 @@ async fn cancelling_resolves_the_open_permission_and_delete_forgets_the_task() {
     let entries = mgr.entries(&task.id, None).unwrap();
     assert!(entries.iter().any(|e| matches!(e, AgentEntry::Permission { chosen: Some(c), .. } if c == "Cancelled")));
     assert_eq!(entries.last(), Some(&AgentEntry::Agent { text: "chose none".into() }));
+    assert!(!events.lock().iter().any(|e| matches!(e, AgentEvent::TurnCompleted { .. })));
     assert_eq!(mgr.task(&task.id).unwrap().state.lock().task.model.as_deref(), Some("big"), "the agent's default");
 
     mgr.delete(&task.id, false).await.unwrap();
@@ -2233,7 +2256,7 @@ async fn reload_providers_updates_registry_install_clears_stale_probes_and_notif
     let agent = Arc::new(FakeAgent::default());
     let connector: Connector = {
         let agent = agent.clone();
-        Arc::new(move |_spec, _cwd, client, _stderr| {
+        Arc::new(move |_spec, _cwd, client, _stderr, _processes| {
             let (a, b) = duplex(1 << 20);
             let (ar, aw) = tokio::io::split(a);
             let (br, bw) = tokio::io::split(b);
@@ -2530,7 +2553,7 @@ async fn delete_running_agent(no_load: bool) {
     let pids: Arc<Mutex<Vec<u32>>> = Arc::default();
     let (fake, started) = (agent.clone(), pids.clone());
     // The fake agent, served on behalf of a real process that exits only when killed.
-    let connector: Connector = Arc::new(move |_spec, cwd, client, _stderr| {
+    let connector: Connector = Arc::new(move |_spec, cwd, client, _stderr, _processes| {
         #[cfg(unix)]
         let mut cmd = {
             let mut cmd = tokio::process::Command::new("sleep");
@@ -2819,7 +2842,7 @@ async fn quota_pause_holds_queued_work_until_explicit_resume() {
     report(json!([{"window":"seven_day", "usedPercent":100}]));
     assert_eq!(live.state.lock().task.pause_reason.as_deref(), Some("quota"));
     assert!(mgr.prompt(&task.id, text("blocked"), true).await.is_err());
-    assert!(mgr.send_queued_now(&task.id, &queue[0].id).is_err());
+    assert!(mgr.send_queued_now(&task.id, &queue[0].id).await.is_err());
     assert_eq!(live.state.lock().task.queue[0].id, queue[0].id);
     assert!(!agent.calls.lock().iter().any(|c| c == "session/cancel"));
     mgr.cancel(&task.id, None).unwrap();
@@ -2872,7 +2895,7 @@ fn quota_pause_only_for_applicable_model_and_unexpired_window() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn quota_pause_manual_suspend_cooperatively_interrupts_without_releasing_queue() {
+async fn manual_pause_requires_a_real_owned_process_and_does_not_interrupt() {
     let tmp = tempfile::tempdir().unwrap();
     let agent = Arc::new(FakeAgent::default());
     let mgr = manager(tmp.path(), agent.clone());
@@ -2890,10 +2913,114 @@ async fn quota_pause_manual_suspend_cooperatively_interrupts_without_releasing_q
     wait_for(&mgr, &task.id, AgentStatus::Running).await;
     mgr.prompt(&task.id, text("again"), false).await.unwrap();
     let queue = mgr.task(&task.id).unwrap().state.lock().task.queue.clone();
-    mgr.set_paused(&task.id, true).unwrap();
+    let handle = mgr.task(&task.id).unwrap();
+    assert!(mgr.set_paused(&task.id, true).is_err());
+    assert!(!handle.state.lock().task.paused);
+    assert!(!agent.calls.lock().iter().any(|c| c == "session/cancel"));
+    #[cfg(unix)]
+    {
+        let mut child =
+            handle.processes.spawn(tokio::process::Command::new("/bin/sh").args(["-c", "exec sleep 30"])).unwrap();
+        mgr.set_paused(&task.id, true).unwrap();
+        mgr.set_paused(&task.id, true).unwrap();
+        assert_eq!(handle.state.lock().task.status, AgentStatus::Running);
+        assert!(handle.state.lock().task.paused);
+        assert!(mgr.cancel(&task.id, None).is_err());
+        assert!(!agent.calls.lock().iter().any(|c| c == "session/cancel"));
+        assert!(mgr.send_queued_now(&task.id, &queue[0].id).await.is_err());
+        mgr.set_paused(&task.id, false).unwrap();
+        assert!(!handle.state.lock().task.paused);
+        assert_eq!(handle.state.lock().task.queue[0].id, queue[0].id);
+        assert_eq!(agent.calls.lock().iter().filter(|c| *c == "session/prompt").count(), 1);
+        mgr.set_paused(&task.id, true).unwrap();
+        handle.on_update(
+            None,
+            &json!({"sessionUpdate": LIMITS_UPDATE, "limits": [{"window":"seven_day","usedPercent":100}]}),
+        );
+        assert_eq!(handle.state.lock().task.pause_reason.as_deref(), Some("quotaWhileSuspended"));
+        mgr.set_paused(&task.id, false).unwrap();
+        assert!(handle.state.lock().task.paused);
+        assert_eq!(handle.state.lock().task.pause_reason.as_deref(), Some("quota"));
+        assert!(mgr.set_paused(&task.id, false).is_err());
+        child.kill_tree().await;
+        child.wait().await.unwrap();
+    }
+    mgr.cancel(&task.id, None).unwrap();
     wait_for(&mgr, &task.id, AgentStatus::Ready).await;
-    assert!(agent.calls.lock().iter().any(|c| c == "session/cancel"));
-    assert_eq!(mgr.task(&task.id).unwrap().state.lock().task.queue[0].id, queue[0].id);
-    assert!(mgr.task(&task.id).unwrap().live.lock().is_some());
+    assert_eq!(handle.state.lock().task.queue[0].id, queue[0].id);
+    assert!(handle.live.lock().is_some());
+    mgr.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rejected_steer_retains_the_same_messages_and_never_interrupts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let agent = Arc::new(FakeAgent { reject_steering: true, ..FakeAgent::default() });
+    let mgr = manager(tmp.path(), agent.clone());
+    let task = mgr
+        .create(NewAgentTask {
+            project_root: None,
+            prompt: text("wait"),
+            provider: "claude".into(),
+            config: vec![],
+            isolation: Isolation::Local,
+            base: None,
+        })
+        .await
+        .unwrap();
+    wait_for(&mgr, &task.id, AgentStatus::Running).await;
+    let handle = mgr.task(&task.id).unwrap();
+    mgr.prompt(&task.id, text("one"), false).await.unwrap();
+    mgr.prompt(&task.id, text("again"), false).await.unwrap();
+    let queued = handle.state.lock().task.queue.clone();
+    assert!(mgr.send_queued_now(&task.id, &queued[1].id).await.is_err());
+    assert_eq!(handle.state.lock().task.queue, queued);
+    handle.live.lock().as_mut().unwrap().capabilities.steer = false;
+    assert!(mgr.send_queued_now(&task.id, &queued[1].id).await.is_err());
+    assert_eq!(handle.state.lock().task.queue, queued);
+    mgr.prompt(&task.id, text("three"), true).await.unwrap();
+    assert_eq!(handle.state.lock().task.queue.len(), 3);
+    assert!(!agent.calls.lock().iter().any(|c| c == "session/cancel"));
+    mgr.cancel(&task.id, None).unwrap();
+    wait_for(&mgr, &task.id, AgentStatus::Ready).await;
+    mgr.unqueue(&task.id, &queued[0].id).unwrap();
+    let third = handle.state.lock().task.queue[1].id.clone();
+    mgr.unqueue(&task.id, &third).unwrap();
+    mgr.send_queued_now(&task.id, &queued[1].id).await.unwrap();
+    wait_for(&mgr, &task.id, AgentStatus::Ready).await;
+    assert!(handle.state.lock().task.queue.is_empty());
+    mgr.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unknown_delivery_does_not_block_turn_completion_or_replay_a_queue_item() {
+    let tmp = tempfile::tempdir().unwrap();
+    let agent = Arc::new(FakeAgent { late_steer_ack: true, ..FakeAgent::default() });
+    let mgr = manager(tmp.path(), agent.clone());
+    let task = mgr
+        .create(NewAgentTask {
+            project_root: None,
+            prompt: text("finish during steer"),
+            provider: "claude".into(),
+            config: vec![],
+            isolation: Isolation::Local,
+            base: None,
+        })
+        .await
+        .unwrap();
+    wait_for(&mgr, &task.id, AgentStatus::Running).await;
+    let handle = mgr.task(&task.id).unwrap();
+    mgr.prompt(&task.id, text("do not duplicate"), false).await.unwrap();
+    let queued = handle.state.lock().task.queue[0].id.clone();
+    let result = mgr.send_queued_now(&task.id, &queued).await;
+    assert!(result.unwrap_err().to_string().contains("unconfirmed"));
+    wait_for(&mgr, &task.id, AgentStatus::Ready).await;
+    assert!(handle.state.lock().task.queue[0].delivery_uncertain);
+    mgr.set_paused(&task.id, true).unwrap();
+    mgr.set_paused(&task.id, false).unwrap();
+    let item = mgr.unqueue(&task.id, &queued).unwrap();
+    assert_eq!(item.prompt, text("do not duplicate"));
+    assert_eq!(agent.calls.lock().iter().filter(|s| *s == "session/prompt").count(), 1);
+    assert!(!agent.calls.lock().iter().any(|c| c == "session/cancel"));
     mgr.shutdown();
 }
