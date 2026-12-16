@@ -1134,6 +1134,8 @@ export interface MenuSlotItem {
   verbatim?: boolean;
   /** Icon name, for toolbar slots. */
   icon?: string;
+  /** Optional toolbar shortcut; return false to continue with the normal action. */
+  ctrlClick?: { hint: string; run: () => boolean };
   /** Shown only while this `when` clause holds (toolbar slots). */
   when?: string | null;
 }

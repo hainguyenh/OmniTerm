@@ -40,6 +40,14 @@ separately from shortcuts marked **Terminal only**. Use **Terminal CLI** for
 those shortcuts. A fresh Claude draft lets you choose **Default profile** or
 a verified configuration before starting; the account stays bound after Start.
 
+In a multi-project workspace, **+** in a pane opens the project search.
+**Ctrl+click** the pane or Sessions **+** to open a shell beside the active
+file, in the current terminal folder or in the chat’s working directory.
+In chat, **Open Terminal Here** uses that conversation’s folder, including
+its worktree, after verifying the local folder. This shortcut does not open
+a local shell for a remote pane. **Toggle Sessions Sidebar** shows or hides
+the Sessions panel.
+
 In an untouched Claude terminal, **Show Chat** opens a waiting view without
 sending a prompt or stopping the terminal. Return to the terminal and send a
 message before switching the conversation, or explicitly choose a profile
@@ -70,6 +78,11 @@ terminals. Terminal alerts are off by default.
 
 See [Agent session checks](ui/workbench/AGENT_SESSIONS.md) and the
 [v0.2.1 implementation map](docs/specs/INDEX.md).
+
+In the **Model & effort settings** menu, choose a level on the effort
+slider. A supported live Claude chat may also show **Request Ultracode**.
+This asks for workflows on later turns, independent of effort. The switch
+reflects what Claude confirmed requesting, not whether a workflow is running.
 
 ## Project indexing
 

@@ -198,6 +198,9 @@ impl Handler for FakeAgent {
             }
             "session/set_config_option" | "session/set_mode" => {
                 self.calls.lock().push(format!("{method} {}", params.get("value").or(params.get("modeId")).unwrap()));
+                if params["configId"] == native::claude::ULTRACODE {
+                    return Ok(json!({"configOptions":[ultracode_flag(&params["value"])]}));
+                }
                 if params["configId"] == "model" && !self.model_options.lock().is_empty() {
                     return Ok(json!({"configOptions": self.options_for(params["value"].as_str().unwrap())}));
                 }
@@ -3022,5 +3025,105 @@ async fn unknown_delivery_does_not_block_turn_completion_or_replay_a_queue_item(
     assert_eq!(item.prompt, text("do not duplicate"));
     assert_eq!(agent.calls.lock().iter().filter(|s| *s == "session/prompt").count(), 1);
     assert!(!agent.calls.lock().iter().any(|c| c == "session/cancel"));
+    mgr.shutdown();
+}
+
+fn ultracode_flag(value: &Value) -> Value {
+    let id = native::claude::ULTRACODE;
+    json!({"id":id,"category":id,"type":"select","currentValue":value,
+        "options":[{"value":"off","name":"Off"},{"value":"on","name":"On"}]})
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ultracode_never_answers_a_pending_permission_or_races_a_model_change() {
+    let flag = native::claude::ULTRACODE;
+    let tmp = tempfile::tempdir().unwrap();
+    let agent = Arc::new(FakeAgent::default());
+    *agent.extra_options.lock() = vec![ultracode_flag(&json!("off"))];
+    agent.model_options.lock().insert("plain".into(), vec![]);
+    let mgr = manager(tmp.path(), agent.clone());
+    let task = mgr
+        .create(NewAgentTask {
+            project_root: None,
+            prompt: text("again"),
+            provider: "claude".into(),
+            config: vec![],
+            isolation: Isolation::Local,
+            base: None,
+        })
+        .await
+        .unwrap();
+    wait_for(&mgr, &task.id, AgentStatus::Ready).await;
+    let t = mgr.task(&task.id).unwrap();
+    // Simulate a pending request already in the UI when a bypass mode appears.
+    let (tx, rx) = std::sync::mpsc::channel();
+    t.push_entry(AgentEntry::Permission {
+        id: 42,
+        title: "Unrelated permission".into(),
+        questions: vec![],
+        chosen: None,
+        options: vec![AgentPermissionOption { id: "allow".into(), name: "Allow".into(), kind: "allow_once".into() }],
+    });
+    t.permissions.lock().insert(42, tx);
+    config::set_mode(&mut t.state.lock().task.config, "full-access");
+    assert!(config::bypass_approvals(&t.state.lock().task.config));
+    mgr.set_config(&task.id, flag, "on".into()).await.unwrap();
+    t.on_update(Some("s1"), &json!({"sessionUpdate":flag,"configOptions":[ultracode_flag(&json!("on"))]}));
+    assert!(t.permissions.lock().contains_key(&42));
+    assert!(matches!(rx.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty)));
+    assert!(!t.state.lock().wanted.iter().any(|c| c.id == flag));
+    assert!(!mgr.shared.known_config("claude").iter().any(|o| o.id == flag));
+    t.cancel_permissions();
+    let (model, stale) = tokio::join!(biased;
+        mgr.set_config(&task.id,"model","plain".into()),
+        mgr.set_config(&task.id,flag,"off".into()),
+    );
+    model.unwrap();
+    assert!(stale.is_err(), "the plain model did not advertise Ultracode");
+    assert!(!agent.calls.lock().iter().any(|call| call.ends_with("\"off\"")));
+    mgr.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ultracode_disappears_on_eof_but_an_old_disconnect_cannot_clear_the_new_flag() {
+    let flag = native::claude::ULTRACODE;
+    let tmp = tempfile::tempdir().unwrap();
+    let agent = Arc::new(FakeAgent::default());
+    *agent.extra_options.lock() = vec![ultracode_flag(&json!("off"))];
+    let mgr = manager(tmp.path(), agent.clone());
+    let task = mgr
+        .create(NewAgentTask {
+            project_root: None,
+            prompt: text("again"),
+            provider: "claude".into(),
+            config: vec![],
+            isolation: Isolation::Local,
+            base: None,
+        })
+        .await
+        .unwrap();
+    wait_for(&mgr, &task.id, AgentStatus::Ready).await;
+    let t = mgr.task(&task.id).unwrap();
+    let visible = || t.state.lock().task.config.iter().any(|o| o.id == flag);
+    let old = t.live.lock().as_ref().unwrap().generation.clone();
+    assert!(visible());
+    agent.latest().kill();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while visible() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("EOF removes the live control");
+    assert!(mgr.set_config(&task.id, flag, "on".into()).await.is_err());
+    assert_eq!(agent.servers.lock().len(), 1, "no reconnect on toggle");
+    mgr.prompt(&task.id, text("again"), false).await.unwrap();
+    wait_for(&mgr, &task.id, AgentStatus::Ready).await;
+    t.on_update(Some("s1"), &json!({"sessionUpdate":flag,"configOptions":[ultracode_flag(&json!("off"))]}));
+    assert!(visible());
+    t.clear_disconnected_ultracode(&old).await;
+    assert!(visible());
+    t.kill();
+    assert!(!visible());
     mgr.shutdown();
 }

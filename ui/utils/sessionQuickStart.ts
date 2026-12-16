@@ -2,6 +2,8 @@ import type { DiscoveredProfile } from '../features/agent-quota/usage/types'
 
 import type { Workspace } from '../domain'
 
+export const QUICK_START_WIDTH = 400
+
 export interface QuickStartProject {
   key: string
   label: string

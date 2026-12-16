@@ -1,5 +1,11 @@
 /** Pure helpers: task grouping, entry updates, labels. */
-import type { AgentEntry, AgentStatus, AgentSubagentStatus, AgentTask } from "@/bindings";
+import type { AgentEntry, AgentStatus, AgentSubagentStatus, AgentTask, ProjectInfo } from "@/bindings";
+
+/** Match the project the new chat actually displays, including after a workspace change. */
+export function draftFolder(project: ProjectInfo | null, selected: string | null | undefined): string {
+  const members = project?.workspace?.projects ?? [];
+  return selected && members.includes(selected) ? selected : (members[0] ?? project?.root ?? "");
+}
 
 export const SESSION_KIND = "agent-session";
 export const HOME_KIND = "agent-home";

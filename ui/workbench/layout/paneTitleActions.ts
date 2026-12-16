@@ -2,6 +2,7 @@ import { registerAction } from '../../ide/platform/actions'
 import { clearContext, setContext } from '../../ide/platform/context'
 import { provideEmptyPane, registerMenuSlotItem } from '../../ide/workbench/contributions'
 import { omnitermActionId } from '../../platform/omnitermActions'
+import { FOCUSED_TERMINAL_HINT, openFocusedTerminal } from '../sessions/focusedTerminal'
 import { EmptyPaneLauncher } from '../sessions/EmptyPaneLauncher'
 import { NEW_SESSION_IN_PANE, openPaneQuickStart } from '../sessions/paneQuickStartStore'
 
@@ -83,6 +84,7 @@ export function registerPaneTitleActions(): () => void {
       label: 'New terminal or agent session in this pane',
       verbatim: true,
       icon: 'plus',
+      ctrlClick: { hint: FOCUSED_TERMINAL_HINT, run: openFocusedTerminal },
     }),
     registerAction({
       id: NEW_SESSION_IN_PANE,

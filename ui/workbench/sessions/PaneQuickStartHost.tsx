@@ -18,6 +18,7 @@ export function PaneQuickStartHost() {
       workspaces={sessions.workspaces}
       workspaceId={scopeWorkspaceId ?? currentWorkspaceId}
       at={target.at}
+      expandProjects
       onStart={(project, command) => {
         focusPickerPane(target.paneId)
         sessions.onStart(project, command)

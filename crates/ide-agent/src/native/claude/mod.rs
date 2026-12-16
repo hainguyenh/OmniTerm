@@ -23,6 +23,7 @@ use ide_jsonrpc::{Handler, Peer, RpcError, codes};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use settings::Settings;
+pub(crate) use settings::ULTRACODE;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -110,7 +111,9 @@ pub(crate) async fn discover(spec: ProviderSpec, cwd: PathBuf) -> Result<Discove
         .and_then(Result::ok)
         .flatten()
         .unwrap_or_default();
-        let settings = Settings::from_cli(&init, &applied);
+        let mut settings = Settings::from_cli(&init, &applied);
+        // Discovery is not a connected conversation.
+        settings.ultracode = None;
         Ok(Discovered {
             commands: settings.commands.clone(),
             options: settings.options(),
@@ -464,7 +467,9 @@ impl Shim {
                         }
                         _ => Start::Fork { from: source.id.clone(), id: id.clone(), at: None },
                     };
-                    (start, st.settings.clone())
+                    let mut settings = st.settings.clone();
+                    settings.ultracode = None;
+                    (start, settings)
                 };
                 self.save_pending(&id, Some(&start));
                 let session = self.add_session(&id, source.cwd.clone(), start, true, mcp_config(&params));
@@ -633,7 +638,11 @@ impl Session {
 
     /// Kills the process (on purpose: the client stays).
     fn stop(&self) {
-        let proc = self.st.lock().proc.take();
+        let proc = {
+            let mut st = self.st.lock();
+            st.settings.ultracode = None;
+            st.proc.take()
+        };
         if let Some(p) = proc {
             p.kill.cancel();
             p.end();
@@ -658,6 +667,10 @@ impl Session {
     /// Starts the process when it is not running.
     async fn ensure(self: &Arc<Self>) -> Result<Arc<Proc>, String> {
         let _guard = self.starting.lock().await;
+        self.ensure_locked().await
+    }
+
+    async fn ensure_locked(self: &Arc<Self>) -> Result<Arc<Proc>, String> {
         if let Some(p) = self.proc() {
             return Ok(p);
         }
@@ -749,21 +762,35 @@ impl Session {
         let init = proc.control(json!({ "subtype": "initialize", "perTaskStopAffordance": true })).await?;
         let applied = proc.control(json!({ "subtype": "get_settings" })).await.unwrap_or_default();
         let context = context::Settings::for_launch(&applied, &launch);
-        let chosen = {
+        let (chosen, reconnect) = {
             let mut st = self.st.lock();
+            let reconnect = !st.settings.mode.is_empty();
             st.settings = Settings::from_cli(&init, &applied);
             st.probe.initialize(&init);
             st.tr.set_context_settings(context);
             st.proc = Some(proc.clone());
             st.start = start;
-            st.chosen.clone()
+            (st.chosen.clone(), reconnect)
         };
         for (option, value) in chosen {
             if let Err(e) = self.apply(&proc, &option, &value).await {
                 tracing::warn!("claude session {}: setting {option} to {value}: {e}", self.id);
             }
         }
+        if reconnect {
+            self.notify_settings();
+        }
         Ok(proc)
+    }
+
+    fn notify_settings(&self) {
+        if let Some(shim) = self.shim() {
+            let options = self.st.lock().settings.options();
+            shim.notify(vec![Update {
+                session: self.id.clone(),
+                update: json!({"sessionUpdate":ULTRACODE,"configOptions":options}),
+            }]);
+        }
     }
 
     async fn apply(&self, proc: &Proc, option: &str, value: &str) -> Result<(), String> {
@@ -777,20 +804,67 @@ impl Session {
             _ => return Err(format!("no setting {option}")),
         };
         proc.control(request).await?;
+        // Models may have different workflow eligibility, including on the same account.
+        let report = if option == settings::MODEL && self.st.lock().settings.independent_ultracode {
+            proc.control_for(json!({"subtype":"get_settings"}), Duration::from_secs(2)).await.ok()
+        } else {
+            None
+        };
         let mut st = self.st.lock();
         match option {
             settings::MODE => st.settings.mode = value.to_owned(),
             settings::MODEL => {
                 st.probe.invalidate();
                 st.settings.set_model(value);
+                if let Some(report) = report {
+                    st.settings.refresh_ultracode(&report);
+                }
             }
             _ => st.settings.effort = value.to_owned(),
         }
         Ok(())
     }
 
+    async fn set_ultracode(&self, value: &str) -> Result<(), String> {
+        // Never start a CLI just to change this live-session setting. Check the
+        // current account and model again before sending a request.
+        let proc = self.proc().ok_or("Connect to Claude Code before changing Ultracode.")?;
+        let report = proc.control_for(json!({"subtype":"get_settings"}), Duration::from_secs(2)).await?;
+        let valid = {
+            let mut st = self.st.lock();
+            st.settings.refresh_ultracode(&report);
+            st.settings.valid(ULTRACODE, value)
+        };
+        if !valid {
+            self.notify_settings();
+            return Err("Ultracode is not available for this session.".into());
+        }
+        let requested = value == "on";
+        proc.control(json!({"subtype":"apply_flag_settings","settings":{"ultracode":requested}})).await?;
+        // A successful control response alone is not proof of an effective setting.
+        let report =
+            proc.control_for(json!({"subtype":"get_settings"}), Duration::from_secs(2)).await.unwrap_or_default();
+        let confirmed = {
+            let mut st = self.st.lock();
+            if !st.proc.as_ref().is_some_and(|current| Arc::ptr_eq(current, &proc)) {
+                return Err("Claude Code reconnected. Check the new session's settings.".into());
+            }
+            st.settings.refresh_ultracode(&report);
+            st.settings.ultracode == Some(requested)
+        };
+        if !confirmed {
+            self.notify_settings();
+            return Err("Claude Code did not confirm the Ultracode request. Check the session's settings.".into());
+        }
+        Ok(())
+    }
+
     async fn set(self: &Arc<Self>, option: &str, value: &str) -> Result<(), String> {
-        let proc = self.ensure().await?;
+        let _guard = self.starting.lock().await;
+        if option == ULTRACODE {
+            return self.set_ultracode(value).await;
+        }
+        let proc = self.ensure_locked().await?;
         if !self.st.lock().settings.valid(option, value) {
             return Err(format!("{option} has no value {value}"));
         }
@@ -970,11 +1044,14 @@ impl Session {
     /// The process ended. Unless it was stopped on purpose the client's connection goes
     /// too: its next turn starts over and loads the session.
     fn on_exit(&self, proc: &Arc<Proc>) {
-        let current = self.st.lock().proc.as_ref().is_some_and(|p| Arc::ptr_eq(p, proc));
-        if proc.kill.is_cancelled() || !current {
-            return;
-        }
-        let updates = self.st.lock().tr.stop_children();
+        let updates = {
+            let mut st = self.st.lock();
+            if proc.kill.is_cancelled() || !st.proc.as_ref().is_some_and(|p| Arc::ptr_eq(p, proc)) {
+                return;
+            }
+            st.settings.ultracode = None;
+            st.tr.stop_children()
+        };
         let Some(shim) = self.shim() else { return };
         shim.notify(updates);
         self.fail_turn("Claude Code exited.");

@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 mod agent_path;
 
+/// Empty task is reserved for validating the draft's exact project folder.
 pub async fn resolve_agent_path(
     host: &Host,
     window: &str,
@@ -16,7 +17,14 @@ pub async fn resolve_agent_path(
     let project = host.project(window)?;
     project.require_trust()?;
     host.blocking(move || {
-        let original = project.agents.reference_project(&task, &cwd)?;
+        let original = if task.is_empty() {
+            if path != cwd {
+                return Err(ide_core::IdeError::invalid("A chat draft can only resolve its project folder"));
+            }
+            cwd.clone()
+        } else {
+            project.agents.reference_project(&task, &cwd)?
+        };
         super::agent::validate_reference_root(&project.root, &original)?;
         project.require_trust()?;
         let result = agent_path::resolve(&cwd, &path);

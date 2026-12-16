@@ -8,12 +8,12 @@ summary: "Choose which chat and terminal events should get your attention."
 tags: ["notifications", "agent", "settings", "terminal"]
 source_paths: ["crates/ide-agent/src/acp/mod.rs", "crates/ide-agent/src/acp/tests.rs", "crates/ide-agent/src/lib.rs", "crates/ide-agent/src/model.rs", "crates/ide-agent/src/tests.rs", "ui/ide/bindings.ts", "ui/ide/features/agents/__tests__/agentNotifications.test.ts", "ui/ide/features/agents/store.ts", "ui/ide/features/settings/pages/AgentNotificationSettings.tsx", "ui/ide/features/settings/pages/Behavior.module.css", "ui/ide/features/settings/pages/__tests__/AgentNotificationSettings.test.tsx", "ui/ide/features/settings/pages/behavior.tsx", "ui/ide/workbench/agentNotifications.ts", "ui/terminal/__tests__/agentAlerts.test.ts", "ui/terminal/agentAlerts.ts", "ui/utils/terminalStream.ts"]
 related_specs: ["workflow.agent-start", "workflow.process-confirmation"]
-last_doc_update_at: "2026-12-16T19:22:08+00:00"
-last_verified_at: "2026-12-16T19:22:08+00:00"
-last_verified_code_commit: "30a8523a0feedd6e44f6ff4c6eeb01b3466bcf71"
+last_doc_update_at: "2026-12-16T20:14:27+00:00"
+last_verified_at: "2026-12-16T20:14:27+00:00"
+last_verified_code_commit: "dee8a2d993f940ded7283c708fa4bba4cdd7cee6"
 last_source_change_commit: "e4fbd6ae4d2c07f109909de0c078e3ea5e5dd287"
 last_source_change_at: "2026-12-16T10:25:23Z"
-source_fingerprint: "sha256:257f391558389ce82f6a4e4007a6967e0159ae63bd1770d5ef069512aa00b054"
+source_fingerprint: "sha256:0ac74891102a724e802a5d267195196234c98c5755161f3d6c18b755215a7da5"
 ---
 
 # Agent completion and input alerts

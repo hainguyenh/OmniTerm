@@ -257,6 +257,7 @@ const ICONS = {
   sliders: "omniterm/general/sliders",
   "graphql-variables": "omniterm/general/graphqlVariables",
   layout: "general/layout",
+  sidebar: "omniterm/general/sidebar",
   split: "general/splitVertically",
   "split-horizontal": "general/splitHorizontally",
   "editor-only": "general/editorOnly",

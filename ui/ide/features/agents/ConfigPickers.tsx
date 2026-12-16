@@ -4,14 +4,15 @@
  * list and an effort slider; with a mode and an on/off permissions option (Allow All),
  * the mode menu carries the switch. Names and descriptions are the agent's own.
  */
-import { useRef, useState, type CSSProperties } from "react";
+import { useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import clsx from "clsx";
 import type { AgentConfigOption } from "@/bindings";
 import { useTx } from "@/platform/i18n";
-import { Icon, IconButton, Popup, Select, T, Toggle } from "@/ui";
+import { Icon, IconButton, Popup, Select, T, Toggle, tooltipAttrs } from "@/ui";
 import { SelectListbox, type SelectOption } from "@/ui/Select";
 import { mainOptions, modeIcon } from "./composerModel";
 import styles from "./Composer.module.css";
+import { UltracodeControl } from "./UltracodeControl";
 
 export function configPickerOptions(option: AgentConfigOption): SelectOption[] {
   if (option.category !== "model") {
@@ -48,10 +49,13 @@ const selected = (option: AgentConfigOption, value: string | null) =>
   option.values.find((v) => v.value === value) ?? null;
 
 export function ConfigPickers({
+  provider,
   config,
   values,
   onChange,
 }: {
+  /** Only connected sessions supply a provider, never a blank draft. */
+  provider?: string;
   config: readonly AgentConfigOption[];
   /** Chosen values that override `current`, by option id. */
   values?: Record<string, string>;
@@ -81,6 +85,9 @@ export function ConfigPickers({
               modelValue={valueOf(o)}
               effort={effort}
               effortValue={valueOf(effort)}
+              ultracode={provider === "claude" && effort.values.some((v) => v.value === "xhigh")
+                ? config.find((v) => v.category === "claude_ultracode")
+                : undefined}
               onChange={onChange}
             />
           ) : o === mode && allowAll ? (
@@ -193,12 +200,14 @@ function ModelEffortPicker({
   modelValue,
   effort,
   effortValue,
+  ultracode,
   onChange,
 }: {
   model: AgentConfigOption;
   modelValue: string | null;
   effort: AgentConfigOption;
   effortValue: string | null;
+  ultracode?: AgentConfigOption;
   onChange: (option: string, value: string) => void;
 }) {
   const tx = useTx();
@@ -242,11 +251,12 @@ function ModelEffortPicker({
         className={styles.modelEffortPopup}
       >
         <div className={styles.effortBlock}>
-          <div className={styles.effortHeader}>
-            <span className={styles.settingsLabel}>{tx(effort.name)}</span>
-            <span className={styles.effortValue}>{effortName}</span>
-          </div>
-          <EffortSlider option={effort} value={effortValue} onChange={(v) => onChange(effort.id, v)} />
+          <EffortSlider
+            key={JSON.stringify([modelValue, effort.id, effort.values.map((step) => step.value)])}
+            option={effort}
+            value={effortValue}
+            onChange={(v) => onChange(effort.id, v)}
+          />
         </div>
         <SelectListbox
           aria-label={tx(model.name)}
@@ -256,6 +266,7 @@ function ModelEffortPicker({
           listClassName={styles.modelList}
           onChoose={(v) => onChange(model.id, v)}
         />
+        {ultracode && <UltracodeControl option={ultracode} onChange={onChange} />}
       </Popup>
     </>
   );
@@ -273,35 +284,102 @@ function EffortSlider({
 }) {
   const tx = useTx();
   const steps = option.values;
-  const index = Math.max(
-    0,
-    steps.findIndex((v) => v.value === value),
-  );
   const last = steps.length - 1;
-  const fill = last > 0 ? (index / last) * 100 : 100;
+  const thumb = 14;
+  // The active session may round-trip changes through the agent. Preview locally
+  // until release so a drag never sends a stream of intermediate settings.
+  const pointer = useRef<number | null>(null);
+  const [preview, setPreview] = useState<number | null>(null);
+  const index = preview ?? steps.findIndex((v) => v.value === value);
+  const level = steps[index];
+  const name = level?.name ?? tx("Default");
+  const fixed = last === 0 && !!level;
+  const choose = (i: number) => {
+    const next = steps[i];
+    if (next && next.value !== value) onChange(next.value);
+  };
+  const stepAt = (e: PointerEvent<HTMLInputElement>) => {
+    const { left, width } = e.currentTarget.getBoundingClientRect();
+    if (width <= thumb) return index;
+    const ratio = (e.clientX - left - thumb / 2) / (width - thumb);
+    return Math.round(Math.min(1, Math.max(0, ratio)) * last);
+  };
+  const cancel = (e: PointerEvent<HTMLInputElement>) => {
+    if (pointer.current !== e.pointerId) return;
+    pointer.current = null;
+    setPreview(null);
+  };
+  const fill = last > 0 ? (Math.max(0, index) / last) * 100 : 100;
+  const style = { "--thumb": `${thumb}px`, "--cell": `${100 / steps.length}%`, "--fill": `${fill}%` } as CSSProperties;
   return (
-    <div className={styles.effortSlider}>
-      <input
-        type="range"
-        min={0}
-        max={last}
-        step={1}
-        value={index}
-        aria-label={tx(option.name)}
-        aria-valuetext={steps[index]?.name}
-        title={steps[index]?.description ?? undefined}
-        style={{ "--fill": `${fill}%` } as CSSProperties}
-        onChange={(e) => {
-          const next = steps[Number(e.target.value)];
-          if (next && next.value !== value) onChange(next.value);
-        }}
-      />
-      <div className={styles.effortTicks} aria-hidden>
-        {steps.map((v) => (
-          <span key={v.value} className={clsx(v.value === steps[index]?.value && styles.effortTickActive)} />
-        ))}
+    <>
+      <div className={styles.effortHeader}>
+        <span className={styles.settingsLabel}>{tx(option.name)}</span>
+        <span className={styles.effortValue}>{name}</span>
       </div>
-    </div>
+      <div className={styles.effortSlider} style={style}>
+        <input
+          type="range"
+          min={0}
+          max={last}
+          step={1}
+          value={Math.max(0, index)}
+          disabled={last === 0}
+          aria-label={tx(option.name)}
+          aria-valuetext={name}
+          {...tooltipAttrs(level?.description, undefined, true)}
+          onPointerDown={(e) => {
+            if (!e.isPrimary || e.button !== 0 || pointer.current !== null || !last) return;
+            e.preventDefault();
+            e.currentTarget.focus();
+            e.currentTarget.setPointerCapture(e.pointerId);
+            pointer.current = e.pointerId;
+            setPreview(stepAt(e));
+          }}
+          onPointerMove={(e) => {
+            if (pointer.current === e.pointerId) setPreview(stepAt(e));
+          }}
+          onPointerUp={(e) => {
+            if (pointer.current !== e.pointerId) return;
+            const next = stepAt(e);
+            cancel(e);
+            choose(next);
+          }}
+          onPointerCancel={cancel}
+          onLostPointerCapture={cancel}
+          onKeyDown={(e) => {
+            if (e.altKey || e.ctrlKey || e.metaKey) return;
+            const byKey: Record<string, number> = {
+              ArrowRight: index + 1, ArrowUp: index + 1,
+              ArrowLeft: index - 1, ArrowDown: index - 1,
+              Home: 0, End: last,
+            };
+            const next = byKey[e.key];
+            if (next === undefined) return;
+            e.preventDefault();
+            if (pointer.current === null) choose(next);
+          }}
+          onChange={(e) => {
+            if (pointer.current === null) choose(e.currentTarget.valueAsNumber);
+          }}
+        />
+        <div className={styles.effortTicks}>
+          {steps.map((v, i) => (
+            <button
+              key={v.value}
+              type="button"
+              aria-pressed={i === index}
+              disabled={fixed}
+              data-tooltip-focus=""
+              {...tooltipAttrs(v.description ? `${v.name}: ${v.description}` : v.name, undefined, true)}
+              onClick={() => choose(i)}
+            >
+              {v.name}
+            </button>
+          ))}
+        </div>
+      </div>
+    </>
   );
 }
 

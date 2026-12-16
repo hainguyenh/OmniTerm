@@ -61,7 +61,14 @@ work, Thinking expands reasoning and Verbose also expands tool output.
 5. For both Antigravity (`agy`) and Codex CLI, start a wrapper, send a prompt,
    inspect the reply and send a follow-up. Check the missing-CLI error path
    separately; no other session should be closed.
-6. Open **Sessions > +**. The project picker starts expanded; collapse it
+6. In a workspace with two folders, open the tab-strip **+**. Check
+   Project search has focus, that Escape collapses it first, and that the
+   launcher remains scrollable at high zoom. Ctrl+click **+** on a file, a
+   local shell and a wrapper worktree. Each should open one terminal in
+   the corresponding folder without duplicating a running command.
+   In chat, toggle the Sessions sidebar and check **Open Terminal Here**
+   follows the selected draft project or the active task’s checkout.
+   Open **Sessions > +**. The project picker starts expanded; collapse it
    and verify it stays closed until the popup reopens. Choose an empty
    project and start its first session with **AI Session**. Check the agent
    and mode choices and the independent terminal action. In a scoped

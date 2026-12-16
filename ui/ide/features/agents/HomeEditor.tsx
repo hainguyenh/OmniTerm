@@ -17,7 +17,8 @@ import { useClaudeProfiles } from "../../../utils/useClaudeProfiles";
 import { useChatProfiles } from "./chatProfiles";
 import { matchesNamedProfile, sameDraftProfile, verifiedDefaultProfile, type ChatProfileSelection } from "./profileIdentity";
 import { DraftConfigPickers } from "./DraftConfigPickers";
-import { providerIcon } from "./model";
+import { draftFolder, providerIcon } from "./model";
+import { ChatFolderActions } from "./ChatFolderActions";
 import { ADD_AGENT, providerOptions as agentOptions } from "./providerOptions";
 import {
   HOME,
@@ -46,7 +47,7 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
   const project = useProject((s) => s.project);
   const selected = draft.projectRoot;
   const members = project?.workspace?.projects ?? [];
-  const root = members.includes(selected ?? "") ? selected! : (members[0] ?? project?.root ?? "");
+  const root = draftFolder(project, selected);
   const [repoState, setRepoState] = useState<{
     root: string;
     branches: Branch[];
@@ -228,6 +229,7 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
         )}
         {/* Above the box, like the running session's state line. */}
         <div className={styles.where}>
+          <ChatFolderActions target={{ kind: "draft", folder: root }} />
           {members.length > 1 ? (
             <Select
               variant="ghost"
@@ -329,7 +331,12 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
                 disabled={starting || choosing}
                 onChange={(choice) => void chooseProfile(choice)}
               />
-              <DraftConfigPickers config={config} onChange={selectConfig} />
+              {/* A pointer gesture must never carry effort into another draft route. */}
+              <DraftConfigPickers
+                key={JSON.stringify([root, draft.provider, draft.profileId, profileBindingKey])}
+                config={config}
+                onChange={selectConfig}
+              />
             </>
           }
           actions={

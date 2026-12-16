@@ -1,5 +1,6 @@
 import { registerAction } from '../ide/platform/actions'
 import { normalizeBinding, PRESETS, useKeymap, type Keymap } from '../ide/platform/keymap'
+import type { ShortcutBindings } from './shortcutBindings'
 
 /** OmniTerm commands that run through a window event, and so can be started from the workbench too. */
 export const OMNITERM_COMMAND_KEYS = [

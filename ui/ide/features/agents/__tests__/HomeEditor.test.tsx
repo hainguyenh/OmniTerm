@@ -29,6 +29,7 @@ vi.mock("@/platform/ipc", async (original) => ({
     vcsBranchInfo: (root: string) => ({ head: root === "/a/app" ? "main" : "dev" }),
     vcsBranches: () => ["main", "feature", "dev"].map((name) => ({ name, remote: false })),
     agentCreate: create,
+    fsResolveAgentPath: (_id: string, cwd: string) => [cwd, "dir"],
   },
 }));
 
@@ -435,4 +436,67 @@ it("hides default quota during a same-command provider account refresh", async (
   await waitFor(() => expect(agentProbe.mock.calls.length).toBeGreaterThan(1));
   expect(screen.queryByText("31%")).toBeNull();
   expect(create).not.toHaveBeenCalled();
+});
+
+it("opens a terminal at the selected draft project without starting a conversation", async () => {
+  const start = vi.fn();
+  window.addEventListener("omniterm:new-session", start);
+  try {
+    render(<HomeEditor />);
+    await screen.findByRole("tabpanel");
+    act(() => useAgents.setState((s) => ({ draft: { ...s.draft, projectRoot: "/b/app" } })));
+    fireEvent.click(screen.getByRole("button", { name: "Open Terminal Here" }));
+    await waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(start.mock.calls[0]![0].detail).toEqual({ cwd: "/b/app" });
+    act(() => useProject.setState((s) => ({ project: { ...s.project!, trusted: false } })));
+    expect(screen.getByRole("button", { name: "Open Terminal Here" })).toBeDisabled();
+    expect(create).not.toHaveBeenCalled();
+  } finally {
+    window.removeEventListener("omniterm:new-session", start);
+  }
+});
+
+it.each(["provider", "profile binding", "folder"] as const)("cancels an effort drag when the draft changes %s without changing the supported levels", async (context) => {
+  const model = { ...codexDraftOption("model", "Model", "same-model", "Shared model"), current: "same-model" };
+  const thought = {
+    id: "effort", name: "Effort", category: "thought_level", current: "low", via: "option",
+    values: ["low", "high"].map((value) => ({ value, name: value, description: null })),
+  };
+  const catalog = ["fixture-a", "fixture-b"].map((id) => ({
+    id, name: id, command: id, installed: true, config: [model], commands: [],
+    thoughtLevels: { "same-model": [thought] }, source: { kind: "builtin" },
+  }));
+  agentProviders.mockReturnValue(catalog);
+  profiles.mockReturnValue(["binding-1", "binding-2"].map((profileBindingKey) => ({
+    agent: "fixture-a", profileId: "work", displayName: "Work", profileBindingKey,
+  })));
+  useAgents.setState((s) => ({
+    draft: { ...s.draft, provider: "fixture-a", profileId: "work", profileBindingKey: "binding-1" },
+  }));
+  render(<HomeEditor docked />);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Model" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "Model" }));
+  const slider = await screen.findByRole<HTMLInputElement>("slider", { name: "Effort" });
+  slider.getBoundingClientRect = () => new DOMRect(0, 0, 150, 24);
+  slider.setPointerCapture = vi.fn();
+  const gesture = (element: HTMLElement, type: string) => {
+    const event = new MouseEvent(type, { clientX: 145, button: 0, bubbles: true, cancelable: true });
+    Object.defineProperties(event, { pointerId: { value: 1 }, isPrimary: { value: true } });
+    fireEvent(element, event);
+  };
+  gesture(slider, "pointerdown");
+  expect(slider).toHaveAttribute("aria-valuetext", "high");
+  const changes = context === "provider" ? { provider: "fixture-b", profileId: null, profileBindingKey: null }
+    : context === "profile binding" ? { profileBindingKey: "binding-2" }
+    : { projectRoot: "/b/app" };
+  act(() => useAgents.setState((s) => ({ draft: { ...s.draft, ...changes } })));
+  expect(screen.queryByRole("slider", { name: "Effort" })).toBeNull();
+  gesture(slider, "pointerup");
+  fireEvent.click(screen.getByRole("button", { name: "Model" }));
+  const next = await screen.findByRole<HTMLInputElement>("slider", { name: "Effort" });
+  expect(next).toHaveAttribute("aria-valuetext", "low");
+  gesture(next, "pointerup");
+  expect(useAgents.getState().draft.thoughtLevels ?? {}).toEqual({});
+  fireEvent.click(screen.getByRole("button", { name: "high" }));
+  expect(useAgents.getState().draft.thoughtLevels).toEqual({ "same-model": { effort: "high" } });
 });

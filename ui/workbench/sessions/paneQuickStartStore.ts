@@ -3,7 +3,7 @@ import { create } from 'zustand'
 import { useTabs } from '../../ide/editor/core/controller'
 import { setActivePane } from '../../ide/editor/core/model/tabs'
 import { selectedWorkspaceId, useWorkspaceStore } from '../../platform/workspaceStore'
-import { quickStartProjects } from '../../utils/sessionQuickStart'
+import { QUICK_START_WIDTH, quickStartProjects } from '../../utils/sessionQuickStart'
 import { useShellPanels } from '../shellPanelsStore'
 
 /** The action of an empty pane's "New session…" button. */
@@ -23,13 +23,11 @@ interface PaneQuickStartState {
 /** The session picker an empty pane opened, if any: one at a time. */
 export const usePaneQuickStart = create<PaneQuickStartState>(() => ({ target: null }))
 
-const PICKER_WIDTH = 340
-
 /** Near the top of the pane, centred: where its "New session…" button sits. */
 function anchorOf(paneId: string): { x: number; y: number } {
   const rect = document.querySelector(`[data-pane-id="${CSS.escape(paneId)}"]`)?.getBoundingClientRect()
   if (!rect) return { x: 48, y: 72 }
-  return { x: rect.left + Math.max(0, (rect.width - PICKER_WIDTH) / 2), y: rect.top + Math.min(96, rect.height / 4) }
+  return { x: rect.left + Math.max(0, (rect.width - QUICK_START_WIDTH) / 2), y: rect.top + Math.min(96, rect.height / 4) }
 }
 
 /** Opens the session picker (project, then terminal or agent) for the active pane. */

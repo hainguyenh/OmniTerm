@@ -156,3 +156,16 @@ it("leaves email and slash commands alone, and handles quoted paths", () => {
   expect(toPrompt(draft).files).toEqual([]);
   expect(toPrompt({ ...draft, text: "@src/a.ts:2-4" }).files).toEqual(["/p/src/a.ts"]);
 });
+
+it("labels the external picker separately from @ references and opens it without editing the draft", () => {
+  const input = renderComposer();
+  const button = screen.getByRole("button", { name: "Attach external file" });
+  expect(button.getAttribute("data-tooltip")).toBe("Attach external file");
+  expect(button.hasAttribute("title")).toBe(false);
+  const picker = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+  const open = vi.spyOn(picker, "click").mockImplementation(() => {});
+  fireEvent.click(button);
+  expect(open).toHaveBeenCalledOnce();
+  expect(input.value).toBe("");
+  expect(send).not.toHaveBeenCalled();
+});

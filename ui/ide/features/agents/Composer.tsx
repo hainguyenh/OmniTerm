@@ -595,7 +595,8 @@ export function Composer(props: ComposerProps) {
           />
           <IconButton
             icon="image"
-            title="Attach Image…"
+            title="Attach external file"
+            data-tooltip-focus=""
             className={styles.composerButton}
             onClick={() => imageInput.current?.click()}
           />

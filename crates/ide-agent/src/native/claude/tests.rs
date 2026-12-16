@@ -1598,3 +1598,140 @@ async fn retained_shim_cannot_relaunch_a_rebound_profile_for_a_config_change() {
     .await
     .unwrap();
 }
+
+#[test]
+fn ultracode_requires_independent_workflows_and_an_eligible_model() {
+    // Inspect real (sanitized) recorded shape without running the fixture recorder.
+    let recorded = load_fixture("simple");
+    let reports: Vec<_> = recorded[0]
+        .iter()
+        .filter_map(|frame| match frame {
+            Frame::Cli(v) => v.pointer("/response/response"),
+            _ => None,
+        })
+        .collect();
+    let init = reports.iter().find(|v| v.get("models").is_some()).expect("recorded initialize");
+    let report = reports.iter().find(|v| v.get("applied").is_some()).expect("recorded settings");
+    let mut settings = Settings::from_cli(init, report);
+    assert_eq!(settings.ultracode, Some(false));
+    assert!(settings.valid(ULTRACODE, "on") && settings.valid(ULTRACODE, "off"));
+    assert!(!settings.valid(settings::EFFORT, "ultracode"));
+    settings.set_model("claude-haiku-4-5-20251001");
+    settings.refresh_ultracode(report);
+    assert!(!settings.valid(ULTRACODE, "on"));
+
+    let mut init = (*init).clone();
+    for version in [json!("2.1.283"), json!("2.1.284-beta"), Value::Null] {
+        init["claude_code_version"] = version;
+        assert_eq!(Settings::from_cli(&init, report).ultracode, None);
+    }
+    init["claude_code_version"] = json!("2.1.284");
+    let mut report = (*report).clone();
+    report["applied"]["ultracodeRequested"] = json!(true);
+    assert_eq!(Settings::from_cli(&init, &report).ultracode, Some(true), "requested, not running");
+    let options = Settings::from_cli(&init, &report).options();
+    let flag =
+        options.as_array().expect("config options").iter().find(|o| o["id"] == ULTRACODE).expect("Ultracode option");
+    assert_eq!(flag["currentValue"], "on");
+    assert!(flag["description"].as_str().expect("pending explanation").contains("not applied"));
+    for (group, key, value) in [
+        ("effective", "disableWorkflows", json!(true)),
+        ("effective", "enableWorkflows", json!(false)),
+        ("applied", "ultracodeAvailable", json!(false)),
+        ("applied", "model", Value::Null),
+        ("applied", "ultracodeAvailable", Value::Null),
+        ("applied", "ultracodeRequested", Value::Null),
+    ] {
+        let mut blocked = report.clone();
+        blocked[group][key] = value;
+        assert_eq!(Settings::from_cli(&init, &blocked).ultracode, None);
+    }
+}
+
+#[tokio::test]
+async fn ultracode_uses_only_the_live_session_flag_and_respects_denial() {
+    let settings = |available, requested| {
+        json!({
+            "applied":{"model":"example","effort":"low","ultracodeAvailable":available,"ultracodeRequested":requested},
+        })
+    };
+    let mut frames = Vec::new();
+    let mut exchange = |id: &str, subtype: &str, reply: Value| {
+        frames.push(Frame::Shim(json!({"type":"control_request","request_id":id,"request":{"subtype":subtype}})));
+        let result = if reply.is_null() {
+            json!({"subtype":"error","request_id":id,"error":"Policy rejected update"})
+        } else {
+            json!({"subtype":"success","request_id":id,"response":reply})
+        };
+        frames.push(Frame::Cli(json!({"type":"control_response","response":result})));
+    };
+    exchange(
+        "init-id",
+        "initialize",
+        json!({
+            "claude_code_version":"2.1.284",
+            "models":[{"value":"example","supportsEffort":true,"supportedEffortLevels":["low","xhigh","ultracode"]}],
+        }),
+    );
+    exchange("lookup-id", "get_settings", settings(true, false));
+    exchange("check-a", "get_settings", settings(true, false));
+    exchange("flag-a", "apply_flag_settings", json!({}));
+    exchange("read-a", "get_settings", settings(true, true));
+    exchange("check-b", "get_settings", settings(true, true));
+    exchange("flag-b", "apply_flag_settings", json!({}));
+    exchange("read-b", "get_settings", settings(true, false));
+    exchange("check-c", "get_settings", settings(true, false));
+    exchange("flag-c", "apply_flag_settings", Value::Null);
+    exchange("check-d", "get_settings", settings(true, false));
+    exchange("flag-d", "apply_flag_settings", json!({}));
+    exchange("read-d", "get_settings", settings(true, false));
+    exchange("check-e", "get_settings", settings(false, false));
+    let cli = Arc::new(Replay {
+        processes: Mutex::new(VecDeque::from([frames])),
+        sent: Arc::default(),
+        launched: Mutex::default(),
+        errors: Arc::default(),
+    });
+    let dir = tempfile::tempdir().expect("inert session dir");
+    let shim = Shim::new(
+        Config {
+            program: "inert-provider".into(),
+            args: Vec::new(),
+            env: Vec::new(),
+            profile_launch_binding: None,
+            config_dir: None,
+            pending_dir: dir.path().join("pending"),
+            cwd: dir.path().into(),
+        },
+        cli.clone(),
+        Arc::new(|_| {}),
+    );
+    let session = shim.add_session("id", dir.path().into(), Start::New { id: "id".into() }, false, None);
+    assert!(session.set(ULTRACODE, "on").await.is_err(), "no launch for a detached setting");
+    assert!(cli.launched.lock().is_empty());
+    session.ensure().await.expect("replay setup");
+    assert!(session.set(settings::EFFORT, "ultracode").await.is_err());
+    session.set(ULTRACODE, "on").await.expect("enable request");
+    assert_eq!(session.st.lock().settings.ultracode, Some(true));
+    session.set(ULTRACODE, "off").await.expect("disable request");
+    assert_eq!(session.st.lock().settings.ultracode, Some(false));
+    assert!(session.set(ULTRACODE, "on").await.expect_err("denial").contains("Policy"));
+    assert_eq!(session.st.lock().settings.ultracode, Some(false));
+    assert!(session.set(ULTRACODE, "on").await.expect_err("unconfirmed").contains("did not confirm"));
+    assert_eq!(session.st.lock().settings.ultracode, Some(false));
+    assert!(session.set(ULTRACODE, "on").await.expect_err("unavailable").contains("not available"));
+    assert_eq!(session.st.lock().settings.ultracode, None);
+    assert_eq!(session.st.lock().settings.effort, "low");
+    assert!(session.st.lock().chosen.is_empty(), "do not replay across processes");
+    assert!(cli.errors.lock().is_empty());
+    let requests: Vec<_> = cli.sent.lock()[0]
+        .iter()
+        .filter(|v| v["request"]["subtype"] == "apply_flag_settings")
+        .map(|v| v["request"]["settings"].clone())
+        .collect();
+    assert_eq!(
+        requests,
+        [json!({"ultracode":true}), json!({"ultracode":false}), json!({"ultracode":true}), json!({"ultracode":true})]
+    );
+    session.stop();
+}

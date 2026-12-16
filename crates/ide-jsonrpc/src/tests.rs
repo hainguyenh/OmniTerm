@@ -541,3 +541,12 @@ async fn output_before_the_handshake_is_reported_not_dropped() {
     assert!(lines.iter().any(|l| l == "python: not found"), "{lines:?}");
     assert!(lines.iter().any(|l| l.ends_with(". . .") && l.len() > 6), "{lines:?}");
 }
+
+#[tokio::test]
+async fn closed_signal_does_not_retain_the_transport() {
+    let (client, server) = pair(Arc::new(NoopHandler), Arc::new(NoopHandler));
+    let signal = client.closed_signal();
+    drop(client);
+    tokio::time::timeout(Duration::from_secs(2), signal).await.expect("watcher must not keep the peer alive");
+    tokio::time::timeout(Duration::from_secs(2), server.closed()).await.expect("transport closed");
+}

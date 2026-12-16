@@ -303,8 +303,12 @@ impl Shared {
                     changed = true;
                 }
             }
-            // MCP controls describe one session, not provider defaults.
-            let provider_config: Vec<_> = c.iter().filter(|o| o.category.as_deref() != Some("mcp")).cloned().collect();
+            // MCP controls and Claude workflow eligibility describe one session, not provider defaults.
+            let provider_config: Vec<_> = c
+                .iter()
+                .filter(|o| !matches!(o.category.as_deref(), Some("mcp" | native::claude::ULTRACODE)))
+                .cloned()
+                .collect();
             if !provider_config.is_empty() && known.config != provider_config {
                 known.config = provider_config;
                 changed = true;
@@ -413,6 +417,8 @@ impl TaskState {
 /// A running agent and its session.
 #[derive(Clone)]
 struct Live {
+    /// A resumed task can reuse the session id but never this connection token.
+    generation: Arc<()>,
     sign_in_message: String,
     peer: acp::Conn,
     session: String,
@@ -1159,6 +1165,12 @@ impl AgentManager {
     /// Changes a session setting (model, mode…): right away when the agent runs, else when it next starts.
     pub async fn set_config(&self, id: &str, option: &str, value: String) -> IdeResult<()> {
         let task = self.task(id)?;
+        // Serialize Claude's model and workflow requests through the host-side
+        // merge. A control queued before reconnect must not reach its replacement.
+        let claude = task.state.lock().task.provider == "claude";
+        let session_only = claude && option == native::claude::ULTRACODE;
+        let generation = if session_only { task.live.lock().as_ref().map(|l| l.generation.clone()) } else { None };
+        let _guard = if claude { Some(task.connecting.lock().await) } else { None };
         if task.state.lock().manually_paused() {
             return Err(IdeError::invalid("resume the session first"));
         }
@@ -1172,6 +1184,11 @@ impl AgentManager {
             o.clone()
         };
         let live = task.live.lock().clone().filter(|l| !l.peer.is_closed());
+        if session_only
+            && !live.as_ref().is_some_and(|l| generation.as_ref().is_some_and(|g| Arc::ptr_eq(g, &l.generation)))
+        {
+            return Err(IdeError::invalid("Connect to Claude Code before changing Ultracode."));
+        }
         let mut model_options =
             target.category.as_deref() != Some("model") || target.current.as_deref() == Some(value.as_str());
         if let Some(live) = live.filter(|_| option != config::CURSOR_APPROVAL) {
@@ -1179,6 +1196,37 @@ impl AgentManager {
             params["sessionId"] = json!(live.session);
             let reply: Value =
                 live.peer.request(method, params, None).await.map_err(|e| IdeError::internal(task.describe(e)))?;
+            if session_only {
+                // A workflow choice must never change modes, replay defaults or
+                // authorize a pending permission request, even in bypass mode.
+                let confirmed = config::options_of(&reply)
+                    .into_iter()
+                    .find(|o| {
+                        o.id == option
+                            && o.category.as_deref() == Some(option)
+                            && o.current.as_deref() == Some(value.as_str())
+                    })
+                    .ok_or_else(|| IdeError::invalid("Claude Code did not confirm the Ultracode request."))?;
+                {
+                    let current = task.live.lock();
+                    if !current
+                        .as_ref()
+                        .is_some_and(|l| !l.peer.is_closed() && Arc::ptr_eq(&l.generation, &live.generation))
+                    {
+                        return Err(IdeError::invalid("Claude Code disconnected."));
+                    }
+                    let mut state = task.state.lock();
+                    let target = state
+                        .task
+                        .config
+                        .iter_mut()
+                        .find(|o| o.id == option)
+                        .ok_or_else(|| IdeError::invalid("Ultracode is no longer available."))?;
+                    *target = confirmed;
+                }
+                task.emit_task();
+                return Ok(());
+            }
             if let Some(options) = reply.get("configOptions") {
                 config::merge_update(&mut task.state.lock().task.config, options);
                 model_options = true;
@@ -1722,8 +1770,13 @@ impl AgentManager {
 }
 
 impl Task {
-    fn restore(file: TaskFile, shared: Arc<Shared>) -> Arc<Self> {
+    fn restore(mut file: TaskFile, shared: Arc<Shared>) -> Arc<Self> {
         let mut task = file.task;
+        if task.provider == "claude" {
+            // A saved task, draft or fork can't opt into workflows on a new process.
+            task.config.retain(|o| o.category.as_deref() != Some(native::claude::ULTRACODE));
+            file.wanted.retain(|o| o.id != native::claude::ULTRACODE);
+        }
         task.quota_blocked = false;
         // An OS hold never survives the process owner. Keep only the quota gate.
         if task.pause_reason.as_deref() == Some("quotaWhileSuspended") {
@@ -1825,8 +1878,13 @@ impl Task {
     }
 
     fn clear_shown_background(&self) {
-        let cleared = !std::mem::take(&mut self.state.lock().task.background).is_empty();
-        if cleared {
+        let mut s = self.state.lock();
+        let cleared = !std::mem::take(&mut s.task.background).is_empty();
+        let before = s.task.config.len();
+        s.task.config.retain(|o| o.category.as_deref() != Some(native::claude::ULTRACODE));
+        let changed = before != s.task.config.len();
+        drop(s);
+        if cleared || changed {
             self.emit_task();
         }
     }
@@ -2397,7 +2455,12 @@ impl Task {
             let options = if known {
                 reported
             } else {
-                s.task.config.iter().filter(|o| o.category.as_deref() != Some("mcp")).cloned().collect()
+                s.task
+                    .config
+                    .iter()
+                    .filter(|o| !matches!(o.category.as_deref(), Some("mcp" | native::claude::ULTRACODE)))
+                    .cloned()
+                    .collect()
             };
             (options, s.wanted.clone())
         };
@@ -2461,10 +2524,43 @@ impl Task {
         }
         self.persist();
         self.emit_task();
-        let live =
-            Live { sign_in_message, peer, session: session_id, capabilities, embedded, resumable: can_load, init };
+        let live = Live {
+            generation: Arc::new(()),
+            sign_in_message,
+            peer,
+            session: session_id,
+            capabilities,
+            embedded,
+            resumable: can_load,
+            init,
+        };
         *self.live.lock() = Some(live.clone());
+        if provider_id == "claude" {
+            let closed = live.peer.closed_signal();
+            let generation = live.generation.clone();
+            let task = Arc::downgrade(self);
+            self.shared.runtime.spawn(async move {
+                closed.await;
+                if let Some(task) = task.upgrade() {
+                    task.clear_disconnected_ultracode(&generation).await;
+                }
+            });
+        }
         Ok(live)
+    }
+
+    async fn clear_disconnected_ultracode(&self, generation: &Arc<()>) {
+        let _guard = self.connecting.lock().await;
+        if !self.live.lock().as_ref().is_some_and(|l| Arc::ptr_eq(generation, &l.generation) && l.peer.is_closed()) {
+            return;
+        }
+        let mut s = self.state.lock();
+        let before = s.task.config.len();
+        s.task.config.retain(|o| o.category.as_deref() != Some(native::claude::ULTRACODE));
+        if before != s.task.config.len() {
+            drop(s);
+            self.emit_task();
+        }
     }
 
     /// Sends the user's choices that the session offers only now: an option advertised
@@ -2546,6 +2642,26 @@ impl Task {
             if !SESSION_STATE.contains(&kind) && !self.skips_replay() {
                 self.apply(session, kind, update);
             }
+            return;
+        }
+        if kind == native::claude::ULTRACODE {
+            // An invalidated or refreshed flag is not a generic config update:
+            // don't replay unrelated choices or answer a pending permission.
+            let live = self.live.lock();
+            if !live.as_ref().is_some_and(|l| !l.peer.is_closed() && Some(l.session.as_str()) == session) {
+                return;
+            }
+            let mut s = self.state.lock();
+            if s.task.provider != "claude" {
+                return;
+            }
+            s.task.config.retain(|o| o.id != kind);
+            s.task.config.extend(
+                config::options_of(update).into_iter().filter(|o| o.id == kind && o.category.as_deref() == Some(kind)),
+            );
+            drop(s);
+            drop(live);
+            self.emit_task();
             return;
         }
         if kind == RETRY_UPDATE {

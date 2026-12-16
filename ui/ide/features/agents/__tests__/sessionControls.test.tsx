@@ -1,13 +1,19 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { AgentLimit, AgentTask } from "@/bindings";
+import type { AgentConfigOption, AgentLimit, AgentTask, ProjectInfo } from "@/bindings";
+import { registerToolWindow } from "@/workbench/contributions";
+import { useToolWindowLayout } from "@/workbench/toolwindows/store";
+import { SESSIONS_TOOL_WINDOW, toggleSessionsToolWindow } from "../../../../platform/toggleSessionsToolWindow";
+import { installOmniTermActions } from "../../../../platform/omnitermActions";
+import { useRemote } from "@/platform/remote";
 import { useProject } from "@/platform/project";
 import { TOOLTIP_DELAY, TooltipHost } from "@/ui";
 import { SessionEditor } from "../SessionEditor";
 import { useAgents } from "../store";
 
-const { confirmStop, setPaused, sendNow } = vi.hoisted(() => ({ confirmStop: vi.fn(), setPaused: vi.fn(), sendNow: vi.fn() }));
+const { confirmStop, setPaused, sendNow, resolveFolder } = vi.hoisted(() => ({ confirmStop: vi.fn(), setPaused: vi.fn(), sendNow: vi.fn(), resolveFolder: vi.fn() }));
+const setConfig = vi.hoisted(() => vi.fn());
 vi.mock("@/platform/confirmProcessStop", () => ({ confirmProcessStop: confirmStop }));
 vi.mock("@/platform/ipc", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/platform/ipc")>();
@@ -15,7 +21,7 @@ vi.mock("@/platform/ipc", async (importOriginal) => {
     ...actual,
     isTauri: () => false,
     call: async (result: unknown) => result,
-    commands: { ...actual.commands, agentSetPaused: setPaused, agentSendQueuedNow: sendNow },
+    commands: { ...actual.commands, agentSetPaused: setPaused, agentSendQueuedNow: sendNow, agentSetConfig: setConfig, fsResolveAgentPath: resolveFolder },
   };
 });
 
@@ -45,6 +51,7 @@ afterEach(() => {
   cleanup();
   useAgents.setState(initialAgents, true);
   useProject.setState(initialProject, true);
+  useRemote.setState({ session: null });
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -186,4 +193,128 @@ it("only offers active-turn steering for providers that support the queued conte
   expect(send()).toBeDisabled();
   setTask({ status: "ready", queue: [queued] });
   expect(send()).toBeEnabled();
+});
+
+it("has distinct SVG actions for the Sessions sidebar and the chat's own working folder", async () => {
+  act(() => useProject.setState({ project: { root: "/repo", trusted: true } as ProjectInfo }));
+  setTask({ cwd: "/worktrees/topic" });
+  resolveFolder.mockResolvedValueOnce(["/worktrees/topic", "dir"]);
+  const dispose = installOmniTermActions({});
+  const start = vi.fn();
+  const layout = useToolWindowLayout.getState();
+  const unregister = registerToolWindow({
+    id: SESSIONS_TOOL_WINDOW, title: "Sessions", icon: "terminal", anchor: "left", component: () => null,
+  });
+  const toggle = vi.fn(toggleSessionsToolWindow);
+  window.addEventListener("omniterm:new-session", start);
+  window.addEventListener("omniterm:toggle-sidebar", toggle);
+  try {
+    render(<SessionEditor input={input} />);
+    const header = within(screen.getByRole("group", { name: "Session controls" }));
+    const sidebar = header.getByRole("button", { name: "Toggle Sessions Sidebar" });
+    const terminal = header.getByRole("button", { name: "Open Terminal Here" });
+    expect(sidebar.querySelector("svg")).not.toBeNull();
+    expect(terminal.querySelector("svg")).not.toBeNull();
+    expect(sidebar.querySelector("svg")?.innerHTML).not.toBe(terminal.querySelector("svg")?.innerHTML);
+    expect(terminal).toHaveAttribute("data-tooltip", expect.stringContaining("/worktrees/topic"));
+    expect(sidebar).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(sidebar);
+    expect(toggle).toHaveBeenCalledOnce();
+    expect(sidebar).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(sidebar);
+    expect(sidebar).toHaveAttribute("aria-pressed", "false");
+    expect(resolveFolder).not.toHaveBeenCalled();
+    act(() => useRemote.setState({ session: { os: "linux" } as never }));
+    expect(terminal).toBeDisabled();
+    fireEvent.click(terminal);
+    expect(resolveFolder).not.toHaveBeenCalled();
+    act(() => useRemote.setState({ session: null }));
+    fireEvent.click(terminal);
+    await waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(resolveFolder).toHaveBeenCalledExactlyOnceWith(task.id, "/worktrees/topic", "/worktrees/topic");
+    expect(start.mock.calls[0]![0].detail).toEqual({ cwd: "/worktrees/topic" });
+    setTask({ cwd: "ssh://host/repo" });
+    expect(terminal).toBeDisabled();
+    fireEvent.click(terminal);
+    expect(start).toHaveBeenCalledOnce();
+  } finally {
+    window.removeEventListener("omniterm:new-session", start);
+    window.removeEventListener("omniterm:toggle-sidebar", toggle);
+    dispose();
+    unregister();
+    act(() => useToolWindowLayout.setState(layout, true));
+  }
+});
+
+it("does not resolve imported external or untrusted chat folders", () => {
+  act(() => useProject.setState({ project: { root: "/repo", trusted: true } as ProjectInfo }));
+  setTask({ isolation: "local", cwd: "/outside/project", projectRoot: "/repo" });
+  render(<SessionEditor input={input} />);
+  const terminal = screen.getByRole("button", { name: "Open Terminal Here" });
+  expect(terminal).toBeDisabled();
+  fireEvent.click(terminal);
+  setTask({ isolation: "local", cwd: "/repo" });
+  expect(terminal).toBeEnabled();
+  act(() => useProject.setState({ project: { root: "/repo", trusted: false } as ProjectInfo }));
+  expect(terminal).toBeDisabled();
+  fireEvent.click(terminal);
+  expect(resolveFolder).not.toHaveBeenCalled();
+});
+
+it("ignores a native reply when the chat closes and deduplicates pending clicks", async () => {
+  act(() => useProject.setState({ project: { root: "/repo", trusted: true } as ProjectInfo }));
+  setTask({ cwd: "/worktrees/topic" });
+  let complete: (result: [string, "dir"]) => void = () => {};
+  resolveFolder.mockReturnValueOnce(new Promise((resolve) => { complete = resolve; }));
+  const start = vi.fn();
+  window.addEventListener("omniterm:new-session", start);
+  try {
+    const view = render(<SessionEditor input={input} />);
+    const terminal = screen.getByRole("button", { name: "Open Terminal Here" });
+    fireEvent.click(terminal);
+    fireEvent.click(terminal);
+    expect(resolveFolder).toHaveBeenCalledTimes(1);
+    view.unmount();
+    await act(async () => complete(["/worktrees/topic", "dir"]));
+    expect(start).not.toHaveBeenCalled();
+  } finally {
+    window.removeEventListener("omniterm:new-session", start);
+  }
+});
+
+it("cancels an effort drag when a docked editor changes tasks with the same options", async () => {
+  const config: AgentConfigOption[] = [
+    { id: "model", name: "Model", category: "model", current: "one", via: "model", description: null,
+      values: [{ value: "one", name: "One", description: null }] },
+    { id: "effort", name: "Effort", category: "thought_level", current: "low", via: "option", description: null,
+      values: ["low", "high"].map((value) => ({ value, name: value, description: null })) },
+  ];
+  const other = { ...task, id: "task-b", config };
+  act(() => useAgents.setState({
+    tasks: new Map([[task.id, { ...task, config }], [other.id, other]]),
+    entries: new Map([[task.id, []], [other.id, []]]),
+    loaded: false,
+  }));
+  const { rerender } = render(<SessionEditor input={input} docked />);
+  fireEvent.click(screen.getByRole("button", { name: "Model" }));
+  const slider = await screen.findByRole<HTMLInputElement>("slider", { name: "Effort" });
+  slider.getBoundingClientRect = () => new DOMRect(0, 0, 150, 24);
+  slider.setPointerCapture = vi.fn();
+  const gesture = (target: HTMLElement, type: string) => {
+    const event = new MouseEvent(type, { clientX: 145, button: 0, bubbles: true, cancelable: true });
+    Object.defineProperties(event, { pointerId: { value: 1 }, isPrimary: { value: true } });
+    fireEvent(target, event);
+  };
+  gesture(slider, "pointerdown");
+  expect(slider).toHaveAttribute("aria-valuetext", "high");
+  rerender(<SessionEditor input={{ ...input, key: other.id, data: { task: other.id } }} docked />);
+  expect(screen.queryByRole("slider", { name: "Effort" })).toBeNull();
+  gesture(slider, "pointerup");
+  fireEvent.click(screen.getByRole("button", { name: "Model" }));
+  const next = await screen.findByRole<HTMLInputElement>("slider", { name: "Effort" });
+  expect(next).toHaveAttribute("aria-valuetext", "low");
+  gesture(next, "pointerup");
+  expect(setConfig).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "high" }));
+  expect(setConfig.mock.calls).toEqual([[other.id, "effort", "high"]]);
 });

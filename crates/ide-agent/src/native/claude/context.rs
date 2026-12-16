@@ -209,12 +209,7 @@ impl Probe {
     pub fn initialize(&mut self, init: &Value) {
         // The full/default mode may call a token-count API. Only ask a verified
         // CLI version that supports detail:summary (Agent SDK 0.3.312).
-        self.supported = init["claude_code_version"].as_str().is_some_and(|version| {
-            let mut parts = version.split('.');
-            let mut next = || parts.next().and_then(|s| s.parse::<u32>().ok());
-            let parsed = next().zip(next()).zip(next());
-            parsed.is_some_and(|((a, b), c)| (a, b, c) >= (2, 1, 312)) && parts.next().is_none()
-        });
+        self.supported = super::settings::cli_at_least(init, (2, 1, 312));
         self.last = None;
         self.last_account = None;
         self.invalidate();

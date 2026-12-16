@@ -91,6 +91,7 @@ import {
   type PermissionEntry,
 } from "./permission";
 import { Markdown } from "./Markdown";
+import { ChatFolderActions } from "./ChatFolderActions";
 import { TranscriptNavigation } from "./TranscriptNavigation";
 import { useAgentErrorText } from "./loginHint";
 import {
@@ -323,6 +324,7 @@ function SessionHeader({
         showContextMenu(e, taskMenu([task]));
       }}
     >
+      <ChatFolderActions target={{ kind: "task", task }} />
       <Icon name={providerIcon(task.provider)} size={13} className={styles.providerIcon} />
       <span className={styles.statusText} title={task.cwd}>
         {providerName(task.provider)}
@@ -2793,7 +2795,7 @@ function SessionComposer({
         disabled={blocked}
         toolbar={
           <>
-            <ConfigPickers config={task.config} onChange={setOption} />
+            <ConfigPickers provider={task.provider} config={task.config} onChange={setOption} />
             <SessionMcp task={task} />
           </>
         }

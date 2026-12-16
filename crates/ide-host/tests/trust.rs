@@ -37,6 +37,38 @@ async fn chat_path_resolution_requires_trust_and_a_known_session() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn chat_draft_terminal_resolves_only_the_exact_trusted_root() {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = dunce::canonicalize(tmp.path()).unwrap();
+    let root = base.join("project");
+    let foreign = base.join("outside");
+    let child = root.join("file.txt");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::create_dir(&foreign).unwrap();
+    std::fs::write(&child, b"fixture").unwrap();
+    let host = host(&base.join("app"), false);
+    host.open_project("main", &root).unwrap();
+    let lookup = |cwd: &Path, path: &Path| {
+        ide_host::ops::fs::resolve_agent_path(&host, "main", String::new(), cwd.to_owned(), path.to_owned())
+    };
+    assert!(lookup(&root, &root).await.is_err());
+    host.set_project_trust(&root, true, false).await.unwrap();
+    let (folder, _) = lookup(&root, &root).await.unwrap().unwrap();
+    assert_eq!(folder.0, root);
+    assert!(lookup(&foreign, &foreign).await.is_err());
+    assert!(lookup(&root, &child).await.is_err());
+    // The selected text and project object can stay the same after the on-disk
+    // directory is replaced. Do not reinterpret that root as another checkout.
+    #[cfg(unix)]
+    {
+        std::fs::rename(&root, base.join("parked")).unwrap();
+        std::os::unix::fs::symlink(&foreign, &root).unwrap();
+        assert!(lookup(&root, &root).await.is_err());
+    }
+    host.close_project("main");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn application_commands_work_in_restricted_projects_and_without_a_project() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("project");

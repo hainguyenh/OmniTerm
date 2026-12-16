@@ -34,6 +34,8 @@ export interface SessionBridgeApi {
   killSession(id: string, sessionAlreadyClosed?: boolean): void
   /** Starts a new shell in the same working folder and workspace as `id`. */
   newSessionLike(id: string): void
+  /** Starts an exact local shell from the focused-session snapshot; false on a stale target. */
+  newLocalSessionLike?(id: string, expected: Pick<SessionInfo, 'connId' | 'reconnectKey' | 'cwd' | 'workspaceId'>): boolean
   /** Starts the agent `id` runs, with the same profile, in a new session in the same folder and workspace. */
   duplicateAgent?(id: string): void
   reconnect(id: string): void

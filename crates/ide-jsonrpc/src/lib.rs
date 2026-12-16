@@ -724,10 +724,17 @@ impl Peer {
 
     /// Resolves when the connection closes (process exit or EOF), with the exit code if known.
     pub async fn closed(&self) -> Option<i32> {
+        self.closed_signal().await
+    }
+
+    /// Like `closed`, but the subscriber does not keep the transport owner alive.
+    pub fn closed_signal(&self) -> impl std::future::Future<Output = Option<i32>> + use<> {
         let mut rx = self.inner.closed.subscribe();
-        match rx.wait_for(|s| s.is_some()).await {
-            Ok(state) => state.flatten(),
-            Err(_) => None,
+        async move {
+            match rx.wait_for(|s| s.is_some()).await {
+                Ok(state) => state.flatten(),
+                Err(_) => None,
+            }
         }
     }
 

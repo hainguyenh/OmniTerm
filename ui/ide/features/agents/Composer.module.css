@@ -195,16 +195,23 @@
   color: var(--fg-strong);
 }
 .effortSlider {
-  --thumb: 14px;
-  margin-top: 8px;
+  margin-top: 4px;
 }
+/* Align the thumb's first and last positions with the centres of the label buttons. */
 .effortSlider input {
   display: block;
-  width: 100%;
-  height: var(--thumb);
-  margin: 0;
+  width: calc(100% - var(--cell) + var(--thumb));
+  height: 24px;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
   appearance: none;
   background: transparent;
+  cursor: pointer;
+  touch-action: none;
+}
+.effortSlider input:disabled {
+  cursor: default;
 }
 .effortSlider input::-webkit-slider-runnable-track {
   height: 4px;
@@ -228,21 +235,38 @@
 .effortSlider input:focus-visible::-webkit-slider-thumb {
   box-shadow: 0 0 0 2px var(--focus-ring);
 }
-/* One dot per level, centred under the thumb's positions. */
 .effortTicks {
-  display: flex;
-  justify-content: space-between;
-  padding: 0 calc(var(--thumb) / 2 - 2px);
-  margin-top: 4px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
 }
-.effortTicks > span {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--control-off);
+.effortTicks > button {
+  min-width: 0;
+  min-height: 24px;
+  padding: 0 1px;
+  border: 0;
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.effortTicks > .effortTickActive {
-  background: var(--accent);
+.effortTicks > button:disabled {
+  cursor: default;
+}
+.effortTicks > button:enabled:hover {
+  color: var(--fg-strong);
+  background: var(--bg-hover);
+}
+.effortTicks > button[aria-pressed="true"] {
+  color: var(--accent);
+  font-weight: 600;
+}
+.effortTicks > button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }
 .modePopup {
   min-width: 200px;

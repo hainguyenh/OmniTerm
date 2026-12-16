@@ -8,12 +8,12 @@ summary: "Find effective Claude context, 5H and 7D indicators, compaction and di
 tags: ["context", "quota", "suspend", "compact"]
 source_paths: ["crates/app-core/src/agent_quota/agy_bridge.rs", "crates/app-core/src/agent_quota/agy_bridge_install.rs", "crates/app-core/src/agent_quota/agy_bridge_install_tests.rs", "crates/app-core/src/agent_quota/agy_bridge_tests.rs", "crates/app-core/src/agent_quota/claude_bridge_run.rs", "crates/app-core/src/agent_quota/claude_bridge_run_tests.rs", "crates/app-core/src/agent_quota/iso_time.rs", "crates/app-core/src/agent_quota/mod.rs", "crates/app-core/src/agent_quota/statusline_store_tests.rs", "crates/app-core/src/claude_settings.rs", "crates/ide-agent/src/chat_profiles.rs", "crates/ide-agent/src/config.rs", "crates/ide-agent/src/import_tests.rs", "crates/ide-agent/src/lib.rs", "crates/ide-agent/src/mcp/global/tests.rs", "crates/ide-agent/src/model.rs", "crates/ide-agent/src/native/claude/cli.rs", "crates/ide-agent/src/native/claude/context.rs", "crates/ide-agent/src/native/claude/mod.rs", "crates/ide-agent/src/native/claude/tests.rs", "crates/ide-agent/src/native/claude/translate.rs", "crates/ide-agent/src/native/codex/mod.rs", "crates/ide-agent/src/native/codex/tests.rs", "crates/ide-agent/src/native/codex/translate.rs", "crates/ide-agent/src/tests.rs", "crates/ide-core/src/process.rs", "crates/ide-core/src/process/session.rs", "crates/ide-core/src/process/session_windows.rs", "crates/ide-jsonrpc/src/lib.rs", "crates/ide-jsonrpc/src/session.rs", "ui/ide/bindings.ts", "ui/ide/features/agents/Composer.module.css", "ui/ide/features/agents/Composer.tsx", "ui/ide/features/agents/ContextMeter.module.css", "ui/ide/features/agents/ContextMeter.tsx", "ui/ide/features/agents/DraftQuota.module.css", "ui/ide/features/agents/DraftQuota.tsx", "ui/ide/features/agents/HomeEditor.tsx", "ui/ide/features/agents/Session.module.css", "ui/ide/features/agents/SessionEditor.tsx", "ui/ide/features/agents/__tests__/contextMeter.test.tsx", "ui/ide/features/agents/__tests__/draftQuota.test.tsx", "ui/ide/features/agents/__tests__/sessionControls.test.tsx", "ui/ide/features/agents/__tests__/wrapperStop.test.ts", "ui/ide/features/agents/__tests__/wrapperUsage.test.ts", "ui/ide/features/agents/composerModel.ts", "ui/ide/features/agents/model.ts", "ui/ide/features/agents/profileIdentity.ts", "ui/ide/features/agents/quotaWindows.ts", "ui/ide/features/agents/store.ts", "ui/ide/features/agents/wrapperUsage.ts", "ui/ide/features/settings/pages/tools.tsx", "ui/ide/ui/Tooltip.tsx"]
 related_specs: ["workflow.agent-start", "workflow.process-confirmation"]
-last_doc_update_at: "2026-12-16T19:22:08+00:00"
-last_verified_at: "2026-12-16T19:22:08+00:00"
-last_verified_code_commit: "30a8523a0feedd6e44f6ff4c6eeb01b3466bcf71"
+last_doc_update_at: "2026-12-16T20:14:27+00:00"
+last_verified_at: "2026-12-16T20:14:27+00:00"
+last_verified_code_commit: "dee8a2d993f940ded7283c708fa4bba4cdd7cee6"
 last_source_change_commit: "e4fbd6ae4d2c07f109909de0c078e3ea5e5dd287"
 last_source_change_at: "2026-12-16T10:25:23Z"
-source_fingerprint: "sha256:4824800e92d9ec5eefa42d782cea474f7e050fb46998b494e9e305d99867a6e3"
+source_fingerprint: "sha256:5562477fcd1e29cf0cc0a5e58bfe8760c35b98f21d6a9c72b923cb4492a311ac"
 ---
 
 # Context budget, quota readings and suspension

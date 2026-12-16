@@ -8,14 +8,14 @@ export function useLaunchModePicker() {
   const [override, setOverride] = useState<AgentViewMode | null>(null)
   const mode = override ?? preferred
   const picker = (
-    <div role="group" aria-label="AI agent launch mode" className="flex items-center gap-1 px-2 py-1 text-[11.5px]">
+    <div role="group" aria-label="AI agent launch mode" className="grid grid-cols-2 items-stretch gap-1 text-[11.5px]">
       {(['terminal', 'chat'] as const).map(value => (
         <button
           type="button"
           key={value}
           aria-pressed={value === mode}
           onClick={() => setOverride(value)}
-          className="rounded border border-transparent px-2 py-1 hover:bg-[var(--bg-hover)] aria-pressed:border-[var(--accent)]"
+          className="min-w-0 cursor-pointer rounded border border-transparent px-1 py-1 [overflow-wrap:anywhere] hover:bg-[var(--bg-hover)] aria-pressed:border-[var(--accent)] aria-pressed:bg-[var(--bg-selected)]"
         >
           {value === 'chat' ? 'Wrapper chat' : 'Terminal CLI'}
         </button>

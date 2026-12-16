@@ -6,21 +6,21 @@ kind: "workflow"
 status: "verified"
 summary: "Use the manual-build workflow and release scripts to trace the selected packages, version and Windows logo."
 tags: ["actions", "version", "installer"]
-source_paths: [".github/workflows/manual-build.yml", "Cargo.lock", "assets/OmniTerm-Logo-Original.png", "crates/app-core/Cargo.toml", "crates/app-protocol/Cargo.toml", "crates/ide-agent/Cargo.toml", "crates/ide-app/src/commands/app.rs", "crates/ide-app/src/commands/window.rs", "crates/ide-core/Cargo.toml", "package.json", "scripts/ReleasePackaging.ps1", "scripts/__tests__/app-assets.test.mjs", "scripts/__tests__/manual-build-workflow.test.mjs", "scripts/__tests__/nsis-finish.test.mjs", "scripts/generate-app-assets.mjs", "scripts/sync-tauri-version.mjs", "src-tauri/Cargo.toml", "src-tauri/tauri.conf.json", "src-tauri/windows/installer-hooks.nsh"]
+source_paths: [".github/workflows/build-release.yml", ".github/workflows/manual-build.yml", ".github/workflows/test-gate.yml", "Cargo.lock", "assets/OmniTerm-Logo-Original.png", "crates/app-core/Cargo.toml", "crates/app-protocol/Cargo.toml", "crates/ide-agent/Cargo.toml", "crates/ide-app/src/commands/app.rs", "crates/ide-app/src/commands/window.rs", "crates/ide-core/Cargo.toml", "package.json", "scripts/ReleasePackaging.ps1", "scripts/__tests__/app-assets.test.mjs", "scripts/__tests__/manual-build-workflow.test.mjs", "scripts/__tests__/nsis-finish.test.mjs", "scripts/__tests__/release-gate.test.mjs", "scripts/generate-app-assets.mjs", "scripts/release-gate.mjs", "scripts/sync-tauri-version.mjs", "src-tauri/Cargo.toml", "src-tauri/tauri.conf.json", "src-tauri/windows/installer-hooks.nsh"]
 related_specs: ["feature.workbench-controls"]
-last_doc_update_at: "2026-12-16T07:48:24+00:00"
-last_verified_at: "2026-12-16T07:48:24+00:00"
-last_verified_code_commit: "cd42a9b7dd053e5207bdf1475d4460e57cba541b"
+last_doc_update_at: "2026-12-16T20:14:27+00:00"
+last_verified_at: "2026-12-16T20:14:27+00:00"
+last_verified_code_commit: "dee8a2d993f940ded7283c708fa4bba4cdd7cee6"
 last_source_change_commit: "fddf984a47ada4c5c0fffa0c392e270220c3d1e7"
 last_source_change_at: "2026-12-16T13:09:41+07:00"
-source_fingerprint: "sha256:39bd601a2321cc56c322ee5c149b22acbb095958114eacf33fac20c5c1a9d5ef"
+source_fingerprint: "sha256:0bfeec0fa47511938d022fb68662594525106cb058770117927919e63ddef122"
 ---
 
 # Manual desktop packages and version checks
 
 ## Purpose and boundaries
 
-Build artifacts from one selected ref without creating a release or tag. A checked platform controls whether its format flags are considered. The indented labels are ordinary independent Actions inputs.
+Use **Manual Build & Package** to build artifacts from one selected ref without creating a release or tag. Use **Build & Release** for commits that passed CI on the default branch (`master`). A checked platform controls whether its format flags are considered. The indented labels are ordinary independent Actions inputs.
 
 ## Observable behavior
 
@@ -32,7 +32,19 @@ Build artifacts from one selected ref without creating a release or tag. A check
 
 App versions belong to `package.json`, the Tauri config and manifest, and the app-core and app-protocol manifests. Keep the corresponding three local Cargo lock entries in sync. The version checker validates the five declarations, not the entire lockfile.
 
+## Release gate
+
+- Pushing to `master` runs **Test Gate**, not a release. Publish only by pushing a version tag or dispatching **Build & Release**. A blank version on dispatch builds without tagging or publishing. Use **Manual Build & Package** for feature-branch artifacts.
+- The release resolves the target once, verifies its ancestry and checks the latest `push` run of this repository’s `test-gate.yml` on `master` for that exact SHA. The five required jobs must all succeed, including a step in each that compares the actual checkout with the event SHA. A PR, a manual run, a skipped job or an older green attempt cannot substitute. **Force quality gate** adds a full rerun; it cannot bypass the master gate.
+- **Migration:** merge these workflows into `master` first and wait for its push CI. Pre-migration green runs lack checkout verification and cannot qualify, even if rerun against the old workflow. Release a new tested commit instead. Tag pushes use the workflow in the tagged commit; protect version tags and do not tag pre-migration commits, which may still carry the old release logic.
+- Poll every 30 seconds, allowing five minutes for indexing and up to 90 minutes total for pending CI. A missing, failed or cancelled run, timeout or unverifiable API response blocks the build. Correct the failure or rerun all jobs of the original master push gate before retrying.
+- Build all three native packages from shallow checkouts of that SHA. Cache downloaded Linux packages by runner image and Rust dependencies by target before version stamping. Reduced compression applies only to Actions transport archives, not the distributed files.
+- Before publishing, check ancestry and the latest green gate again, then verify the remote tag still peels to the tested commit. Only the publish job can write to the repository. Master is never updated by the release.
+
 ## Code map
+
+- `.github/workflows/build-release.yml` and `scripts/release-gate.mjs`: bind release eligibility, builds and publication to one SHA.
+- `.github/workflows/test-gate.yml`: checks out the event commit for all five jobs or the pinned commit supplied by the release call.
 
 - `.github/workflows/manual-build.yml`: defines the dispatch defaults, target plan, matrix and artifact upload conditions.
 - `scripts/ReleasePackaging.ps1`: assembles the portable layout in `New-PortablePackage`.
@@ -44,7 +56,7 @@ App versions belong to `package.json`, the Tauri config and manifest, and the ap
 
 ## Verification
 
-Run `pnpm version:validate 0.2.1` and `pnpm test:quality`. On a Bash host, `manual-build-workflow.test.mjs` checks defaults and all 256 checkbox combinations against the planner. `app-assets.test.mjs` checks the generated asset contract, and `nsis-finish.test.mjs` verifies the checkbox configuration without rendering the installer. A rendered Windows installer, startup from a fresh ZIP and any timing improvement require actual platform builds.
+Run `pnpm version:validate 0.2.1` and `pnpm test:quality`. On a Bash host, `manual-build-workflow.test.mjs` checks defaults and all 256 checkbox combinations against the planner. `app-assets.test.mjs` checks the generated asset contract, and `nsis-finish.test.mjs` verifies the checkbox configuration without rendering the installer. `release-gate.test.mjs` checks mocked run identity, reruns, failure, timeout and release workflow contracts; it does not publish anything. A rendered Windows installer, startup from a fresh ZIP and any timing improvement require actual platform builds.
 
 ## Related documentation
 

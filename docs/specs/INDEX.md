@@ -20,7 +20,7 @@ OmniTerm is a desktop terminal, connection manager and IDE. This map covers the 
 
 ## Distribution
 
-- [Manual desktop packages and version checks](workflows/packaging.md) – Use the manual-build workflow and release scripts to trace the selected packages, version and Windows logo.
+- [Manual desktop packages and version checks](workflows/packaging.md) – See package selection, version checks and the exact-commit release gate.
 
 ## Reading the evidence
 
@@ -32,6 +32,7 @@ The checks below link behavior to regression suites, not to a claim of full line
 | Ignore build output but retain source files | `indexSettings.test.ts`, `index_exclusions.rs` | Compare ordinary search with **Include ignored files**. |
 | Cancel a scan and start again | `stopScan.test.tsx`, `ide-index/src/tests.rs` | Stop during a large initial walk. |
 | Clean Git roots stay visible but disabled | `commitProjectPicker.test.tsx` | Switch between two repositories and workspaces. |
+| Launcher and chat folder shortcuts | `paneTabStripActions.test.tsx`, `paneQuickStartFolders.test.tsx`, `sessionControls.test.tsx` | Ctrl+click **+** in a second pane, then check **Open Terminal Here** in a worktree. |
 | First launch from an empty group; accented populated folders | `SessionsPanel.test.tsx`, `QuickStartProjectSelect.test.tsx` | Collapse, reopen and filter the picker. |
 | AI Session mode, explicit agent and unsent draft protection | `agentLauncher.test.ts`, `launchDraft.test.ts` | Start a wrapper beside a running CLI. |
 | Named Claude routing, unavailable profiles and resume | `chat_profiles.rs`, `ChatProfilePicker.test.tsx`, `chatProfiles.test.tsx` | Change a profile directory with a picker open. |
@@ -41,6 +42,8 @@ The checks below link behavior to regression suites, not to a claim of full line
 | File references with or without an index | `composerReferences.test.tsx`, `references.rs` | Compare two checkouts containing the same file name. |
 | Transcript file and folder links | `transcriptPaths.test.ts`, `agent_path.rs` | Reveal a worktree folder and open a file in an editor. |
 | Context detail, effective budget and Compact threshold | `contextMeter.test.tsx`, `wrapperUsage.test.ts`, native Claude replay | Compare with the selected agent's context report. |
+| Effort slider and attachment tooltip | `effortSlider.test.tsx`, `composerReferences.test.tsx` | Change profiles before releasing a drag; it should not apply to the new profile. |
+| Claude Ultracode request and readback | `ultracode.test.tsx`, `native/claude/tests.rs` | Compare eligible and ineligible native chats; modifying this switch must not change effort. |
 | Task-scoped plan windows and profile-matched draft rings | `sessionControls.test.tsx`, `draftQuota.test.tsx` | Verify a live reset and unavailable reading. |
 | Private status-line readings, prior output preserved | `claude_bridge_run_tests.rs`, `agy_bridge_install_tests.rs` | Try a custom status line. |
 | Steer a queued message without stopping children | `wrapperStop.test.ts`, `ide-agent/src/tests.rs` | Check supported, rejected and unconfirmed delivery. |
@@ -51,6 +54,7 @@ The checks below link behavior to regression suites, not to a claim of full line
 | Completion and input alerts | `agentNotifications.test.ts`, `agentAlerts.test.ts`, `AgentNotificationSettings.test.tsx` | Check foreground suppression and background taskbar attention. |
 | TLR paper styling and theme switching | `terminalPaperTheme.test.tsx` | Compare both variants and a non-TLR theme in the workbench and preview. |
 | Project outline, theme pointer and modal sizing | `workspaceTitleItems.test.tsx`, `themePicker.test.tsx`, `AlwaysAwakeModal.test.tsx` | Check a narrow desktop window. |
+| Exact master CI before release | `release-gate.test.mjs`, `test-gate-workflow.test.mjs` | Confirm reruns, skipped checks and retargeted tags block publication. |
 | Version, NSIS icon and build format selection | `version:validate`, `app-assets.test.mjs`, `manual-build-workflow.test.mjs` | Inspect the packaged app, installer and uninstaller on Windows. |
 
 The verification commit records the Git baseline at inspection. Source fingerprints also cover the local changes reviewed on that baseline. A new repository-wide inventory should cover the rest of the app before treating this scoped map as a complete baseline.

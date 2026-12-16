@@ -7,7 +7,7 @@ name: Test Gate
 #
 # The `push: branches: [master]` trigger is not a duplicate of the pull_request run: a PR check is
 # recorded against the merge-commit SHA, while Build & Release looks up a green run for the SHA that
-# actually landed on master. Without this trigger a release has nothing to verify against.
+# actually landed on master. Check out the immutable event SHA, not a branch that may move in the queue.
 on:
   push:
     branches: [master]
@@ -16,7 +16,7 @@ on:
   workflow_call:
     inputs:
       git_ref:
-        description: Git ref to validate when called by another workflow
+        description: Immutable commit SHA to validate when called by another workflow
         required: false
         type: string
         default: ""
@@ -30,9 +30,14 @@ jobs:
     name: JS — Lint, Types & Security
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.git_ref || github.ref }}
+          ref: ${{ inputs.git_ref || github.sha }}
+          persist-credentials: false
+      - name: Verify immutable Test Gate checkout
+        env:
+          EXPECTED_SHA: ${{ inputs.git_ref || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
@@ -52,9 +57,14 @@ jobs:
     name: JS — Tests & Coverage
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.git_ref || github.ref }}
+          ref: ${{ inputs.git_ref || github.sha }}
+          persist-credentials: false
+      - name: Verify immutable Test Gate checkout
+        env:
+          EXPECTED_SHA: ${{ inputs.git_ref || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
@@ -94,9 +104,14 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
           sudo docker image prune --all --force || true
           df -h /
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.git_ref || github.ref }}
+          ref: ${{ inputs.git_ref || github.sha }}
+          persist-credentials: false
+      - name: Verify immutable Test Gate checkout
+        env:
+          EXPECTED_SHA: ${{ inputs.git_ref || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
@@ -144,9 +159,14 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
           sudo docker image prune --all --force || true
           df -h /
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.git_ref || github.ref }}
+          ref: ${{ inputs.git_ref || github.sha }}
+          persist-credentials: false
+      - name: Verify immutable Test Gate checkout
+        env:
+          EXPECTED_SHA: ${{ inputs.git_ref || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
@@ -207,9 +227,14 @@ jobs:
     if: ${{ !cancelled() && needs.js-tests.result == 'success' && needs.rust-coverage.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.git_ref || github.ref }}
+          ref: ${{ inputs.git_ref || github.sha }}
+          persist-credentials: false
+      - name: Verify immutable Test Gate checkout
+        env:
+          EXPECTED_SHA: ${{ inputs.git_ref || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
       - uses: actions/setup-node@v6
         with:
           node-version: 24

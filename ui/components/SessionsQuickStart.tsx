@@ -7,13 +7,14 @@ import type { ChatProfileSelection } from '../ide/features/agents/profileIdentit
 import { Icon } from '../ide/ui'
 import { showContextMenu } from '../ide/ui/Menu'
 import { folderKey, recordAgentLaunch, useRecentLaunches } from '../utils/recentAgentLaunches'
-import { QUICK_START_AGENTS, type QuickStartProject } from '../utils/sessionQuickStart'
+import { QUICK_START_AGENTS, QUICK_START_WIDTH, type QuickStartProject } from '../utils/sessionQuickStart'
 import { claudeProfilesForMenu, useClaudeProfiles } from '../utils/useClaudeProfiles'
 import { useLaunchModePicker } from '../workbench/sessions/LaunchModePicker'
 import { launchAgent } from '../workbench/sessions/agentLauncher'
 import { launchProfiles } from '../workbench/sessions/launchProfiles'
 import { agentChatMenuItems, claudeProfileMenuItems } from '../workbench/sessions/sessionRowMenu'
 import { useQuickStartProject } from '../workbench/sessions/useQuickStartProject'
+import { quickStartAgentIconName } from '../workbench/sessions/sessionIcons'
 import { SESSIONS_ICON } from '../workbench/shellIcons'
 
 import { QuickStartProjectSelect } from './QuickStartProjectSelect'
@@ -36,18 +37,22 @@ interface SessionsQuickStartProps {
   at?: { x: number; y: number } | null
 }
 
-const POPUP_WIDTH = 340
 const ADD_BUTTON = '[data-feature="p2.sessions.addProject"]'
 
 /** Below the Sessions header's "+" button (or `at`), kept inside the window. */
-function popupPosition(at: { x: number; y: number } | null | undefined): { left: number; top: number } {
+function popupPosition(at: { x: number; y: number } | null | undefined): React.CSSProperties {
   const anchor = at ?? (() => {
     const rect = document.querySelector(ADD_BUTTON)?.getBoundingClientRect()
     return rect ? { x: rect.left - 10, y: rect.bottom + 4 } : { x: 48, y: 72 }
   })()
+  // Keep the launch controls reachable at high zoom and on small split-screen displays.
+  const width = Math.max(0, Math.min(QUICK_START_WIDTH, window.innerWidth - 8))
+  const top = Math.max(4, Math.min(anchor.y, window.innerHeight - 480))
   return {
-    left: Math.max(4, Math.min(anchor.x, window.innerWidth - POPUP_WIDTH - 4)),
-    top: Math.max(4, anchor.y),
+    left: Math.max(4, Math.min(anchor.x, window.innerWidth - width - 4)),
+    width,
+    top,
+    maxHeight: Math.max(0, window.innerHeight - top - 4),
   }
 }
 
@@ -63,9 +68,14 @@ export const SessionsQuickStart: React.FC<SessionsQuickStartProps> = ({
   const { mode, picker } = useLaunchModePicker()
   const claudeProfiles = useClaudeProfiles()
   const chatProfiles = useChatProfiles()
-  const [profileMenu, setProfileMenu] = useState(false)
-  // Measured once: a new anchor remounts the popup (see QuickStartOverlay).
-  const [position] = useState(() => popupPosition(at))
+  const [profileMenu, setProfileMenu] = useState<string | null>(null)
+  // A different anchor remounts the popup. Zoom/resize must not reset the current search.
+  const [position, setPosition] = useState(() => popupPosition(at))
+  useEffect(() => {
+    const resize = () => setPosition(popupPosition(at))
+    window.addEventListener('resize', resize)
+    return () => window.removeEventListener('resize', resize)
+  }, [at])
   const project = fixedProject ?? chosenProject
   const launches = useRecentLaunches()
   // Only folders still among the projects are offered: a removed one is not started blindly.
@@ -102,40 +112,20 @@ export const SessionsQuickStart: React.FC<SessionsQuickStartProps> = ({
     }
   }, [onClose])
 
-  const row = 'flex h-[26px] w-full items-center gap-2 rounded px-2 text-left hover:bg-[var(--bg-selected)]'
+  const row = 'flex min-h-[28px] w-full cursor-pointer items-center gap-2 rounded px-2 text-left hover:bg-[var(--bg-selected)]'
+  const action = 'inline-flex min-h-[30px] min-w-0 w-full cursor-pointer items-center justify-center gap-1.5 rounded-md border border-[var(--border-strong)] px-1.5 py-1 [overflow-wrap:anywhere] hover:border-[var(--accent)] hover:bg-[var(--bg-hover)]'
   const popup = (
     <div
       ref={ref}
       role="dialog"
       aria-label="Start a session"
-      className="fixed z-[1000] flex flex-col rounded-lg border border-[var(--border-popup)] bg-[var(--bg-popup)] p-1 text-[var(--fg)] shadow-[0_8px_24px_#0006]"
-      style={{ left: position.left, top: position.top, width: POPUP_WIDTH }}
+      className="fixed z-[1000] overflow-y-auto overscroll-contain rounded-lg border border-[var(--border-popup)] bg-[var(--bg-popup)] p-2 text-[var(--fg)] shadow-[0_8px_24px_#0006]"
+      style={position}
       data-feature="p2.sessions.quickStart"
     >
-      {recent.length > 0 && (
-        <>
-          <div className="px-2 pb-0.5 pt-1.5 text-[11.5px] text-[var(--fg-muted)]">Recent</div>
-          {recent.map(item => (
-            <button
-              key={`${item.command}:${item.project.key}`}
-              type="button"
-              aria-label={`Start ${item.command} in ${item.project.label}`}
-              onClick={() => start(item.project, item.command)}
-              className={row}
-            >
-              <Icon name={SESSIONS_ICON} size={16} className="flex-none text-[var(--fg-muted)]" />
-              <span className="flex-none">{item.command}</span>
-              <span className="flex-none text-[var(--fg-muted)]">·</span>
-              <span className="flex-none">{item.project.label}</span>
-              <span className="min-w-0 truncate text-[var(--fg-muted)]">{item.project.cwd}</span>
-            </button>
-          ))}
-          <div className="mx-1.5 my-1 h-px bg-[var(--border-strong)]" />
-        </>
-      )}
       {!fixedProject && (
         <>
-          <div className="px-2 pb-0.5 pt-1.5 text-[11.5px] text-[var(--fg-muted)]">Project</div>
+          <div className="px-1 pb-1 text-[11.5px] font-medium text-[var(--fg-muted)]">Project</div>
           {projects.length === 0 && <div className="px-2 py-1 text-[var(--fg-muted)]">No project folders</div>}
           {projects.length > 0 && (
             <QuickStartProjectSelect projects={projects} value={project?.key ?? null} onChange={setProjectKey} initiallyOpen={expandProjects} />
@@ -146,18 +136,21 @@ export const SessionsQuickStart: React.FC<SessionsQuickStartProps> = ({
               Add project folder…
             </button>
           )}
-          <div className="mx-1.5 my-1 h-px bg-[var(--border-strong)]" />
         </>
       )}
-      <div className="flex items-center gap-2 px-2 pb-1 pt-1.5 text-[11.5px] text-[var(--fg-muted)]">
-        <span className="flex-1 truncate">{project ? `Start in ${project.label}` : 'Start'}</span>
+      {fixedProject && <div className="truncate px-1 pb-1" data-tooltip={fixedProject.cwd}>Start in {fixedProject.label}</div>}
+      <div className="mx-1 mb-2 mt-2 flex gap-2">
+        <button type="button" className={action} onClick={() => start(project, null)}>
+          <Icon name="terminal" size={15} className="flex-none" />
+          Terminal
+        </button>
         {project && (
           <Tooltip content="Start a new AI agent session">
             <button
               type="button"
               aria-haspopup="menu"
               aria-description="Start a new AI agent session"
-              className="inline-flex items-center gap-1 rounded px-1 text-[var(--fg)] hover:bg-[var(--bg-hover)]"
+              className={action}
               onClick={(event) => {
                 const rect = event.currentTarget.getBoundingClientRect()
                 showAgentMenu(project, { x: rect.left, y: rect.bottom })
@@ -173,44 +166,48 @@ export const SessionsQuickStart: React.FC<SessionsQuickStartProps> = ({
                 }
               }}
             >
+              <Icon name={SESSIONS_ICON} size={15} className="flex-none" />
               AI Session
               <Icon name="chevron-down" size={12} />
             </button>
           </Tooltip>
         )}
       </div>
-      {picker}
-      <div className="flex flex-wrap gap-1.5 px-2 pb-2">
-        {QUICK_START_AGENTS.map(agent => {
+      <div className="mx-1 border-t border-[var(--border-strong)] pt-2">{picker}</div>
+      <div role="group" aria-label="Agents" className="mx-1 mt-1.5 grid grid-cols-2 gap-1.5">
+        {QUICK_START_AGENTS.filter(agent => agent.command).map((agent, index) => {
+          const choices = launchProfiles(agent, mode, claudeProfiles, chatProfiles)
           const button = (
             <button
               key={agent.id}
               type="button"
               aria-label={agent.label}
               onClick={() => start(project, agent.command)}
-              className="inline-flex h-[26px] items-center gap-1.5 rounded-md border border-[var(--border-strong)] px-3 hover:border-[var(--accent)] hover:bg-[var(--bg-hover)]"
+              aria-haspopup={choices.length > 1 ? 'menu' : undefined}
+              aria-expanded={choices.length > 1 ? profileMenu === agent.id : undefined}
+              className={action}
             >
-              <Icon name={agent.command ? SESSIONS_ICON : 'terminal'} size={14} className="flex-none" />
-              {agent.label}
+              <Icon name={quickStartAgentIconName(agent)} size={15} className="flex-none" />
+              <span className="min-w-0">{agent.label}</span>
+              {choices.length > 1 && <Icon name="chevron-down" size={12} className="flex-none" />}
             </button>
           )
-          const choices = launchProfiles(agent, mode, claudeProfiles, chatProfiles)
           if (choices.length < 2) return button
           return (
             <div
               key={agent.id}
-              className="relative"
-              onMouseEnter={() => setProfileMenu(true)}
-              onMouseLeave={() => setProfileMenu(false)}
-              onFocus={() => setProfileMenu(true)}
-              onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setProfileMenu(false) }}
+              className="relative min-w-0"
+              onMouseEnter={() => setProfileMenu(agent.id)}
+              onMouseLeave={() => setProfileMenu(null)}
+              onFocus={() => setProfileMenu(agent.id)}
+              onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setProfileMenu(null) }}
             >
               {button}
-              {profileMenu && (
+              {profileMenu === agent.id && (
                 <div
                   role="menu"
                   aria-label={`${agent.label} profiles`}
-                  className="absolute left-0 top-full z-10 flex min-w-[180px] flex-col rounded-md border border-[var(--border-popup)] bg-[var(--bg-popup)] p-1 shadow-[0_8px_24px_#0006]"
+                  className={`absolute bottom-full z-10 max-h-[100px] w-[min(225px,80vw)] overflow-y-auto rounded-md border border-[var(--border-popup)] bg-[var(--bg-popup)] p-1 [overflow-wrap:anywhere] shadow-[0_8px_24px_#0006] ${index % 2 ? 'right-0' : 'left-0'}`}
                 >
                   {choices.map(choice => (
                     <button
@@ -231,6 +228,28 @@ export const SessionsQuickStart: React.FC<SessionsQuickStartProps> = ({
           )
         })}
       </div>
+      {recent.length > 0 && (
+        <section aria-label="Recent launches" className="mt-3 border-t border-[var(--border-strong)] pt-1">
+          <div className="px-2 pb-0.5 pt-1.5 text-[11.5px] text-[var(--fg-muted)]">Recent</div>
+          {recent.map(item => (
+            <button
+              key={`${item.command}:${item.project.key}`}
+              type="button"
+              aria-label={`Start ${item.command} in ${item.project.label}`}
+              data-tooltip={item.project.cwd}
+              data-tooltip-focus=""
+              onClick={() => start(item.project, item.command)}
+              className={row}
+            >
+              <Icon name={SESSIONS_ICON} size={16} className="flex-none text-[var(--fg-muted)]" />
+              <span className="max-w-[35%] truncate">{item.command}</span>
+              <span className="flex-none text-[var(--fg-muted)]">·</span>
+              <span className="max-w-[35%] shrink-0 truncate">{item.project.label}</span>
+              <span className="min-w-0 flex-1 truncate text-right text-[11.5px] text-[var(--fg-muted)]">{item.project.cwd}</span>
+            </button>
+          ))}
+        </section>
+      )}
     </div>
   )
   return createPortal(popup, document.body)
