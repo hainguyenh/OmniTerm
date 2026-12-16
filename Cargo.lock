@@ -6715,7 +6715,7 @@ dependencies = [
 
 [[package]]
 name = "omniterm"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "blake3",
  "dashmap",
@@ -6773,7 +6773,7 @@ dependencies = [
 
 [[package]]
 name = "omniterm-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "dunce",
  "log",
@@ -6787,7 +6787,7 @@ dependencies = [
 
 [[package]]
 name = "omniterm-protocol"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde",
  "serde_json",

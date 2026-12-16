@@ -34,6 +34,7 @@ Assemble the install-free package: the executable and the resource folders it lo
 
 .DESCRIPTION
 Emits <Destination>\<ArchiveName> plus a .sha256 sidecar, staged through <Destination>\portable.
+SkipExecutable omits the separate EXE and its sidecar, never the EXE inside the archive.
 The resource folders mirror `bundle.resources` in src-tauri/tauri.conf.json: an unbundled build
 resolves its resource directory next to the executable, so the portable layout must match it.
 Returns the archive path.
@@ -43,7 +44,8 @@ function New-PortablePackage {
     [Parameter(Mandatory)][string]$RepoRoot,
     [Parameter(Mandatory)][string]$Destination,
     [string]$BuildProfile = 'release',
-    [string]$ArchiveName = 'OmniTerm-portable.zip'
+    [string]$ArchiveName = 'OmniTerm-portable.zip',
+    [switch]$SkipExecutable
   )
 
   $buildRoot = Join-Path $RepoRoot "target\$BuildProfile"
@@ -82,7 +84,7 @@ store settings and application data in the normal Windows user profile.
   Write-Sha256Sidecar $archive
 
   $exeName = $ArchiveName -replace '\.zip$', '.exe'
-  if ($exeName -ne $ArchiveName) {
+  if (-not $SkipExecutable -and $exeName -ne $ArchiveName) {
     $portableExe = Join-Path $Destination $exeName
     Copy-Item -LiteralPath (Join-Path $portable 'OmniTerm.exe') -Destination $portableExe -Force
     Write-Sha256Sidecar $portableExe
