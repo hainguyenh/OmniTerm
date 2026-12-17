@@ -1,5 +1,6 @@
 //! Named configurations for native wrapper sessions. The IPC sees an alias, while
 //! the resolved directory stays in the persisted task environment.
+mod create;
 use crate::{AgentChatProfile, AgentSource, provider::ProviderSpec};
 use ide_core::{IdeError, IdeResult, process::host_var_os};
 use std::{collections::BTreeMap, path::Path};

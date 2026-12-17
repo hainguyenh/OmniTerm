@@ -132,6 +132,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
         agent::agent_commands,
         agent::agent_entries,
         agent::list_agent_chat_profiles,
+        agent::create_claude_profile,
         agent::agent_create,
         agent::agent_external_sessions,
         agent::agent_import_session,

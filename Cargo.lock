@@ -4244,6 +4244,7 @@ dependencies = [
  "ide-vfs",
  "omniterm-core",
  "parking_lot",
+ "rustix",
  "serde",
  "serde_json",
  "specta",

@@ -2,6 +2,13 @@ import { useEffect, useState } from "react";
 import type { AgentChatProfile } from "@/bindings";
 import { call, commands, isTauri } from "@/platform/ipc";
 
+const CHANGED = "omniterm:chat-profiles-changed";
+
+/** Invalidate all local pickers after a successful create, even if a previous scan is in flight. */
+export function refreshChatProfiles(): void {
+  window.dispatchEvent(new Event(CHANGED));
+}
+
 let pending: Promise<AgentChatProfile[]> | undefined;
 
 /** Only the native wrapper registry can say which profiles are safe to start. */
@@ -34,9 +41,11 @@ export function useChatProfiles(): readonly AgentChatProfile[] {
     const onFocus = () => refresh(true);
     refresh();
     window.addEventListener("focus", onFocus);
+    window.addEventListener(CHANGED, onFocus);
     return () => {
       revision++;
       window.removeEventListener("focus", onFocus);
+      window.removeEventListener(CHANGED, onFocus);
     };
   }, []);
   return profiles;

@@ -13,7 +13,7 @@ last_verified_at: "2026-12-16T20:14:27+00:00"
 last_verified_code_commit: "dee8a2d993f940ded7283c708fa4bba4cdd7cee6"
 last_source_change_commit: "fddf984a47ada4c5c0fffa0c392e270220c3d1e7"
 last_source_change_at: "2026-12-16T13:09:41+07:00"
-source_fingerprint: "sha256:0bfeec0fa47511938d022fb68662594525106cb058770117927919e63ddef122"
+source_fingerprint: "sha256:73f3cacef494303f6d28590e8e79eb06eaef818fc6b17f05a097ce1c556fec5e"
 ---
 
 # Manual desktop packages and version checks

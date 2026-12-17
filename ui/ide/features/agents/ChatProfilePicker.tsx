@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { ClaudeProfileCreator } from "./ClaudeProfileCreator";
 import type { AgentChatProfile } from "@/bindings";
 import { useTx } from "@/platform/i18n";
 import { Select, type SelectOption } from "@/ui";
@@ -11,16 +13,20 @@ interface Props {
   terminals?: readonly ClaudeProfileChoice[];
   profileId?: string | null;
   profileBindingKey?: string | null;
+  canCreate?: boolean;
   disabled: boolean;
   onChange: (selection: ChatProfileSelection | null) => void;
 }
 
+const CREATE = "create-profile";
 const DEFAULT = "";
 const UNAVAILABLE = "unavailable";
 
 /** Only a draft can change account. A missing or rebound profile never masquerades as the default. */
-export function ChatProfilePicker({ provider, profiles, terminals = [], profileId, profileBindingKey, disabled, onChange }: Props) {
+export function ChatProfilePicker({ provider, profiles, terminals = [], profileId, profileBindingKey, disabled, canCreate, onChange }: Props) {
   const tx = useTx();
+  const [creating, setCreating] = useState(false);
+  const allowCreation = provider === "claude" && canCreate;
   const choices = wrapperProfileChoices(provider, profiles, terminals, tx);
   if (provider !== "claude" && !choices.length && profileId == null) return null;
   const selected = choices.find((choice) => choice.kind === "profile"
@@ -28,6 +34,7 @@ export function ChatProfilePicker({ provider, profiles, terminals = [], profileI
   // Values are stable across a refresh, and only verified native bindings are selectable.
   const options: SelectOption[] = [
     { value: DEFAULT, label: "Default profile" },
+    ...(allowCreation ? [{ value: CREATE, label: "Create Claude profile…" }] : []),
     ...choices.map((choice) => ({
       value: choice.key,
       label: choice.label,
@@ -39,19 +46,29 @@ export function ChatProfilePicker({ provider, profiles, terminals = [], profileI
     options.push({ value: UNAVAILABLE, label: "Unavailable profile", disabled: true });
   }
   return (
-    <Select
-      variant="ghost"
-      aria-label="Chat profile"
-      value={profileId == null ? DEFAULT : selected?.key ?? UNAVAILABLE}
-      options={options}
-      disabled={disabled}
-      onChange={(value) => {
-        if (value === DEFAULT) onChange(null);
-        else {
-          const option = choices.find((choice) => choice.key === value);
-          if (option?.kind === "profile") onChange(option.selection);
-        }
-      }}
-    />
+    <>
+      <Select
+        variant="ghost"
+        aria-label="Chat profile"
+        value={profileId == null ? DEFAULT : selected?.key ?? UNAVAILABLE}
+        options={options}
+        disabled={disabled}
+        onChange={(value) => {
+          if (value === CREATE && allowCreation) setCreating(true);
+          else if (value === DEFAULT) onChange(null);
+          else {
+            const option = choices.find((choice) => choice.key === value);
+            if (option?.kind === "profile") onChange(option.selection);
+          }
+        }}
+      />
+      {creating && allowCreation && !disabled && (
+        <ClaudeProfileCreator
+          profiles={profiles}
+          onClose={() => setCreating(false)}
+          onUse={(profile) => { setCreating(false); onChange(profile); }}
+        />
+      )}
+    </>
   );
 }

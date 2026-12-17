@@ -178,6 +178,29 @@ pub async fn list_agent_chat_profiles(window: Window, state: State<'_, AppState>
     agent::chat_profiles(&state.host, window.label()).await
 }
 
+// Desktop only: deliberately not registered on the remote RPC dispatcher.
+#[tauri::command]
+#[specta::specta]
+pub async fn create_claude_profile(
+    window: Window,
+    state: State<'_, AppState>,
+    name: String,
+    source_id: Option<String>,
+    source_binding_key: Option<String>,
+) -> IdeResult<AgentChatProfile> {
+    if state.remote_dev.get(AppState::owner_window(window.label())).is_some() {
+        return Err(ide_core::IdeError::invalid("Create profiles in a local window."));
+    }
+    let project = state.host.project(window.label())?;
+    state
+        .host
+        .blocking(move || {
+            project.require_trust()?;
+            project.agents.create_claude_profile(&name, source_id.as_deref(), source_binding_key.as_deref())
+        })
+        .await
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn agent_create(

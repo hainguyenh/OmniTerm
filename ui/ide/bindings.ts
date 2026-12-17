@@ -171,6 +171,7 @@ export const commands = {
 	/**  Entries of `task`'s conversation, or of its subagent `subagent`'s. */
 	agentEntries: (task: string, subagent: string | null) => typedError<AgentEntry[], IdeError>(__TAURI_INVOKE("agent_entries", { task, subagent })),
 	listAgentChatProfiles: () => typedError<AgentChatProfile[], IdeError>(__TAURI_INVOKE("list_agent_chat_profiles")),
+	createClaudeProfile: (name: string, sourceId: string | null, sourceBindingKey: string | null) => typedError<AgentChatProfile, IdeError>(__TAURI_INVOKE("create_claude_profile", { name, sourceId, sourceBindingKey })),
 	agentCreate: (request: NewAgentTask, profileId: string | null, profileBindingKey: string | null) => typedError<AgentTask, IdeError>(__TAURI_INVOKE("agent_create", { request, profileId, profileBindingKey })),
 	/**  Sessions on this machine that no task holds yet, newest first (#312). */
 	agentExternalSessions: () => typedError<ExternalSession[], IdeError>(__TAURI_INVOKE("agent_external_sessions")),

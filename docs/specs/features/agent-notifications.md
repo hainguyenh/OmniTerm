@@ -13,7 +13,7 @@ last_verified_at: "2026-12-16T20:14:27+00:00"
 last_verified_code_commit: "dee8a2d993f940ded7283c708fa4bba4cdd7cee6"
 last_source_change_commit: "e4fbd6ae4d2c07f109909de0c078e3ea5e5dd287"
 last_source_change_at: "2026-12-16T10:25:23Z"
-source_fingerprint: "sha256:0ac74891102a724e802a5d267195196234c98c5755161f3d6c18b755215a7da5"
+source_fingerprint: "sha256:2ef956956068444f990ac8af3babb87f20e061156bbfe9d689cd9aad6d5175b9"
 ---
 
 # Agent completion and input alerts

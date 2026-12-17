@@ -4,7 +4,7 @@ OmniTerm is a desktop terminal, connection manager and IDE. This map covers the 
 
 ## Agent sessions
 
-- [Launch an agent, select a profile and reopen work](workflows/agent-start.md) – Follow AI Session and New Task through the project picker, named Claude profiles, history and worktree selection.
+- [Launch an agent, select a profile and reopen work](workflows/agent-start.md) – Start a task, create or select a local Claude profile, reopen history or choose a worktree.
 - [Agent completion and input alerts](features/agent-notifications.md) – Choose which chat and terminal events should get your attention.
 - [Chat attachments and path links](workflows/chat-paths.md) – Find files with `@`, reveal folders in Explorer and open a transcript path in an editor.
 - [Context budget, quota readings and suspension](features/session-usage.md) – Find effective Claude context, 5H and 7D indicators, compaction and dispatch holds in native events and the wrapper.

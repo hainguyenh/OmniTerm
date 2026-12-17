@@ -1,0 +1,42 @@
+.form, .field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.form {
+  gap: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  color: var(--fg-muted);
+  font-size: var(--fs-small);
+}
+
+.command {
+  background: var(--bg-editor);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px;
+  user-select: text;
+}
+
+.copy {
+  align-self: flex-start;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.copy:hover {
+  text-decoration: underline;
+}
+
+.error {
+  color: var(--danger);
+}

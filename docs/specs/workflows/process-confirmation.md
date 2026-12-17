@@ -13,7 +13,7 @@ last_verified_at: "2026-12-16T20:14:27+00:00"
 last_verified_code_commit: "dee8a2d993f940ded7283c708fa4bba4cdd7cee6"
 last_source_change_commit: "e4fbd6ae4d2c07f109909de0c078e3ea5e5dd287"
 last_source_change_at: "2026-12-16T10:25:23Z"
-source_fingerprint: "sha256:651eb1ea09d8f054e26dd30fb5cda14cd4fc3666d5483a1a1bc494f79d567d02"
+source_fingerprint: "sha256:59143e8d8462a593702918964acbad049cfb407e037d93a9b980ad6752181855"
 ---
 
 # Confirming a stop or interrupt

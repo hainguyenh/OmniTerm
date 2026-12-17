@@ -11,7 +11,8 @@ import { ADD_AGENT, providerOptions } from "../providerOptions";
 const { openInput, confirm, create, profiles, agentProbe, agentProviders } = vi.hoisted(() => ({
   openInput: vi.fn(), confirm: vi.fn(), create: vi.fn(), profiles: vi.fn(), agentProbe: vi.fn(), agentProviders: vi.fn(),
 }));
-vi.mock("../chatProfiles", () => ({ useChatProfiles: profiles }));
+const creator = vi.hoisted(() => ({ desktop: false, make: vi.fn(), refresh: vi.fn() }));
+vi.mock("../chatProfiles", () => ({ useChatProfiles: profiles, refreshChatProfiles: creator.refresh }));
 vi.mock("@/workbench/contributions", async (original) => ({
   ...(await original<typeof import("@/workbench/contributions")>()),
   editorService: () => ({ openInput }),
@@ -19,8 +20,12 @@ vi.mock("@/workbench/contributions", async (original) => ({
 vi.mock("@/workbench/messages", async (original) => ({
   ...(await original<typeof import("@/workbench/messages")>()), confirm,
 }));
+vi.mock("@tauri-apps/api/webview", () => ({
+  getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
+}));
 vi.mock("@/platform/ipc", async (original) => ({
   ...(await original<typeof import("@/platform/ipc")>()),
+  isTauri: () => creator.desktop,
   call: async (result: unknown) => result,
   commands: {
     agentProviders,
@@ -29,6 +34,8 @@ vi.mock("@/platform/ipc", async (original) => ({
     vcsBranchInfo: (root: string) => ({ head: root === "/a/app" ? "main" : "dev" }),
     vcsBranches: () => ["main", "feature", "dev"].map((name) => ({ name, remote: false })),
     agentCreate: create,
+    agentCommands: async () => [],
+    createClaudeProfile: creator.make,
     fsResolveAgentPath: (_id: string, cwd: string) => [cwd, "dir"],
   },
 }));
@@ -43,6 +50,7 @@ function task(id: string, title: string, root: string, updatedMs: number | null,
 
 beforeEach(() => {
   vi.clearAllMocks();
+  creator.desktop = false;
   agentProbe.mockReset().mockImplementation((provider: string) => ({ provider, defaultProfileVerified: true }));
   agentProviders.mockReset().mockReturnValue(["claude", "codex", "copilot"].map((id) => ({
     id, name: id === "claude" ? "Claude" : id === "codex" ? "Codex" : "GitHub Copilot",
@@ -499,4 +507,34 @@ it.each(["provider", "profile binding", "folder"] as const)("cancels an effort d
   expect(useAgents.getState().draft.thoughtLevels ?? {}).toEqual({});
   fireEvent.click(screen.getByRole("button", { name: "high" }));
   expect(useAgents.getState().draft.thoughtLevels).toEqual({ "same-model": { effort: "high" } });
+});
+
+it("creates a local Claude profile from Home without starting a task or bypassing draft confirmation", async () => {
+  creator.desktop = true;
+  const fresh = { agent: "claude", profileId: "claude-local", profileBindingKey: "binding", displayName: "claude-local" };
+  creator.make.mockResolvedValueOnce(fresh);
+  creator.refresh.mockImplementationOnce(() => profiles.mockReturnValue([fresh]));
+  confirm.mockResolvedValueOnce(true);
+  const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(200);
+  try {
+    const { rerender } = render(<HomeEditor />);
+    fireEvent.click(await screen.findByRole("button", { name: "Chat profile" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Create Claude profile…" }));
+    fireEvent.change(await screen.findByRole("textbox", { name: "Profile name" }), { target: { value: "local" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create profile" }));
+    expect(creator.make).toHaveBeenCalledExactlyOnceWith("local", null, null);
+    const use = await screen.findByRole("button", { name: "Use profile" });
+    expect(useAgents.getState().draft.profileId ?? null).toBeNull();
+    expect(confirm).not.toHaveBeenCalled();
+    rerender(<HomeEditor />);
+    await waitFor(() => expect(use).toBeEnabled());
+    fireEvent.click(use);
+    await waitFor(() => expect(useAgents.getState().draft).toMatchObject({ profileId: "claude-local", profileBindingKey: "binding" }));
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(useAgents.getState().composers.get(HOME)?.text).toBe("Draft");
+    expect(create).not.toHaveBeenCalled();
+  } finally {
+    height.mockRestore();
+    creator.desktop = false;
+  }
 });

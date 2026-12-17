@@ -3,7 +3,8 @@ import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
 import type { AgentProbe, AgentProvider, AgentTask, Branch } from "@/bindings";
 import { executeAction } from "@/platform/actions";
-import { call, commands } from "@/platform/ipc";
+import { call, commands, isTauri } from "@/platform/ipc";
+import { useRemote } from "@/platform/remote";
 import { useTx, useTxTemplate } from "@/platform/i18n";
 import { basename, useProject } from "@/platform/project";
 import { Select, T, Toggle, type SelectOption } from "@/ui";
@@ -81,6 +82,7 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
     };
   }, [root, project?.workspace]);
 
+  const remote = useRemote((s) => s.session);
   const profiles = useChatProfiles();
   const terminals = useClaudeProfiles(draft.provider === "claude");
   const profileReady = draft.profileId == null
@@ -323,6 +325,8 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
                 onChange={(id) => void chooseProvider(id)}
               />
               <ChatProfilePicker
+                key={JSON.stringify([root, draft.provider, draft.profileId, draft.profileBindingKey, !!remote])}
+                canCreate={isTauri() && !remote && project?.trusted === true && provider?.installed === true}
                 provider={draft.provider}
                 profiles={profiles}
                 terminals={terminals}

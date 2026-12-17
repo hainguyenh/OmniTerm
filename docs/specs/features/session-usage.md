@@ -13,7 +13,7 @@ last_verified_at: "2026-12-16T20:14:27+00:00"
 last_verified_code_commit: "dee8a2d993f940ded7283c708fa4bba4cdd7cee6"
 last_source_change_commit: "e4fbd6ae4d2c07f109909de0c078e3ea5e5dd287"
 last_source_change_at: "2026-12-16T10:25:23Z"
-source_fingerprint: "sha256:5562477fcd1e29cf0cc0a5e58bfe8760c35b98f21d6a9c72b923cb4492a311ac"
+source_fingerprint: "sha256:768051a7d95e8965e79f78e55b00d59dd88035fc65316313d2a69cc31a453155"
 ---
 
 # Context budget, quota readings and suspension
