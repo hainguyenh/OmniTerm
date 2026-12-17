@@ -25,7 +25,7 @@ export default function CtrlCHint({ trigger }: CtrlCHintProps) {
       data-ctrlc-hint
       className="pointer-events-none absolute bottom-2 right-3 z-10 rounded-md border border-theme-border bg-theme-sidebar px-2 py-1 text-xs text-theme-dim shadow-md"
     >
-      Press Ctrl+C again to close the session
+      Press Ctrl+C again to confirm closing the session
     </div>
   )
 }

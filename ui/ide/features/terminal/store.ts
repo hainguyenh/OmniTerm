@@ -5,10 +5,9 @@
  */
 import { create } from "zustand";
 import { setContext } from "@/platform/context";
-import { t } from "@/platform/i18n";
+import { confirmProcessStop } from "@/platform/confirmProcessStop";
 import { basename } from "@/platform/project";
 import { workflowSettings } from "@/platform/workflowSettings";
-import { confirm } from "@/workbench/messages";
 import { readStored, writeStored, type StoredTerminals } from "./persist";
 import { TerminalSession, type SessionOptions, type SessionSnapshot } from "./session";
 
@@ -249,11 +248,7 @@ export function closeTab(id: string) {
 export async function confirmEndSessions(keys: readonly string[], name: string): Promise<boolean> {
   const busy = await Promise.all(keys.map((k) => sessions.get(k)?.isBusy() ?? false));
   if (!busy.some(Boolean)) return true;
-  return confirm({
-    title: t("terminal.close.title", { name }),
-    message: t("terminal.close.message", { name }),
-    ok: t("terminal.close.terminate"),
-  });
+  return confirmProcessStop("terminal", name);
 }
 
 /** User-initiated Close Tab: confirms first when a command is running. Resolves true if closed. */

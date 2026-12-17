@@ -2,6 +2,7 @@ import SessionsPanel, { type SessionsPanelChrome } from '../components/SessionsP
 import { IconButton } from '../ide/ui'
 import { isAllScope, useSelectedWorkspace, useWorkspaceStore } from '../platform/workspaceStore'
 
+import { FOCUSED_TERMINAL_HINT, toggleQuickStart } from './sessions/focusedTerminal'
 import { useSessionCleanup } from './sessions/sessionCleanupStore'
 import { useTempCleanup } from './tempCleanup/tempCleanupStore'
 import { useShellPanels } from './shellPanelsStore'
@@ -39,11 +40,12 @@ export function SessionsHeaderActions() {
       )}
       <IconButton
         icon="plus"
-        title="New Session…"
+        title={`New Session… · ${FOCUSED_TERMINAL_HINT}`}
+        aria-label="New Session…"
         size="small"
         aria-expanded={quickStartOpen}
         className={quickStartOpen ? 'active' : ''}
-        onClick={() => setQuickStartOpen(!quickStartOpen)}
+        onClick={event => toggleQuickStart(event, quickStartOpen, setQuickStartOpen)}
         data-feature="p2.sessions.addProject"
       />
       <IconButton

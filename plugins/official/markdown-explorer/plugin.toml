@@ -1,0 +1,9 @@
+id = "omniterm.markdown-explorer"
+name = "Markdown Explorer"
+version = "0.1.0"
+description = "An offline Markdown reading layout with a document outline. Disable to return to the standard preview."
+categories = ["tools"]
+homepage = "https://github.com/the-long-ride/markdown-explorer"
+authors = ["OmniTerm contributors"]
+license = "Apache-2.0"
+engines.omniterm = "^1.0"

@@ -12,6 +12,7 @@ use rayon::prelude::*;
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -25,7 +26,8 @@ pub(crate) enum Job {
     Changed(Vec<PathBuf>),
     Removed(Vec<PathBuf>),
     SaveRecent,
-    /// The roots or excludes changed: scan again (unchanged files are kept).
+    /// A scope change must remove newly excluded hits even if its scan is stopped.
+    ScopeChanged,
     Rescan,
     IgnoreRules(Vec<PathBuf>),
     /// File types changed: re-parse the indexed files whose language under the
@@ -33,11 +35,19 @@ pub(crate) enum Job {
     Reparse(std::sync::Arc<LanguageRegistry>),
 }
 
+#[derive(Clone, Copy)]
+enum Scan<'a> {
+    Initial,
+    Rescan { scope_changed: bool },
+    IgnoreRules(&'a [PathBuf]),
+}
+
 #[derive(Default)]
 struct Queue {
     jobs: VecDeque<Job>,
     busy: bool,
     started: bool,
+    scan_task: Option<TaskId>,
 }
 
 pub(crate) struct Shared {
@@ -53,7 +63,7 @@ pub(crate) struct Shared {
     pub cancelled: AtomicBool,
     /// Stops the scan in progress: the user cancelled it, or the project closed. Unlike
     /// `cancelled`, a new scan clears it, so a cancelled scan can be started again.
-    scan_stop: std::sync::Arc<AtomicBool>,
+    scan_stop: AtomicBool,
     /// Waiting for `release` before the first load and scan ([`IndexOptions::held`]).
     held: AtomicBool,
     /// Files whose content was (re)read and parsed; observability for tests.
@@ -100,7 +110,7 @@ impl Shared {
             stores,
             indexing: AtomicBool::new(!options.held),
             cancelled: AtomicBool::new(false),
-            scan_stop: std::sync::Arc::default(),
+            scan_stop: AtomicBool::new(false),
             held: AtomicBool::new(options.held),
             parsed: Default::default(),
             queue: Mutex::default(),
@@ -152,9 +162,9 @@ impl Shared {
     }
 
     pub(crate) fn cancel(&self) {
+        let _q = self.queue.lock();
         self.cancelled.store(true, Ordering::SeqCst);
         self.scan_stop.store(true, Ordering::SeqCst);
-        let _q = self.queue.lock();
         self.wake.notify_all();
         self.idle.notify_all();
     }
@@ -166,7 +176,16 @@ impl Shared {
     /// Stops the scan in progress (the user's "cancel" on the Indexing task). What it indexed
     /// so far is kept; files it did not reach are picked up by the next scan.
     pub(crate) fn stop_scan(&self) {
-        self.scan_stop.store(true, Ordering::SeqCst);
+        self.request_stop(None);
+    }
+
+    fn request_stop(&self, task: Option<TaskId>) {
+        let q = self.queue.lock();
+        // A callback racing the end of its task must not cancel a newer scan.
+        if self.indexing.load(Ordering::SeqCst) && (task.is_none() || task == q.scan_task) {
+            self.scan_stop.store(true, Ordering::SeqCst);
+            self.wake.notify_all();
+        }
     }
 
     fn scan_stopped(&self) -> bool {
@@ -181,7 +200,7 @@ impl Shared {
         }
     }
 
-    /// Sleeps for the scan delay; closing the project ends it early. Jobs queued
+    /// Sleeps for the scan delay; stopping or closing ends it early. Jobs queued
     /// meanwhile wait for the scan.
     fn wait_scan_delay(&self) {
         if self.scan_delay.is_zero() {
@@ -189,7 +208,7 @@ impl Shared {
         }
         let deadline = Instant::now() + self.scan_delay;
         let mut q = self.queue.lock();
-        while !self.is_cancelled() && !self.wake.wait_until(&mut q, deadline).timed_out() {}
+        while !self.scan_stopped() && !self.wake.wait_until(&mut q, deadline).timed_out() {}
     }
 
     fn extracts_symbols(&self, lang: &LanguageId) -> bool {
@@ -217,13 +236,14 @@ impl Shared {
             let d = self.data.read();
             (d.file_count, d.symbol_count)
         };
-        self.sink.emit(IdeEvent::IndexState { indexing: self.indexing.load(Ordering::SeqCst), files, symbols });
+        let task = self.queue.lock().scan_task;
+        self.sink.emit(IdeEvent::IndexState { indexing: self.indexing.load(Ordering::SeqCst), files, symbols, task });
     }
 
     // ---------------------------------------------------------------- thread
 
     /// `scan`: load the persisted index and scan the roots before serving updates.
-    pub(crate) fn run(&self, scan: bool) {
+    pub(crate) fn run(self: &Arc<Self>, scan: bool) {
         {
             let mut q = self.queue.lock();
             q.busy = true;
@@ -240,12 +260,9 @@ impl Shared {
                 return;
             }
             self.queue.lock().busy = true;
-            self.emit_state();
         }
         if scan {
-            self.load_persisted();
-            self.wait_scan_delay();
-            self.full_scan();
+            self.scan(Scan::Initial);
         } else {
             self.indexing.store(false, Ordering::SeqCst);
         }
@@ -327,41 +344,47 @@ impl Shared {
         added
     }
 
-    /// A cancelled scan (project closed) still ends its progress task and the indexing state.
+    /// Stopping a scan keeps its completed work, without reporting 100% progress.
     fn end_scan(&self, task: TaskId) {
         if !self.is_cancelled() {
-            // Stopped by the user: keep what was indexed for the next start.
             self.flush();
         }
-        self.indexing.store(false, Ordering::SeqCst);
+        {
+            let mut q = self.queue.lock();
+            q.scan_task = None;
+            self.indexing.store(false, Ordering::SeqCst);
+        }
         self.sink.emit(IdeEvent::Task {
             id: task,
             title: "Indexing".into(),
             message: None,
-            fraction: None,
+            fraction: (!self.scan_stopped()).then_some(1.0),
             done: true,
             cancellable: false,
         });
         self.emit_state();
     }
 
-    fn full_scan(&self) {
-        self.scan(None);
-    }
-
-    fn scan(&self, dirs: Option<&[PathBuf]>) {
-        let started = Instant::now();
-        if self.is_cancelled() {
-            return;
-        }
-        self.scan_stop.store(false, Ordering::SeqCst);
-        self.indexing.store(true, Ordering::SeqCst);
-        self.emit_state();
+    fn scan(self: &Arc<Self>, scan: Scan<'_>) {
         let task = TaskId::next();
+        {
+            let mut q = self.queue.lock();
+            if self.is_cancelled() {
+                return;
+            }
+            // An initial scan is already marked active at open/release. Keep a
+            // stop requested before this worker woke; only a later scan resets it.
+            if !matches!(scan, Scan::Initial) {
+                self.scan_stop.store(false, Ordering::SeqCst);
+            }
+            q.scan_task = Some(task);
+            self.indexing.store(true, Ordering::SeqCst);
+        }
         let _cancel = {
-            let stop = self.scan_stop.clone();
-            ide_core::task::on_cancel(task, move || stop.store(true, Ordering::SeqCst))
+            let shared = self.clone();
+            ide_core::task::on_cancel(task, move || shared.request_stop(Some(task)))
         };
+        self.emit_state();
         self.sink.emit(IdeEvent::Task {
             id: task,
             title: "Indexing".into(),
@@ -371,6 +394,36 @@ impl Shared {
             cancellable: true,
         });
 
+        self.scan_files(task, scan);
+        if self.scan_stopped() && !self.is_cancelled() && matches!(scan, Scan::Rescan { scope_changed: true }) {
+            // Cancelling the walk skips stale-file detection. Apply the new scope
+            // to existing hits without reading files or restarting the scan.
+            let filter = self.filter();
+            let gone: Vec<_> = self.data.read().paths().filter(|p| filter.is_excluded(p, false)).cloned().collect();
+            let mut data = self.data.write();
+            for path in gone {
+                data.remove(&path);
+            }
+        }
+        self.end_scan(task);
+    }
+
+    fn scan_files(&self, task: TaskId, scan: Scan<'_>) {
+        let started = Instant::now();
+        let dirs = match scan {
+            Scan::Initial => {
+                self.load_persisted();
+                self.wait_scan_delay();
+                None
+            }
+            Scan::Rescan { .. } => {
+                // A content root that entered the scope starts from its existing store.
+                let filter = self.filter();
+                self.insert_loaded(&filter, self.stores.load_folders(&filter));
+                None
+            }
+            Scan::IgnoreRules(dirs) => Some(dirs),
+        };
         let filter = self.filter();
         let mut found = Vec::new();
         let roots: Vec<&Path> = match dirs {
@@ -378,10 +431,13 @@ impl Shared {
             None => filter.roots().collect(),
         };
         for root in roots {
+            if self.scan_stopped() {
+                return;
+            }
             found.extend(filter.walk(root, &self.scan_stop));
         }
         if self.scan_stopped() {
-            return self.end_scan(task);
+            return;
         }
         let seen: HashSet<&Path> = found.iter().map(|f| f.path.as_path()).collect();
         let (todo, stale): (Vec<&Found>, Vec<PathBuf>) = {
@@ -395,6 +451,9 @@ impl Shared {
                 .collect();
             (todo, stale)
         };
+        if self.scan_stopped() {
+            return;
+        }
         if !stale.is_empty() {
             let mut d = self.data.write();
             for path in &stale {
@@ -408,9 +467,12 @@ impl Shared {
         let mut last_progress = Instant::now();
         for chunk in todo.chunks(CHUNK) {
             if self.scan_stopped() {
-                return self.end_scan(task);
+                return;
             }
-            self.index_files(chunk.iter().copied(), false);
+            self.index_files(chunk.iter().copied(), false, &self.scan_stop);
+            if self.scan_stopped() {
+                return;
+            }
             done += chunk.len();
             if last_progress.elapsed() >= PROGRESS_EVERY {
                 last_progress = Instant::now();
@@ -424,17 +486,6 @@ impl Shared {
                 });
             }
         }
-        self.flush();
-        self.indexing.store(false, Ordering::SeqCst);
-        self.sink.emit(IdeEvent::Task {
-            id: task,
-            title: "Indexing".into(),
-            message: None,
-            fraction: Some(1.0),
-            done: true,
-            cancellable: false,
-        });
-        self.emit_state();
         let d = self.data.read();
         tracing::info!(
             "indexed {} files ({} parsed, {} symbols) in {:?}",
@@ -447,16 +498,15 @@ impl Shared {
 
     /// Extracts records in parallel, then publishes them to memory and disk.
     /// `force` re-parses files whose content is unchanged (their language changed).
-    fn index_files<'a>(&self, files: impl Iterator<Item = &'a Found>, force: bool) {
+    /// Only scans stop at a user's request; watcher jobs stop only when the project closes.
+    fn index_files<'a>(&self, files: impl Iterator<Item = &'a Found>, force: bool, stop: &AtomicBool) {
         let files: Vec<&Found> = files.collect();
         let filter = self.filter();
         let extracted: Vec<(String, FileRecord, PathBuf)> = self.in_pool(|| {
             files
                 .par_iter()
                 .filter_map(|f| {
-                    // Not `scan_stopped`: a scan the user stopped earlier must not drop the
-                    // watcher's updates; a stopped scan ends at its next chunk.
-                    if self.is_cancelled() {
+                    if stop.load(Ordering::Relaxed) {
                         return None;
                     }
                     let rel = filter.rel(&f.path)?;
@@ -536,11 +586,12 @@ impl Shared {
         Extracted::New(rec)
     }
 
-    fn process(&self, jobs: Vec<Job>) {
+    fn process(self: &Arc<Self>, jobs: Vec<Job>) {
         let mut changed: Vec<PathBuf> = Vec::new();
         let mut removed: Vec<PathBuf> = Vec::new();
         let mut save_recent = false;
         let mut rescan = false;
+        let mut scope_changed = false;
         let mut rule_dirs = Vec::new();
         let mut reparse: Vec<std::sync::Arc<LanguageRegistry>> = Vec::new();
         for job in jobs {
@@ -549,10 +600,12 @@ impl Shared {
                 Job::Removed(p) => removed.extend(p),
                 Job::SaveRecent => save_recent = true,
                 Job::Rescan => rescan = true,
+                Job::ScopeChanged => scope_changed = true,
                 Job::IgnoreRules(dirs) => rule_dirs.extend(dirs),
                 Job::Reparse(before) => reparse.push(before),
             }
         }
+        let rescan = rescan || scope_changed;
         if !rule_dirs.is_empty() {
             {
                 let mut filter = self.filter.write();
@@ -567,19 +620,14 @@ impl Shared {
                 }
             }
             if !rescan {
-                self.scan(Some(&roots));
+                self.scan(Scan::IgnoreRules(&roots));
                 changed.retain(|p| !roots.iter().any(|root| p.starts_with(root)));
                 removed.retain(|p| !roots.iter().any(|root| p.starts_with(root)));
             }
         }
         if rescan {
-            // A content root that entered the scope starts from what its store already holds,
-            // indexed by this or any other project.
-            let filter = self.filter();
-            let records = self.stores.load_folders(&filter);
-            self.insert_loaded(&filter, records);
             // The scan also picks up whatever `changed` / `removed` reported.
-            self.full_scan();
+            self.scan(Scan::Rescan { scope_changed });
             changed.clear();
             removed.clear();
         }
@@ -641,7 +689,7 @@ impl Shared {
                 if self.is_cancelled() {
                     return;
                 }
-                self.index_files(chunk.iter(), false);
+                self.index_files(chunk.iter(), false, &self.cancelled);
             }
         }
         for before in reparse {
@@ -661,7 +709,7 @@ impl Shared {
                     if self.is_cancelled() {
                         return;
                     }
-                    self.index_files(chunk.iter(), true);
+                    self.index_files(chunk.iter(), true, &self.cancelled);
                 }
             }
         }

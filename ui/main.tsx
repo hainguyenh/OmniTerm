@@ -10,6 +10,7 @@ import { guardExternalLinks } from './utils/externalLinkGuard'
 import { auxiliaryWindow } from './ide/platform/auxWindow'
 import './ide/styles/global.css'
 import './index.css'
+import './terminalPaper.css'
 
 // A packaged (release or portable) build reports nothing about itself. App code routes diagnostics
 // through `diag` (no-ops there), but dependencies write to the console directly, so the console is

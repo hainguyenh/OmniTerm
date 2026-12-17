@@ -58,12 +58,12 @@ export async function claudeProfilesForMenu(waitMs = FIRST_SCAN_WAIT_MS): Promis
   return currentClaudeProfiles()
 }
 
-/** The profiles as a hook; scans once when the component mounts. */
-export function useClaudeProfiles(): ClaudeProfileChoice[] {
+/** The profiles as a hook; scans on mount or when a caller starts offering Claude choices. */
+export function useClaudeProfiles(enabled = true): readonly ClaudeProfileChoice[] {
   const choices = useClaudeProfileStore((state) => state.choices)
   useEffect(() => {
-    void refreshClaudeProfiles()
-  }, [])
+    if (enabled) void refreshClaudeProfiles()
+  }, [enabled])
   return choices
 }
 

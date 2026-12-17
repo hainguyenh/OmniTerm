@@ -5,12 +5,13 @@ import { removeStoredSession, setSessionBookmarked, type StoredAgentSession } fr
 import type { SessionGroup, SessionNode, SessionSection } from '../utils/sessionsTree'
 import { resumeCommandFor } from '../utils/storedSessionResume'
 import { sessionDisplayName } from '../utils/sessionDisplayName'
+import { loadChatProfiles } from '../ide/features/agents/chatProfiles'
 import { showContextMenu } from '../ide/ui/Menu'
 import type { QuickStartProject } from '../utils/sessionQuickStart'
 import { useWorkspaceStore } from '../platform/workspaceStore'
 import { workspaceMenuItems } from '../workbench/titlebar/workspaceMenu'
 import { claudeProfilesForMenu, refreshClaudeProfiles } from '../utils/useClaudeProfiles'
-import { claudeProfileMenuItems, projectStartMenuItems } from '../workbench/sessions/sessionRowMenu'
+import { projectStartMenuItems } from '../workbench/sessions/sessionRowMenu'
 import { useTerminalDock } from '../workbench/terminalDock/terminalDockStore'
 import { SessionLiveRow } from './SessionLiveRow'
 import { Tooltip } from './Tooltip'
@@ -73,40 +74,6 @@ function StoredRow({ node, session, onResume, indent }: { node: SessionNode; ses
   )
 }
 
-/** An unfolded project without sessions says so, shows where it is and starts one in a click. */
-function EmptyProjectRow({ group, indent, project, onStart }: {
-  group: SessionGroup
-  indent: string
-  project: QuickStartProject | null
-  onStart: RowsProps['onStart']
-}) {
-  return (
-    <div className={`flex items-center gap-2 ${indent} pr-2 py-1 text-[11px] text-theme-dim`} data-testid="session-group-empty">
-      <span className="truncate flex-1" title={group.cwd ?? group.label}>
-        No sessions{group.cwd ? ` · ${group.cwd}` : ''}
-      </span>
-      {project && onStart && (
-        <>
-          <button type="button" className="rounded px-1 hover:text-theme-fg hover:bg-[var(--theme-hover-bg)]" onClick={() => onStart(project, null)}>Terminal</button>
-          <button
-            type="button"
-            title="Start Claude (right-click to pick a profile)"
-            className="rounded px-1 hover:text-theme-fg hover:bg-[var(--theme-hover-bg)]"
-            onClick={() => onStart(project, 'claude')}
-            onContextMenu={(event) => {
-              event.preventDefault()
-              const at = { x: event.clientX, y: event.clientY }
-              void claudeProfilesForMenu().then((profiles) => showContextMenu(at, claudeProfileMenuItems(project, onStart, profiles)))
-            }}
-          >
-            Claude
-          </button>
-        </>
-      )}
-    </div>
-  )
-}
-
 /** One project group: its header and, unless folded, its open and remembered sessions. */
 function SessionGroupView({ group, nested, ...rows }: RowsProps & { group: SessionGroup; nested: boolean }) {
   const { stored, activeTabId, onShowTab, onResume, isCollapsed, toggleGroup, onStart, workspaceId, highlightAgents } = rows
@@ -119,7 +86,9 @@ function SessionGroupView({ group, nested, ...rows }: RowsProps & { group: Sessi
   const openStartMenu = (event: MouseEvent) => {
     if (!project || !onStart) return
     const at = { x: event.clientX, y: event.clientY }
-    void claudeProfilesForMenu().then((profiles) => showContextMenu(at, projectStartMenuItems(project, onStart, profiles)))
+    void Promise.all([claudeProfilesForMenu(), loadChatProfiles()]).then(([terminals, chats]) => {
+      showContextMenu(at, projectStartMenuItems(project, onStart, terminals, chats))
+    })
   }
   return (
     <section className="mb-1" data-testid="session-group">
@@ -132,7 +101,7 @@ function SessionGroupView({ group, nested, ...rows }: RowsProps & { group: Sessi
           className={`${headerButton} ${nested ? 'pl-5 pr-1' : 'px-1'}`}
         >
           <Chevron collapsed={collapsed} />
-          <Folder className="w-3.5 h-3.5 flex-shrink-0 text-theme-dim" />
+          <Folder className={`w-3.5 h-3.5 flex-shrink-0 ${group.sessions.length > 0 ? 'text-theme-accent' : 'text-theme-dim'}`} />
           <span className="truncate flex-1" title={group.cwd ?? group.label}>{group.label}</span>
           <span className={`text-[10px] text-theme-dim${project ? ' group-hover/project:invisible' : ''}`}>{group.sessions.length}</span>
         </button>
@@ -159,8 +128,7 @@ function SessionGroupView({ group, nested, ...rows }: RowsProps & { group: Sessi
           </button>
         )}
       </div>
-      {!collapsed && group.sessions.length === 0 && <EmptyProjectRow group={group} indent={indent} project={project} onStart={onStart} />}
-      {!collapsed && (
+      {!collapsed && group.sessions.length > 0 && (
         <ul>
           {group.sessions.map(session => {
             if (session.stored) {

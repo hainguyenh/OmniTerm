@@ -69,7 +69,7 @@ describe('buildSessionsTree', () => {
     expect(sections.map(s => s.label)).toEqual(['OmniTerm'])
   })
 
-  it('shows only the scoped workspace, with its projects that have no session yet', () => {
+  it('retains the enabled projects of the scoped workspace under All', () => {
     const sections = buildSessionsTree(input({ workspaces: [workspace, second], scopeWorkspaceId: 'w2' }))
     expect(sections).toHaveLength(1)
     expect(sections[0]?.groups.map(g => [g.label, g.sessions.map(s => s.id)])).toEqual([
@@ -78,6 +78,23 @@ describe('buildSessionsTree', () => {
     ])
     const agents = buildSessionsTree(input({ workspaces: [workspace, second], scopeWorkspaceId: 'w2', filter: 'agents' }))
     expect(agents[0]?.groups).toEqual([])
+  })
+
+  it('lists workspace folders under All and only session matches in other filters', () => {
+    const scope = { workspaces: [second], scopeWorkspaceId: 'w2' }
+    expect(groups({ ...scope, tabs: [] }).map(g => [g.label, g.sessions.length])).toEqual([['Site', 0], ['api', 0]])
+    expect(groups({ ...scope, tabs: [], filter: 'terminals' })).toEqual([])
+    const sessions = {
+      ...scope,
+      tabs: [{ id: 't2', connId: 'a', name: 'claude' }, { id: 't3', connId: 'b', name: 'pwsh' }],
+      cwdOf: (id: string) => id === 't2' ? 'D:/other/api' : 'D:/other/site',
+    }
+    expect(groups(sessions).map(g => g.label)).toEqual(['Site', 'api'])
+    expect(groups({ ...sessions, filter: 'agents' }).map(g => g.label)).toEqual(['api'])
+    expect(groups({ ...sessions, filter: 'terminals' }).map(g => g.label)).toEqual(['Site'])
+    const remembered = { ...scope, tabs: [], stored: [stored({ cwd: 'D:/other/api' })] }
+    expect(groups(remembered).map(g => [g.label, g.sessions.length])).toEqual([['Site', 0], ['api', 1]])
+    expect(groups({ ...remembered, filter: 'resume' }).map(g => g.label)).toEqual(['api'])
   })
 
   it('keeps a connection of the scoped workspace that runs outside its folders', () => {

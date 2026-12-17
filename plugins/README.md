@@ -25,6 +25,7 @@ plugins/
    ├─ string-tools/           # 26 text commands, versioned multi-cursor edits
    ├─ git-toolbox/            # on-schedule fetch, tasks, VCS, status bar item
    ├─ csv-editor/             # custom editor sharing the text document
+   ├─ markdown-explorer/      # no Wasm or grants; enables the native Markdown reading layout
    ├─ regex-tester/           # html view talking to its code, settings, the editor's selection
    └─ license-header/         # file-opened events, quick fix, project scan in a task
 sdk/rust/omniterm-plugin/     # the Rust SDK (host API, Plugin trait, mock host)

@@ -82,7 +82,7 @@ export const replyActions: Action[] = [
       if (!target || typeof target.task !== "string" || !Number.isInteger(target.turn)) return;
       const task = useAgents.getState().tasks.get(target.task);
       const entries = useAgents.getState().entries.get(target.task);
-      if (!task || !entries || task.status === "archived" || !task.capabilities?.rollback) return;
+      if (!task || !entries || task.paused || task.status === "archived" || !task.capabilities?.rollback) return;
       const turns = turnNumbers(entries);
       const index = [...turns].find(([, turn]) => turn === target.turn)?.[0];
       const prompt = index === undefined ? undefined : entries[index];

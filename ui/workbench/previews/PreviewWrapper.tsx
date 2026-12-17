@@ -6,6 +6,7 @@ import { HtmlPreview } from '../../components/editor/preview/HtmlPreview'
 import { JsonGraphPreview } from '../../components/editor/preview/JsonGraphPreview'
 import { SvgPreview } from '../../components/editor/preview/SvgPreview'
 import { editorController } from '../../ide/editor/core/controller'
+import { useMarkdownExplorer } from '../../ide/features/viewers/markdown/MarkdownExplorer'
 import { basename } from '../../ide/platform/project'
 import { executeAction } from '../../ide/platform/actions'
 import { copyMenuFor, FloatingToolbar, IconButton, selectableText, showContextMenu } from '../../ide/ui'
@@ -75,6 +76,8 @@ export function PreviewWrapper({
   const mode = usePreviewModeStore((s) => s.modes[tabId]) ?? 'split'
   const setMode = usePreviewModeStore((s) => s.setMode)
   const ctrl = editorController()
+  const explorer = useMarkdownExplorer() && kind === 'markdown'
+  const markdownFallback = useCallback(() => setMode(tabId, 'code'), [setMode, tabId])
 
   const initialText = useMemo(() => {
     try {
@@ -135,7 +138,8 @@ export function PreviewWrapper({
         return (
           <MarkdownPreview
             content={text}
-            onFallback={() => setMode(tabId, 'code')}
+            explorer={explorer}
+            onFallback={markdownFallback}
           />
         )
       case 'csv':
@@ -195,7 +199,7 @@ export function PreviewWrapper({
           {/* The workbench body is unselectable chrome; the rendered file is content the user reads
               and copies, so it opts back in to mouse selection, with Ctrl+C and a right-click Copy. */}
           <div
-            className={`min-h-0 w-full flex-1 overflow-auto outline-none ${selectableText}`}
+            className={`min-h-0 w-full flex-1 overflow-auto outline-none ${explorer ? 'flex ' : ''}${selectableText}`}
             data-testid="preview-content"
             // Focusable, so Ctrl+C after a mouse selection reaches this handler.
             tabIndex={-1}

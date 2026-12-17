@@ -17,7 +17,12 @@ export function ContributedToolbar({ slot }: { slot: string }) {
             icon={actions.get(i.action)?.icon ?? i.icon ?? "plugin"}
             action={i.action}
             actionArg={i.arg}
-            title={i.label}
+            title={i.ctrlClick ? `${i.label} · ${i.ctrlClick.hint}` : i.label}
+            aria-label={i.label}
+            onClick={(event) => {
+              if (event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && i.ctrlClick?.run())
+                event.preventDefault();
+            }}
             size="small"
           />
         ))}

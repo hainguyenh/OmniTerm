@@ -33,7 +33,7 @@ type Launches = Arc<Mutex<Vec<Vec<(String, String)>>>>;
 fn manager(dir: &Path, recorder: Arc<LoadRecorder>, launches: Launches) -> AgentManager {
     let agents = dir.join("agents");
     provider::set_builtin_command(&agents, "claude", Some(&dir.join("missing-claude").to_string_lossy())).unwrap();
-    let connector: Connector = Arc::new(move |spec, _cwd, client, _stderr| {
+    let connector: Connector = Arc::new(move |spec, _cwd, client, _stderr, _processes| {
         launches.lock().push(spec.env.clone());
         let (a, b) = duplex(1 << 20);
         let (ar, aw) = tokio::io::split(a);

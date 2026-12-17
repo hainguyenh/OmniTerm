@@ -1,3 +1,4 @@
+import { requestProcessStop } from "@/platform/confirmProcessStop";
 /**
  * Run configurations in the Services tool window (IDEA's Run Dashboard): Spring
  * Boot by default, the configuration types added there ("Add Service › Run
@@ -572,7 +573,7 @@ function itemActions(item: ServiceTreeItem): ServiceItemAction[] {
         title: "Stop All",
         icon: "stop",
         disabled: !running.length,
-        run: () => stopServiceSessions(running),
+        run: () => requestProcessStop(running.map((s) => s.config.name).join(", "), () => stopServiceSessions(running)),
       },
       ...browserActions(r.sessions),
     ];
@@ -582,7 +583,7 @@ function itemActions(item: ServiceTreeItem): ServiceItemAction[] {
     title: "Stop",
     icon: "stop",
     disabled: !running.length,
-    run: () => void stopServiceSessions(running),
+    run: () => requestProcessStop(running.map((s) => s.config.name).join(", "), () => stopServiceSessions(running)),
   };
   if (!r.config) return [stop];
   const live = !!r.session && liveServiceSession(r.session);

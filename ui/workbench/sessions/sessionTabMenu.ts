@@ -1,3 +1,4 @@
+import { confirmProcessStop } from '../../ide/platform/confirmProcessStop'
 import { requestRenewFromPane } from '../../hooks/useRenewSession'
 import type { MenuItem } from '../../ide/ui/Menu'
 import { registerMenuGroup } from '../../ide/workbench/contributions'
@@ -24,10 +25,24 @@ function sendInput(session: SessionInfo, data: string): void {
 }
 
 /** Interrupts what runs in the session, like Ctrl+C typed into it (the tab stays). */
-export function interruptSession(session: SessionInfo): void {
+export async function interruptSession(session: SessionInfo): Promise<void> {
+  if (!(await confirmProcessStop('terminal', session.name, 'interrupt'))) return
+  const stillCurrent = () => {
+    const current = sessionById(session.id)
+    return current?.status === 'connected' && current.connId === session.connId
+      && current.connType === session.connType && current.reconnectKey === session.reconnectKey
+  }
+  if (!stillCurrent()) return
   const interrupt = window.omnitermAPI?.connect?.interruptSession
-  if (session.connType === 'LOCAL' && interrupt) void interrupt(session.id).catch(() => sendInput(session, CTRL_C))
-  else sendInput(session, CTRL_C)
+  if (session.connType === 'LOCAL' && interrupt) {
+    try {
+      await interrupt(session.id)
+    } catch {
+      // The native request may already have sent ETX. Never retry against a replacement PTY.
+      return
+    }
+    if (!stillCurrent()) return
+  } else sendInput(session, CTRL_C)
   window.dispatchEvent(new CustomEvent('omniterm:terminal-interrupted', { detail: { id: session.id } }))
 }
 
@@ -59,7 +74,7 @@ export function sessionTabMenuItems(sessionId: string): MenuItem[] {
   const items: MenuItem[] = [{ kind: 'separator' }, ...themeItems(session)]
   if (terminal) {
     items.push(
-      { label: 'Stop Current Process', icon: 'stop', disabled: !live, run: () => interruptSession(session) },
+      { label: 'Stop Current Process', icon: 'stop', disabled: !live, run: () => void interruptSession(session) },
       { label: 'Clear Terminal', disabled: !live, run: () => sendInput(session, CTRL_L) },
       {
         label: 'Copy',

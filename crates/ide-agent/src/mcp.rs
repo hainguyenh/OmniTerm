@@ -3,6 +3,9 @@
 //! `session/new`, `session/load`, and `session/fork`, plus one-way import from `.mcp.json` /
 //! `.vscode/mcp.json`.
 
+mod global;
+pub use global::GlobalMcpServer;
+
 use crate::acp::Negotiated;
 use crate::{AgentMcpServer, McpKeyValue, McpScope, McpServer, McpServerInput, McpTransport};
 use serde_json::{Value, json};
@@ -72,6 +75,19 @@ fn matches_agent(agents: &[String], provider: &str) -> bool {
         let trimmed = a.trim();
         trimmed == provider || normalize_provider(trimmed) == target
     })
+}
+
+/// Snapshot only server names from the session request; omit transport configuration and credentials.
+pub(crate) fn session_server_names(servers: &[Value]) -> Box<[String]> {
+    let mut names: Vec<String> = servers
+        .iter()
+        .filter_map(|s| s.get("name")?.as_str())
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect();
+    names.sort();
+    names.dedup();
+    names.into_boxed_slice()
 }
 
 /// Builds the ACP `mcpServers` array for `session/new`, `session/load`, and `session/fork`.
@@ -384,6 +400,18 @@ fn parse_key_values_map(val: Option<&Value>) -> BTreeMap<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_server_snapshot_only_exposes_names() {
+        let servers = [
+            json!({"name": "Beta", "headers": [{"name": "Authorization", "value": "private"}]}),
+            json!({"name": "Alpha", "env": [{"name": "TOKEN", "value": "private"}]}),
+            json!({"name": "Beta"}),
+            json!({"name": ""}),
+            json!({"url": "https://private.invalid"}),
+        ];
+        assert_eq!(session_server_names(&servers).as_ref(), ["Alpha", "Beta"]);
+    }
 
     #[test]
     fn crud_and_acp_filtering_by_scope_agent_and_transport() {

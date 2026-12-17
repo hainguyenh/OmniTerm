@@ -8,6 +8,7 @@ import { resetSessionBridge, useSessionBridge, type SessionBridgeApi, type Sessi
 import { sessionInput } from '../sessions/sessionInput'
 
 const mocks = vi.hoisted(() => ({
+  confirmStop: vi.fn(async () => true),
   renew: vi.fn(),
   move: vi.fn(),
   copy: vi.fn(),
@@ -15,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   bookmark: vi.fn(),
   registerMenuGroup: vi.fn(() => () => {}),
 }))
+vi.mock('../../ide/platform/confirmProcessStop', () => ({ confirmProcessStop: mocks.confirmStop }))
 vi.mock('../../hooks/useRenewSession', () => ({ requestRenewFromPane: mocks.renew }))
 vi.mock('../terminalDock/terminalDockActions', () => ({ moveSessionToTerminalWindow: mocks.move }))
 vi.mock('../../utils/terminalCopyExtract', () => ({ dispatchTerminalCopy: mocks.copy, dispatchTerminalSave: mocks.save }))
@@ -147,10 +149,18 @@ describe('session tab menu', () => {
 })
 
 describe('interruptSession', () => {
+  beforeEach(() => publish(info('a'), info('s', { connType: 'SSH' })))
+  it('does not interrupt or send input after cancellation', async () => {
+    mocks.confirmStop.mockResolvedValueOnce(false)
+    await interruptSession(info('a'))
+    expect(connect.interruptSession).not.toHaveBeenCalled()
+    expect(connect.localInput).not.toHaveBeenCalled()
+  })
+
   it('interrupts a local shell through the backend and announces it', async () => {
     const heard = vi.fn()
     window.addEventListener('omniterm:terminal-interrupted', heard)
-    interruptSession(info('a'))
+    await interruptSession(info('a'))
     await Promise.resolve()
     expect(connect.interruptSession).toHaveBeenCalledWith('a')
     expect(connect.localInput).not.toHaveBeenCalled()
@@ -158,12 +168,36 @@ describe('interruptSession', () => {
     window.removeEventListener('omniterm:terminal-interrupted', heard)
   })
 
-  it('types Ctrl+C when the backend interrupt fails, and into SSH sessions', async () => {
-    connect.interruptSession.mockReturnValueOnce(Promise.reject(new Error('unsupported')))
-    interruptSession(info('a'))
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(connect.localInput).toHaveBeenCalledWith('a', '\x03')
-    interruptSession(info('s', { connType: 'SSH' }))
+  it('does not interrupt a replacement session while confirmation is open', async () => {
+    const stop = interruptSession(info('a'))
+    publish(info('a', { reconnectKey: 1 }))
+    await stop
+    expect(connect.interruptSession).not.toHaveBeenCalled()
+    expect(connect.localInput).not.toHaveBeenCalled()
+  })
+
+  it('does not retry ETX after native failure or announce a replacement as interrupted', async () => {
+    const heard = vi.fn()
+    window.addEventListener('omniterm:terminal-interrupted', heard)
+    try {
+      for (const reject of [true, false]) {
+        publish(info('a'))
+        connect.interruptSession.mockImplementationOnce(async () => {
+          publish(info('a', { reconnectKey: 2 }))
+          if (reject) throw new Error('closed')
+        })
+        await interruptSession(info('a'))
+      }
+      expect(connect.interruptSession).toHaveBeenCalledTimes(2)
+      expect(connect.localInput).not.toHaveBeenCalled()
+      expect(heard).not.toHaveBeenCalled()
+    } finally {
+      window.removeEventListener('omniterm:terminal-interrupted', heard)
+    }
+  })
+
+  it('types Ctrl+C into SSH sessions', async () => {
+    await interruptSession(info('s', { connType: 'SSH' }))
     expect(connect.sshInput).toHaveBeenCalledWith('s', '\x03')
   })
 })

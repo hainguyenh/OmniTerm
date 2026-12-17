@@ -3,6 +3,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+const openSettingsMock = vi.hoisted(() => vi.fn())
+vi.mock('../settings/openSettingsWindow', () => ({ openSettingsWindow: openSettingsMock }))
 const confirmMock = vi.hoisted(() => vi.fn())
 const syncProjectMock = vi.hoisted(() => vi.fn())
 const notifyMock = vi.hoisted(() => vi.fn())
@@ -28,6 +30,7 @@ const workspace = (paths: string[]): Workspace => ({
 describe('projectIndexing', () => {
   beforeEach(() => {
     localStorage.clear()
+    openSettingsMock.mockReset()
     confirmMock.mockReset()
     syncProjectMock.mockReset()
     notifyMock.mockReset()
@@ -74,9 +77,14 @@ describe('projectIndexing', () => {
     expect(notifyMock).toHaveBeenCalledTimes(1)
     const shown = notifyMock.mock.calls[0]![0] as { title: string; actions: { label: string; run: () => void }[] }
     expect(shown.title).toBe('Project not indexed')
-    expect(shown.actions.map((a) => a.label)).toEqual(['Index', 'Not Now'])
+    expect(shown.actions.map((a) => a.label)).toEqual(['Index', 'Exclusions…', 'Not Now'])
 
-    shown.actions[0]!.run()
+    shown.actions[1]!.run()
+    expect(openSettingsMock).toHaveBeenCalledWith('languages.indexing')
+    expect(isIndexed(ws, 'D:/work/solo')).toBe(false)
+    expect(syncProjectMock).not.toHaveBeenCalled()
+    expect(notifyMock).toHaveBeenCalledTimes(2)
+    notifyMock.mock.calls[1]![0].actions[0].run()
     await vi.waitFor(() => expect(syncProjectMock).toHaveBeenCalledWith(ws.id, { quiet: true }))
     expect(isIndexed(ws, 'D:/work/solo')).toBe(true)
     expect(removeMock).toHaveBeenCalled()

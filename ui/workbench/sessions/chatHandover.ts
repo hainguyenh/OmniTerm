@@ -79,7 +79,12 @@ async function claudeRow(tabId: string): Promise<DetectedPaneAgent | undefined> 
 async function paneSessionId(tabId: string, row: DetectedPaneAgent): Promise<string | null> {
   const presence = getPanePresence(tabId)
   const known = [presence?.claudeSessionId, presence?.agentSessionId].find((id) => typeof id === 'string' && CLAUDE_SESSION_ID.test(id))
-  if (known) return known
+  if (known) {
+    // Presence is polled; a reconnected pane may already run another process or configuration.
+    if (presence?.agent !== 'claude' || presence.pid !== row.pid || presence.startTime !== row.startTime
+      || presence.profileDir !== row.profileDir) return null
+    return known
+  }
   const resolved = await resolveClaudeSessionId(row, findSessionByTabId(tabId)?.cwd ?? sessionById(tabId)?.cwd ?? undefined)
   return resolved && CLAUDE_SESSION_ID.test(resolved) ? resolved : null
 }

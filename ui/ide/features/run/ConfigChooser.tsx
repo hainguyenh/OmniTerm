@@ -1,3 +1,4 @@
+import { requestProcessStop } from "@/platform/confirmProcessStop";
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import clsx from "clsx";
 import { executeAction } from "@/platform/actions";
@@ -370,7 +371,7 @@ function ConfigChooser() {
                       tabIndex={-1}
                       onClick={(e) => {
                         e.stopPropagation();
-                        running.stop();
+                        void requestProcessStop(c.name, () => running.stop());
                       }}
                     />
                   </span>

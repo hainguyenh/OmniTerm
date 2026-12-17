@@ -9,20 +9,45 @@ on:
         required: false
         default: ""
       build_windows:
-        description: "Build Windows Desktop Package (.exe installer, portable .exe/.zip)"
+        description: "Build Windows (uncheck to skip all Windows formats)"
+        required: false
+        type: boolean
+        default: true
+      windows_installer:
+        description: "↳ Windows: Installer (.exe)"
+        required: false
+        type: boolean
+        default: true
+      windows_portable_exe:
+        description: "↳ Windows: Portable EXE only (requires existing resources)"
+        required: false
+        type: boolean
+        default: false
+      windows_portable_zip:
+        description: "↳ Windows: Portable ZIP (includes EXE and resources)"
         required: false
         type: boolean
         default: true
       build_linux:
-        description: "Build Linux Desktop Packages (.AppImage, .deb)"
+        description: "Build Linux (uncheck to skip all Linux formats)"
         required: false
         type: boolean
-        default: true
+        default: false
+      linux_appimage:
+        description: "↳ Linux: AppImage"
+        required: false
+        type: boolean
+        default: false
+      linux_deb:
+        description: "↳ Linux: Debian package (.deb)"
+        required: false
+        type: boolean
+        default: false
       build_macos:
         description: "Build macOS Desktop Package (.dmg, Apple Silicon)"
         required: false
         type: boolean
-        default: true
+        default: false
 
 # Manual builds only read repository contents and publish GitHub Actions artifacts.
 permissions:
@@ -50,6 +75,15 @@ jobs:
           fetch-depth: 1
           ref: ${{ inputs.git_ref || github.sha }}
           persist-credentials: false
+          # Planning only needs the version validator, its imports and version metadata.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/
+            /package.json
+            /src-tauri/tauri.conf.json
+            /src-tauri/Cargo.toml
+            /crates/app-core/Cargo.toml
+            /crates/app-protocol/Cargo.toml
 
       - name: Set up Node.js for planning
         uses: actions/setup-node@v6
@@ -74,17 +108,37 @@ jobs:
         shell: bash
         env:
           BUILD_WINDOWS: ${{ inputs.build_windows }}
+          WINDOWS_INSTALLER: ${{ inputs.windows_installer }}
+          WINDOWS_PORTABLE_EXE: ${{ inputs.windows_portable_exe }}
+          WINDOWS_PORTABLE_ZIP: ${{ inputs.windows_portable_zip }}
           BUILD_LINUX: ${{ inputs.build_linux }}
+          LINUX_APPIMAGE: ${{ inputs.linux_appimage }}
+          LINUX_DEB: ${{ inputs.linux_deb }}
           BUILD_MACOS: ${{ inputs.build_macos }}
         run: |
           set -euo pipefail
 
           entries=()
           if [[ "$BUILD_WINDOWS" == "true" ]]; then
-            entries+=('{"id":"windows","name":"Windows","os":"windows-latest","target":"x86_64-pc-windows-msvc","bundle_root":"target/release/bundle","tauri_args":""}')
+            args="--no-bundle"
+            if [[ "$WINDOWS_INSTALLER" == "true" ]]; then
+              args="--bundles nsis"
+            elif [[ "$WINDOWS_PORTABLE_EXE" != "true" && "$WINDOWS_PORTABLE_ZIP" != "true" ]]; then
+              echo "::error::Select at least one Windows format or uncheck Build Windows."
+              exit 1
+            fi
+            entries+=('{"id":"windows","name":"Windows","os":"windows-latest","target":"x86_64-pc-windows-msvc","bundle_root":"target/release/bundle","tauri_args":"'"$args"'"}')
           fi
           if [[ "$BUILD_LINUX" == "true" ]]; then
-            entries+=('{"id":"linux","name":"Linux","os":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu","bundle_root":"target/release/bundle","tauri_args":""}')
+            bundles=()
+            if [[ "$LINUX_APPIMAGE" == "true" ]]; then bundles+=(appimage); fi
+            if [[ "$LINUX_DEB" == "true" ]]; then bundles+=(deb); fi
+            if [[ ${#bundles[@]} -eq 0 ]]; then
+              echo "::error::Select at least one Linux format or uncheck Build Linux."
+              exit 1
+            fi
+            formats=$(IFS=,; echo "${bundles[*]}")
+            entries+=('{"id":"linux","name":"Linux","os":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu","bundle_root":"target/release/bundle","tauri_args":"--bundles '"$formats"'"}')
           fi
           if [[ "$BUILD_MACOS" == "true" ]]; then
             entries+=('{"id":"macos","name":"macOS Apple Silicon","os":"macos-latest","target":"aarch64-apple-darwin","bundle_root":"target/aarch64-apple-darwin/release/bundle","tauri_args":"--target aarch64-apple-darwin"}')
@@ -107,8 +161,11 @@ jobs:
           SOURCE_SHA: ${{ steps.source.outputs.sha }}
           SOURCE_SHORT_SHA: ${{ steps.source.outputs.short_sha }}
           DESKTOP_COUNT: ${{ steps.targets.outputs.count }}
-          BUILD_WINDOWS: ${{ inputs.build_windows }}
-          BUILD_LINUX: ${{ inputs.build_linux }}
+          WINDOWS_INSTALLER: ${{ inputs.build_windows && inputs.windows_installer }}
+          WINDOWS_PORTABLE_EXE: ${{ inputs.build_windows && inputs.windows_portable_exe }}
+          WINDOWS_PORTABLE_ZIP: ${{ inputs.build_windows && inputs.windows_portable_zip }}
+          LINUX_APPIMAGE: ${{ inputs.build_linux && inputs.linux_appimage }}
+          LINUX_DEB: ${{ inputs.build_linux && inputs.linux_deb }}
           BUILD_MACOS: ${{ inputs.build_macos }}
         run: |
           {
@@ -117,8 +174,8 @@ jobs:
             echo "- Ref: \`$SOURCE_REF\`"
             echo "- Commit: \`$SOURCE_SHA\` (asset suffix: \`$SOURCE_SHORT_SHA\`)"
             echo "- Desktop targets: $DESKTOP_COUNT"
-            echo "- Windows: $BUILD_WINDOWS"
-            echo "- Linux: $BUILD_LINUX"
+            echo "- Windows: installer=$WINDOWS_INSTALLER, portable EXE=$WINDOWS_PORTABLE_EXE, portable ZIP=$WINDOWS_PORTABLE_ZIP"
+            echo "- Linux: AppImage=$LINUX_APPIMAGE, deb=$LINUX_DEB"
             echo "- macOS Apple Silicon: $BUILD_MACOS"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -141,11 +198,24 @@ jobs:
           ref: ${{ needs.plan.outputs.source_sha }}
           persist-credentials: false
 
+      - name: Identify Linux runner image
+        if: matrix.id == 'linux'
+        id: image
+        run: echo "key=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Linux system packages
+        if: matrix.id == 'linux'
+        uses: actions/cache@v6
+        with:
+          path: ~/apt-archives/*.deb
+          key: apt-manual-${{ steps.image.outputs.key }}
+
       - name: Install Linux system dependencies
         if: matrix.id == 'linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
+          mkdir -p ~/apt-archives/partial
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get install -y -o Acquire::Retries=3 -o Dir::Cache::Archives="$HOME/apt-archives" \
             build-essential \
             curl \
             file \
@@ -159,6 +229,7 @@ jobs:
             patchelf \
             wget \
             xdg-utils
+          sudo chown -R "$(id -u):$(id -g)" ~/apt-archives
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v6
@@ -193,20 +264,12 @@ jobs:
         with:
           workspaces: .
 
-      - name: Build Tauri Windows setup installer
-        if: matrix.id == 'windows'
-        run: pnpm build:tauri:nsis
-
-      - name: Build Tauri Linux package
-        if: matrix.id == 'linux'
-        run: pnpm tauri:build
-
-      - name: Build Tauri macOS package
-        if: matrix.id == 'macos'
+      # One compilation per platform, even when several formats are selected.
+      - name: Build selected Tauri formats
         run: pnpm tauri:build ${{ matrix.tauri_args }}
 
       - name: Confirm Tauri setup artifact exists
-        if: matrix.id == 'windows'
+        if: matrix.id == 'windows' && inputs.windows_installer
         shell: pwsh
         run: |
           $bundle = '${{ matrix.bundle_root }}/nsis'
@@ -226,25 +289,41 @@ jobs:
           $nsis | Select-Object FullName, Length
 
       - name: Package portable app
-        if: matrix.id == 'windows'
+        if: matrix.id == 'windows' && (inputs.windows_portable_exe || inputs.windows_portable_zip)
         shell: pwsh
+        env:
+          PORTABLE_EXE: ${{ inputs.windows_portable_exe }}
+          PORTABLE_ZIP: ${{ inputs.windows_portable_zip }}
         run: |
           . ./scripts/ReleasePackaging.ps1
           $repoRoot = (Get-Location).Path
-          $artifacts = Join-Path $repoRoot 'artifacts'
-          New-Item -ItemType Directory -Force -Path (Join-Path $artifacts 'portable') | Out-Null
+          $destination = Join-Path $repoRoot 'artifacts/portable'
+          New-Item -ItemType Directory -Force -Path $destination | Out-Null
 
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $shortSha = '${{ needs.plan.outputs.source_short_sha }}'
-          $portable = New-PortablePackage `
-            -RepoRoot $repoRoot `
-            -Destination (Join-Path $artifacts 'portable') `
-            -ArchiveName "OmniTerm_${version}-${shortSha}_x64-portable.zip"
+          $baseName = "OmniTerm_${version}-${shortSha}_x64-portable"
+          if ($env:PORTABLE_ZIP -eq 'true') {
+            # Older git_ref helpers always stage both files. Only upload what was requested.
+            $options = @{}
+            if ($env:PORTABLE_EXE -ne 'true' -and (Get-Command New-PortablePackage).Parameters.ContainsKey('SkipExecutable')) {
+              $options.SkipExecutable = $true
+            }
+            $portable = New-PortablePackage -RepoRoot $repoRoot -Destination $destination -ArchiveName "$baseName.zip" @options
+          } else {
+            $portable = Join-Path $destination "$baseName.exe"
+            Copy-Item -LiteralPath 'target/release/omniterm.exe' -Destination $portable -Force
+            Write-Sha256Sidecar $portable
+          }
           if (-not (Test-Path -LiteralPath $portable -PathType Leaf)) { throw "Missing $portable." }
           Get-Item -LiteralPath $portable | Select-Object FullName, Length
 
       - name: Stage commit-labelled desktop assets
+        if: matrix.id != 'windows' || inputs.windows_installer
         shell: pwsh
+        env:
+          LINUX_APPIMAGE: ${{ inputs.linux_appimage }}
+          LINUX_DEB: ${{ inputs.linux_deb }}
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $shortSha = '${{ needs.plan.outputs.source_short_sha }}'
@@ -273,14 +352,18 @@ jobs:
                 -DestinationName "OmniTerm_${version}-${shortSha}_x64-setup.exe"
             }
             'linux' {
-              Copy-SingleBuildAsset `
-                -SourceGlob '${{ matrix.bundle_root }}/appimage/*.AppImage' `
-                -DestinationDirectory (Join-Path $directRoot 'linux-appimage') `
-                -DestinationName "OmniTerm_${version}-${shortSha}_amd64.AppImage"
-              Copy-SingleBuildAsset `
-                -SourceGlob '${{ matrix.bundle_root }}/deb/*.deb' `
-                -DestinationDirectory (Join-Path $directRoot 'linux-deb') `
-                -DestinationName "OmniTerm_${version}-${shortSha}_amd64.deb"
+              if ($env:LINUX_APPIMAGE -eq 'true') {
+                Copy-SingleBuildAsset `
+                  -SourceGlob '${{ matrix.bundle_root }}/appimage/*.AppImage' `
+                  -DestinationDirectory (Join-Path $directRoot 'linux-appimage') `
+                  -DestinationName "OmniTerm_${version}-${shortSha}_amd64.AppImage"
+              }
+              if ($env:LINUX_DEB -eq 'true') {
+                Copy-SingleBuildAsset `
+                  -SourceGlob '${{ matrix.bundle_root }}/deb/*.deb' `
+                  -DestinationDirectory (Join-Path $directRoot 'linux-deb') `
+                  -DestinationName "OmniTerm_${version}-${shortSha}_amd64.deb"
+              }
             }
             'macos' {
               Copy-SingleBuildAsset `
@@ -293,7 +376,7 @@ jobs:
       # upload-artifact@v7 can upload one file without wrapping it in another ZIP.
       # In unarchived mode GitHub intentionally uses the source file name as the artifact name.
       - name: Upload Windows installer directly
-        if: matrix.id == 'windows'
+        if: matrix.id == 'windows' && inputs.windows_installer
         uses: actions/upload-artifact@v7
         with:
           path: artifacts/direct/windows-installer/*.exe
@@ -302,7 +385,7 @@ jobs:
           retention-days: 14
 
       - name: Upload Windows portable package directly
-        if: matrix.id == 'windows'
+        if: matrix.id == 'windows' && inputs.windows_portable_zip
         uses: actions/upload-artifact@v7
         with:
           path: artifacts/portable/*.zip
@@ -311,7 +394,7 @@ jobs:
           retention-days: 14
 
       - name: Upload Windows portable checksum directly
-        if: matrix.id == 'windows'
+        if: matrix.id == 'windows' && inputs.windows_portable_zip
         uses: actions/upload-artifact@v7
         with:
           path: artifacts/portable/*.zip.sha256
@@ -320,7 +403,7 @@ jobs:
           retention-days: 14
 
       - name: Upload Windows portable executable directly
-        if: matrix.id == 'windows'
+        if: matrix.id == 'windows' && inputs.windows_portable_exe
         uses: actions/upload-artifact@v7
         with:
           path: artifacts/portable/*.exe
@@ -329,7 +412,7 @@ jobs:
           retention-days: 14
 
       - name: Upload Windows portable executable checksum directly
-        if: matrix.id == 'windows'
+        if: matrix.id == 'windows' && inputs.windows_portable_exe
         uses: actions/upload-artifact@v7
         with:
           path: artifacts/portable/*.exe.sha256
@@ -338,7 +421,7 @@ jobs:
           retention-days: 14
 
       - name: Upload Linux AppImage directly
-        if: matrix.id == 'linux'
+        if: matrix.id == 'linux' && inputs.linux_appimage
         uses: actions/upload-artifact@v7
         with:
           path: artifacts/direct/linux-appimage/*.AppImage
@@ -347,7 +430,7 @@ jobs:
           retention-days: 14
 
       - name: Upload Linux Debian package directly
-        if: matrix.id == 'linux'
+        if: matrix.id == 'linux' && inputs.linux_deb
         uses: actions/upload-artifact@v7
         with:
           path: artifacts/direct/linux-deb/*.deb

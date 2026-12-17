@@ -1,0 +1,31 @@
+.controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+  color: var(--fg-muted);
+  flex: none;
+}
+.controls textarea {
+  flex: 1;
+  min-width: min(100%, 180px);
+  resize: vertical;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-row);
+  background: var(--bg-elev);
+  color: var(--fg);
+  font: inherit;
+}
+.controls > button {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-row);
+  padding: 5px 10px;
+  background: var(--bg-elev);
+  color: var(--fg);
+  cursor: pointer;
+}
+.controls > button:disabled { opacity: 0.6; cursor: default; }
+.controls [role="alert"] { flex-basis: 100%; overflow-wrap: anywhere; }

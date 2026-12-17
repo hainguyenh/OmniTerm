@@ -1,3 +1,4 @@
+import { createTerminalStopGuard } from '../terminal/terminalStopGuard'
 import React, { useEffect, useRef } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
@@ -216,12 +217,16 @@ const TerminalView: React.FC<TerminalViewProps> = ({ id, connection, onStatus, o
     // Coalesces a drag-resize's burst of ResizeObserver callbacks into one settled fit — see coalesce.ts.
     const fitCoalescer = createCoalescer(safeFit, 70)
 
-    term.onData(data => {
+    const sendData = (data: string) => {
       if (interceptPaneInput(id, data)) return // held while an agent probe owns the pane (paneInputHold.ts)
       noteSubmittedInput(id, data, term.buffer) // an agent launch freezes the pane at once (agentLaunchSignal.ts)
       copyTracker.noteInput(data)
       api.input(data)
+    }
+    const stopGuard = createTerminalStopGuard({
+      term, isLocal, getAgent: currentAgent, name: connection.name, isCurrent: () => termRef.current === term, sendData,
     })
+    term.onData(stopGuard.handleInput)
     // Selection auto-copy + paste. The key bindings that reach these live in the handler below.
     // The indirection exists because the highlighter a paste has to quiet lives in the stream below,
     // which cannot be created until this pane's fit/resize plumbing is in place.
@@ -335,6 +340,7 @@ const TerminalView: React.FC<TerminalViewProps> = ({ id, connection, onStatus, o
         connection,
         isMac,
         getAgentName: currentAgent,
+        ...stopGuard.interruptOptions,
         getShortcuts: () => shortcutsRef.current,
         getEnterModes: () => enterModesRef.current,
         onInterruptHint: () => setCtrlCHintTick((n) => n + 1),
@@ -348,6 +354,7 @@ const TerminalView: React.FC<TerminalViewProps> = ({ id, connection, onStatus, o
       onStatus: (s) => cbs.current.onStatus?.(s),
       onUnavailable: () => setSessionUnavailable(true),
       onExit: (code) => {
+        stopGuard.noteExit()
         if (recentlyInterrupted(id, Date.now())) {
           exitedAfterInterrupt = true
           stream.write(exitBannerText(code))
@@ -355,7 +362,10 @@ const TerminalView: React.FC<TerminalViewProps> = ({ id, connection, onStatus, o
         cbs.current.onExit?.(code)
       },
       onMetrics: (m) => cbs.current.onMetrics?.(m),
-      onActivity: (busy) => cbs.current.onActivity?.(busy),
+      onActivity: (busy) => {
+        stopGuard.noteActivity(busy)
+        cbs.current.onActivity?.(busy)
+      },
       smartColors: () => smartColorsRef.current === true,
       linkColors: () => linkColorsRef.current,
       themeColors: () => themeColorsRef.current,

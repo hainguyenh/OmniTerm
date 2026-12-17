@@ -12,7 +12,7 @@ fn number(text: &str, from: usize, len: usize) -> Option<i64> {
 
 /// `Date.parse` for the ISO 8601 date-time forms agents print: `YYYY-MM-DDTHH:mm[:ss[.sss]][Z|±HH:mm]`.
 /// Without a zone designator the time is local, as in JavaScript.
-pub(crate) fn parse_iso(text: &str) -> Option<i64> {
+pub fn parse_iso(text: &str) -> Option<i64> {
     let year = number(text, 0, 4)?;
     let month = number(text, 5, 2)?;
     let day = number(text, 8, 2)?;

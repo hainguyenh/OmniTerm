@@ -183,6 +183,8 @@ export const DEFAULT_SETTINGS: ValidSettings = {
   tools: {},
   languageServers: {},
   agents: {
+    transcriptView: "normal",
+    fullWidth: false,
     showContextUsage: true,
     showWorkTime: true,
     showUsageLimits: true,
@@ -350,6 +352,8 @@ export function validateSettings(raw: Settings | unknown): ValidSettings {
       Object.entries(obj(root.languageServers)).map(([name, ls]) => [name, obj(ls) as LanguageServerEntry]),
     ),
     agents: {
+      transcriptView: oneOf(agents.transcriptView, ["normal", "focus", "thinking", "verbose"] as const, d.agents.transcriptView),
+      fullWidth: bool(agents.fullWidth, d.agents.fullWidth),
       showContextUsage: bool(agents.showContextUsage, d.agents.showContextUsage),
       showWorkTime: bool(agents.showWorkTime, d.agents.showWorkTime),
       showUsageLimits: bool(agents.showUsageLimits, d.agents.showUsageLimits),

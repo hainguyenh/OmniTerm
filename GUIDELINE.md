@@ -87,6 +87,37 @@ The installer outputs to `target/release/bundle/nsis/`. `src-tauri` is a member 
 root Cargo workspace, so all build output lands in the workspace-root `target/` — not
 in `src-tauri/target/`.
 
+Both build commands run `pnpm assets:generate` before packaging. The app and
+the NSIS setup and uninstall executables use the same logo: the build generates
+`src-tauri/icons/icon.ico` from `assets/OmniTerm-Logo-Original.png`. Keep the
+generated icons out of Git. To check a Windows build, compare the setup and
+uninstall icons with the app icon and check the installed version in **About OmniTerm**. On the interactive finish screen,
+**Create desktop shortcut** starts unchecked and **Run OmniTerm** keeps its
+existing default. The shortcut remains available if selected; silent and
+passive install behavior is unchanged.
+
+### Manual build artifacts
+
+In GitHub Actions, **Manual Build & Package** builds one commit across the
+selected platforms. By default only **Build Windows**, **Installer** and
+**Portable ZIP** are checked. To build Linux, check **Build Linux** and at
+least one of its formats. The platform and format boxes are independent:
+unchecking a platform skips its formats even if their boxes remain checked.
+
+- **Windows:** NSIS installer, portable EXE, or portable ZIP. Select ZIP for
+  a new folder: the standalone EXE needs the existing resources. Portable-only
+  builds skip installer packaging.
+- **Linux:** AppImage, Debian package, or both.
+- **macOS:** Apple Silicon DMG.
+
+The workflow builds once per selected platform and uploads artifacts to that
+run. It does not create a release or a tag. Before packaging, use
+`pnpm version:validate` to check that the five app and installer manifests
+agree. Supply the target version (for example, `pnpm version:validate 0.2.1`)
+to check it explicitly. See the [packaging checks](docs/specs/workflows/packaging.md).
+
+### Local development builds
+
 The interactive build wizard also supports a Development profile. It runs
 `tauri build --debug`, writes to `target/debug/`, keeps devtools enabled,
 and enables Rust `Trace` logging. Choose **Development** in the wizard, or pass
@@ -326,6 +357,6 @@ OmniTerm/
 | PTY transport | `portable-pty` v0.8 (Rust) |
 | Plugin host | WebAssembly components (wasmtime, WASI preview 2) |
 | Rust crates | serde, tokio, sysinfo, dashmap, opener, rfd |
-| Installer | Tauri NSIS (Windows) |
+| Manual build packages | Windows NSIS and portable EXE/ZIP, Linux AppImage and DEB, macOS Apple Silicon DMG |
 | License | LGPL-3.0-or-later |
 | Platform min | Windows 10+ (WSL2 for Linux shells), macOS 12+ |

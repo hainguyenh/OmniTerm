@@ -45,12 +45,20 @@ fn comparable(path: &Path) -> PathBuf {
 
 /// The folders container `root` indexes, as recorded; `None` when nothing is recorded.
 pub fn load(root: &Path) -> Option<Vec<PathBuf>> {
-    let bytes = std::fs::read(root.join(FILE)).ok()?;
+    read_scope(root).unwrap_or_else(|e| {
+        // A busy or unreadable store isn't consent to index the whole container.
+        tracing::warn!("cannot read index scope in {}: {e}", root.display());
+        Some(Vec::new())
+    })
+}
+
+fn read_scope(root: &Path) -> IdeResult<Option<Vec<PathBuf>>> {
+    let Some(bytes) = ide_core::workspace_state::load(root, FILE)? else { return Ok(None) };
     match serde_json::from_slice::<Scope>(&bytes) {
-        Ok(scope) => Some(scope.folders),
+        Ok(scope) => Ok(Some(scope.folders)),
         Err(e) => {
             tracing::warn!("ignoring a damaged index scope in {}: {e}", root.display());
-            None
+            Ok(None)
         }
     }
 }
@@ -59,16 +67,11 @@ pub fn load(root: &Path) -> Option<Vec<PathBuf>> {
 /// again: every project re-sync saves the scope, and each write would wake the file watchers.
 pub fn save(root: &Path, folders: &[PathBuf]) -> IdeResult<()> {
     let scope = Scope { folders: folders.iter().map(|f| comparable(f)).collect() };
-    if load(root).is_some_and(|recorded| recorded == scope.folders) {
+    if read_scope(root)?.is_some_and(|recorded| recorded == scope.folders) {
         return Ok(());
     }
     let bytes = serde_json::to_vec_pretty(&scope).map_err(|e| IdeError::internal(e.to_string()))?;
-    let file = root.join(FILE);
-    if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    ide_vfs::write_atomic(&file, &bytes)?;
-    Ok(())
+    ide_core::workspace_state::put(root, FILE, &bytes, false)
 }
 
 /// `folders` limited to the recorded scope of container `root` (all of them without a record).
@@ -124,16 +127,27 @@ mod tests {
         std::fs::create_dir_all(&a).expect("project folder");
         let container = dir.path().join("container");
         save(&container, std::slice::from_ref(&a)).expect("save scope");
-        let file = container.join(FILE);
+        let read = || String::from_utf8(ide_core::workspace_state::get(&container, FILE).unwrap().unwrap()).unwrap();
         // Marks the record so a rewrite would be visible.
-        let marked = std::fs::read_to_string(&file).expect("read scope").replace('\n', " \n");
-        std::fs::write(&file, &marked).expect("mark scope");
+        let marked = read().replace('\n', " \n");
+        ide_core::workspace_state::put(&container, FILE, marked.as_bytes(), false).unwrap();
 
         save(&container, std::slice::from_ref(&a)).expect("save same scope");
-        assert_eq!(std::fs::read_to_string(&file).expect("read scope"), marked, "same scope rewrote the file");
+        assert_eq!(read(), marked, "same scope rewrote the file");
 
         save(&container, &[]).expect("save new scope");
         assert!(retain_indexed(&container, vec![a]).is_empty(), "a changed scope is written");
+    }
+
+    #[test]
+    fn unreadable_scope_neither_expands_indexing_nor_overwrites_the_record() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        // A directory in place of the legacy record always fails to read, even as root.
+        std::fs::create_dir_all(dir.path().join(FILE)).unwrap();
+        let folders = vec![dir.path().join("a")];
+        assert!(retain_indexed(dir.path(), folders.clone()).is_empty());
+        assert!(save(dir.path(), &folders).is_err());
+        assert!(ide_core::workspace_state::get(dir.path(), FILE).unwrap().is_none());
     }
 
     #[test]

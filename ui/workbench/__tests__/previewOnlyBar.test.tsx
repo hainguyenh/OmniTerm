@@ -4,6 +4,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+const markdown = vi.hoisted(() => ({ text: '<h1>Hi</h1>' }))
 const executed = vi.hoisted(() => [] as Array<{ action: string; arg?: unknown }>)
 vi.mock('../../ide/platform/actions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../ide/platform/actions')>()),
@@ -14,17 +15,19 @@ vi.mock('../../ide/platform/actions', async (importOriginal) => ({
 }))
 vi.mock('../../ide/editor/core/controller', () => ({
   editorController: () => ({
-    manager: { get: () => ({ sync: { localText: { toString: () => '<h1>Hi</h1>' } } }) },
+    manager: { get: () => ({ sync: { localText: { toString: () => markdown.text } } }) },
     slotFor: () => null,
   }),
 }))
 
 import { selectableText } from '../../ide/ui'
+import { useProject } from '../../ide/platform/project'
 import { PreviewWrapper } from '../previews/PreviewWrapper'
 import { usePreviewModeStore } from '../previews/previewKinds'
 
 describe('HTML preview only mode', () => {
   beforeEach(() => {
+    markdown.text = '<h1>Hi</h1>'
     executed.length = 0
     act(() => usePreviewModeStore.setState({ modes: { t1: 'preview' } }))
   })
@@ -62,6 +65,26 @@ describe('HTML preview only mode', () => {
     expect(screen.queryByTestId('preview-open-in-browser')).toBeNull()
     act(() => usePreviewModeStore.setState({ modes: { t1: 'split' } }))
     expect(screen.queryByTestId('preview-only-bar')).toBeNull()
+  })
+
+  it('uses the shared Markdown Explorer preference in the actual workbench preview', () => {
+    markdown.text = '# Readme\n\n## Example\n\n![External](https://example.com/pixel.png)'
+    const initial = useProject.getState()
+    try {
+      act(() => useProject.setState({ settings: null }))
+      const { container } = render(<PreviewWrapper kind="markdown" path="/w/a.md" tabId="t1" />)
+      const preview = container.querySelector('.markdown-preview')
+      expect(screen.getByRole('navigation', { name: 'On this page' })).toBeInTheDocument()
+      expect(container.querySelector('img')).toBeNull()
+      act(() => useProject.setState({
+        settings: { languages: { markdown: { explorerPreview: false } } } as typeof initial.settings,
+      }))
+      expect(screen.queryByRole('navigation', { name: 'On this page' })).not.toBeInTheDocument()
+      expect(container.querySelector('.markdown-preview')).toBe(preview)
+      expect(container.querySelector('img')).toHaveAttribute('src', 'https://example.com/pixel.png')
+    } finally {
+      act(() => useProject.setState(initial, true))
+    }
   })
 
   // Regression: the workbench body is unselectable, and the preview never opted back in, so text

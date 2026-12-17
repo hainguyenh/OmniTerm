@@ -103,7 +103,7 @@ export function createWorkspaceAPI() {
     ...treeEdits,
     loadConnections: (workspaceId: string) =>
       invoke<Connection[]>('load_workspace_connections', { workspaceId }).catch(() => []),
-    /** Saves an SSH or Remote Desktop profile into the workspace's `.omniterm/connections.json`. */
+    /** Saves an SSH or Remote Desktop profile into OmniTerm's workspace database. */
     saveConnection: (workspaceId: string, connection: Connection) =>
       invoke<Connection>('save_workspace_connection', { workspaceId, connection }),
     deleteConnection: (workspaceId: string, connectionId: string) =>

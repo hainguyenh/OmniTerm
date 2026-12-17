@@ -50,6 +50,8 @@ async fn check_shelves(layout: &str) {
     }
     assert_eq!(project.repos().all().len(), roots.len());
     let primary = project.repos().primary().unwrap().root().to_path_buf();
+    let shelf = ide_core::workspace_state::directory(&project_root).unwrap().join("shelf");
+    assert!(!shelf.starts_with(&project_root));
     if roots.len() == 2 {
         assert!(
             vcs::vcs_shelve(&host, "main", "mixed".into(), roots.iter().map(|r| r.join("src/same.txt")).collect())
@@ -58,8 +60,10 @@ async fn check_shelves(layout: &str) {
         );
         assert!(vcs::vcs_shelves(&host, "main").unwrap().is_empty());
     }
+    let mut created = Vec::new();
     for (i, root) in roots.iter().enumerate() {
         let entry = vcs::vcs_shelve(&host, "main", "work".into(), vec![root.join("src/same.txt")]).await.unwrap();
+        created.push(entry.id.clone());
         assert_eq!(entry.repo.as_deref(), Some(root.as_path()));
         assert_eq!(std::fs::read_to_string(root.join("src/same.txt")).unwrap(), format!("base {i}\n"));
         let listed = vcs::vcs_shelves(&host, "main").unwrap();
@@ -73,8 +77,10 @@ async fn check_shelves(layout: &str) {
         let imported = vcs::vcs_shelves(&host, "main").unwrap().into_iter().find(|s| s.name == "imported").unwrap();
         assert_eq!(imported.repo, entry.repo);
         vcs::vcs_shelf_delete(&host, "main", imported.id, None).unwrap();
+        let stored = shelf.join(&entry.id);
+        assert!(stored.join("shelved.patch").is_file());
+        let info = stored.join("shelf.json");
         if root != &primary {
-            let info = ide_core::project_dir::path(&project_root, "shelf").join(&entry.id).join("shelf.json");
             let original = std::fs::read(&info).unwrap();
             let mut metadata: serde_json::Value = serde_json::from_slice(&original).unwrap();
             metadata["repo"] = serde_json::json!(base.join("missing-repository"));
@@ -82,13 +88,12 @@ async fn check_shelves(layout: &str) {
             assert!(vcs::vcs_shelf_diff(&host, "main", entry.id.clone()).await.is_err());
             assert!(vcs::vcs_unshelve(&host, "main", entry.id.clone(), false, None).await.is_err());
             assert_eq!(std::fs::read_to_string(root.join("src/same.txt")).unwrap(), format!("base {i}\n"));
-            std::fs::write(info, original).unwrap();
+            std::fs::write(&info, original).unwrap();
         }
         vcs::vcs_unshelve(&host, "main", entry.id.clone(), false, Some("src/same.txt".into())).await.unwrap();
         assert_eq!(std::fs::read_to_string(root.join("src/same.txt")).unwrap(), format!("shelved {i}\n"));
         // Old shelves were always made in the primary repository; missing ownership keeps that meaning.
         if root == &primary {
-            let info = ide_core::project_dir::path(&project_root, "shelf").join(&entry.id).join("shelf.json");
             let mut metadata: serde_json::Value = serde_json::from_slice(&std::fs::read(&info).unwrap()).unwrap();
             metadata.as_object_mut().unwrap().remove("repo");
             std::fs::write(info, serde_json::to_vec(&metadata).unwrap()).unwrap();
@@ -102,7 +107,12 @@ async fn check_shelves(layout: &str) {
             );
         }
     }
+    // App data outlives the temporary checkout. Remove only the shelves created above.
+    for id in created {
+        vcs::vcs_shelf_delete(&host, "main", id, None).unwrap();
+    }
     host.close_project("main");
+    assert!(!project_root.join(".omniterm").exists());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

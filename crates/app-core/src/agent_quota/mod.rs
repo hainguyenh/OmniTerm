@@ -53,7 +53,9 @@ pub use claude_bridge_install::{
 pub use claude_bridge_run::{run_guard_mode, run_statusline_mode, GUARD_FLAG, STATUSLINE_FLAG};
 pub use claude_unguarded::{default_claude_profile, write_unguarded, UnguardedProcess};
 pub use deps::Platform;
+pub use iso_time::parse_iso as parse_reset_iso;
 pub use passive_source::BridgeTarget;
+pub use profiles::wrapper_profiles;
 pub use service::{parse_fetch_request, parse_wake_request, QuotaService};
 pub use statusline_store::{read_statusline, StatuslineRecord};
 pub use system_deps::SystemDeps;

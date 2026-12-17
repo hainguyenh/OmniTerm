@@ -1,6 +1,8 @@
 import type { KeyboardEvent } from 'react'
 
 import type { Workspace } from '../../domain'
+import { useChatProfiles } from '../../ide/features/agents/chatProfiles'
+import type { ChatProfileSelection } from '../../ide/features/agents/profileIdentity'
 import { Icon, Select, showContextMenu } from '../../ide/ui'
 import type { EmptyPaneProps } from '../../ide/workbench/contributions'
 import { scopedWorkspaceId, selectedWorkspaceId, useWorkspaceStore } from '../../platform/workspaceStore'
@@ -9,6 +11,9 @@ import { QUICK_START_AGENTS, type QuickStartAgent, type QuickStartProject } from
 import { useClaudeProfiles } from '../../utils/useClaudeProfiles'
 import { useShellPanels } from '../shellPanelsStore'
 
+import { useLaunchModePicker } from './LaunchModePicker'
+import { launchAgent } from './agentLauncher'
+import { launchProfileMenuItems, launchProfiles } from './launchProfiles'
 import { focusPickerPane } from './paneQuickStartStore'
 import { quickStartAgentIconName } from './sessionIcons'
 import { useQuickStartProject } from './useQuickStartProject'
@@ -47,12 +52,14 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>): void {
 
 function Launcher({ paneId, workspaces, workspaceId, onStart }: LauncherProps) {
   const { projects, project, choose } = useQuickStartProject(workspaces, workspaceId)
+  const { mode, picker } = useLaunchModePicker()
   const claudeProfiles = useClaudeProfiles()
-  const start = (command: string | null) => {
-    if (command && project) recordAgentLaunch(command, project.cwd)
+  const chatProfiles = useChatProfiles()
+  const start = (command: string | null, profile?: ChatProfileSelection) => {
+    if (command && project && profile == null) recordAgentLaunch(command, project.cwd)
     // The pane may have lost the focus since; the new tab must still open in it.
     focusPickerPane(paneId)
-    onStart(project, command)
+    launchAgent(project, command, onStart, mode, profile)
   }
   const choiceClass = 'flex h-[30px] min-w-0 flex-1 items-center gap-2 rounded-md px-2.5 text-left text-[var(--fg)] hover:bg-[var(--bg-hover)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--accent)]'
   return (
@@ -77,10 +84,12 @@ function Launcher({ paneId, workspaces, workspaceId, onStart }: LauncherProps) {
           )}
       </div>
       <div className="text-[11.5px] text-[var(--fg-muted)]">Session</div>
+      {picker}
       <div role="group" aria-label="Session" className="flex flex-col gap-0.5" onKeyDown={moveFocus}>
         {CHOICES.map((agent) => {
           const isDefault = !agent.command
           const icon = quickStartAgentIconName(agent)
+          const choices = launchProfiles(agent, mode, claudeProfiles, chatProfiles)
           return (
             <div key={agent.id} className={`flex items-center rounded-md${isDefault ? ' border border-[var(--accent)]' : ' border border-transparent'}`}>
               <button
@@ -96,19 +105,15 @@ function Launcher({ paneId, workspaces, workspaceId, onStart }: LauncherProps) {
                 <span className="min-w-0 flex-1 truncate">{agent.label}</span>
                 {isDefault && <span className="flex-none text-[11px] text-[var(--fg-muted)]">default</span>}
               </button>
-              {agent.id === 'claude' && claudeProfiles.length > 1 && (
+              {choices.length > 1 && (
                 <button
                   type="button"
-                  aria-label="Claude profiles"
+                  aria-label={`${agent.label} profiles`}
                   aria-haspopup="menu"
                   className="flex h-[30px] w-[26px] flex-none items-center justify-center rounded-md text-[var(--fg-muted)] hover:bg-[var(--bg-hover)]"
                   onClick={(event) => {
                     const rect = event.currentTarget.getBoundingClientRect()
-                    showContextMenu({ x: rect.left, y: rect.bottom }, claudeProfiles.map((choice) => ({
-                      label: choice.label,
-                      verbatim: true,
-                      run: () => start(choice.command),
-                    })))
+                    showContextMenu({ x: rect.left, y: rect.bottom }, launchProfileMenuItems(choices, start))
                   }}
                 >
                   <Icon name="chevron-down" size={14} />

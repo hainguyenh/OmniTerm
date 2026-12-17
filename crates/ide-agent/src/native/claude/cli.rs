@@ -74,6 +74,7 @@ pub(super) struct Launch {
     pub args: Vec<String>,
     pub cwd: PathBuf,
     pub env: Vec<(String, String)>,
+    pub named_profile: bool,
 }
 
 /// A running CLI: its stdio, and a token that kills it when cancelled. Its stdout ending
@@ -90,8 +91,32 @@ pub(super) trait Cli: Send + Sync + 'static {
     fn launch(&self, launch: &Launch, on_stderr: OnStderr) -> std::io::Result<CliIo>;
 }
 
+/// Read presence only, using the finished command rather than a prior shell snapshot.
+fn verify_launch_account(command: &std::process::Command) -> std::io::Result<()> {
+    let allowed = crate::chat_profiles::named_claude_launch_allowed(|key| {
+        command
+            .get_envs()
+            .find(|(candidate, _)| {
+                if cfg!(windows) {
+                    candidate.to_string_lossy().eq_ignore_ascii_case(key)
+                } else {
+                    *candidate == std::ffi::OsStr::new(key)
+                }
+            })
+            .map_or_else(|| std::env::var_os(key).is_some(), |(_, value)| value.is_some())
+    });
+    if !allowed {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "Cannot start this named Claude profile while an account or backend override is active.",
+        ));
+    }
+    Ok(())
+}
+
 /// The real `claude`.
-pub(super) struct Process;
+#[derive(Default)]
+pub(super) struct Process(pub ide_jsonrpc::session::SessionProcesses);
 
 impl Cli for Process {
     fn launch(&self, l: &Launch, on_stderr: OnStderr) -> std::io::Result<CliIo> {
@@ -110,7 +135,10 @@ impl Cli for Process {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
-        let mut child = cmd.spawn()?;
+        if l.named_profile {
+            verify_launch_account(cmd.as_std())?;
+        }
+        let mut child = self.0.spawn(&mut cmd)?;
         let stdin = child.stdin.take().ok_or_else(|| std::io::Error::other("no stdin"))?;
         let stdout = child.stdout.take().ok_or_else(|| std::io::Error::other("no stdout"))?;
         if let Some(stderr) = child.stderr.take() {
@@ -122,10 +150,7 @@ impl Cli for Process {
             tokio::select! {
                 _ = child.wait() => {}
                 _ = token.cancelled() => {
-                    if let Some(pid) = child.id() {
-                        let _ = tokio::task::spawn_blocking(move || ide_core::process::kill_tree_of(pid)).await;
-                    }
-                    let _ = child.start_kill();
+                    child.kill_tree().await;
                     let _ = child.wait().await;
                 }
             }
@@ -149,6 +174,28 @@ pub(crate) fn config_dir(env: &[(String, String)]) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn named_launch_checks_fresh_effective_account_overrides() {
+        let mut command = std::process::Command::new("not-executed");
+        crate::chat_profiles::named_claude_launch_allowed(|key| {
+            command.env_remove(key);
+            false
+        });
+        // The explicit per-task directory is expected and is not an account override.
+        command.env("CLAUDE_CONFIG_DIR", "fixture-profile");
+        assert!(verify_launch_account(&command).is_ok());
+        // This simulates a freshly reloaded host/shell overlay after a shim was retained.
+        command.env("ANTHROPIC_AUTH_TOKEN", "synthetic-presence-only");
+        let error = verify_launch_account(&command).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(!error.to_string().contains("synthetic-presence-only"));
+        command.env_remove("ANTHROPIC_AUTH_TOKEN");
+        command.env("CLAUDE_CODE_USE_VERTEX", "1");
+        assert!(verify_launch_account(&command).is_err());
+        command.env_remove("CLAUDE_CODE_USE_VERTEX");
+        assert!(verify_launch_account(&command).is_ok());
+    }
 
     #[test]
     fn session_flags() {

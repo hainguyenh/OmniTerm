@@ -20,6 +20,8 @@ pub use runtime::{
     API_VERSION, CANCELLED, CallCancel, CallError, GuestError, HostApi, PluginEngine, Runtime, RuntimeSetup, check_api,
     component_api, host_api,
 };
+#[cfg(windows)]
+pub use sandbox::names_device as is_windows_device_name;
 pub use sandbox::{
     MAX_READ_BYTES, inside_root, read_text, resolve_in_root, resolve_new_in_root, resolve_new_in_roots, resolve_real,
     resolve_writable_in_root, resolve_writable_in_roots,

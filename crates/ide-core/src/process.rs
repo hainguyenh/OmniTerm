@@ -1,5 +1,7 @@
 //! Child-process helpers shared by every crate that spawns tools.
 
+pub mod session;
+
 use std::ffi::{OsStr, OsString};
 #[cfg(windows)]
 use std::process::Stdio;
@@ -276,7 +278,7 @@ mod windows_job {
     /// A job object holding one launch's processes. The handle is kept open for the
     /// launch's lifetime: `KILL_ON_JOB_CLOSE` ends anything still in the job when the
     /// launch record (a run entry, a debug session) is finally dropped.
-    pub struct Job(OwnedHandle);
+    pub struct Job(pub(super) OwnedHandle);
 
     impl Job {
         /// Takes the just-started `child` into a new job, so everything it starts is in

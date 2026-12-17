@@ -1,6 +1,7 @@
 //! Tests for saving and deleting workspace connection profiles.
 
 use super::*;
+use std::fs;
 use std::path::Path;
 
 fn draft(conn_type: &str, host: &str) -> Connection {
@@ -31,7 +32,7 @@ fn path_of(dir: &tempfile::TempDir) -> String {
 }
 
 fn file_text(dir: &Path) -> String {
-    fs::read_to_string(dir.join(".omniterm").join("connections.json")).expect("connections file")
+    String::from_utf8(ide_core::workspace_state::get(dir, "connections.json").unwrap().unwrap()).unwrap()
 }
 
 #[test]
@@ -101,6 +102,7 @@ fn saves_new_profiles_to_the_first_folder_and_never_a_password() {
     assert_eq!(stored.len(), 1);
     assert_eq!(stored[0].id, saved.id);
     assert!(read_at(&folders[1]).expect("second").is_empty());
+    assert!(!first.path().join(".omniterm").exists());
     assert!(!file_text(first.path()).contains("password"));
 }
 
@@ -120,7 +122,7 @@ fn updates_a_profile_in_the_folder_that_holds_it_keeping_its_parent() {
         connections: vec![existing],
     })
     .expect("json");
-    fs::write(omniterm.join("connections.json"), json).expect("write");
+    fs::write(omniterm.join("connections.json"), &json).expect("write");
 
     let edited = validated(Connection {
         id: "c1".to_string(),
@@ -131,6 +133,7 @@ fn updates_a_profile_in_the_folder_that_holds_it_keeping_its_parent() {
     let stored = read_at(&folders[1]).expect("read back");
     assert_eq!(stored.len(), 1);
     assert_eq!(stored[0].host, "new");
+    assert_eq!(fs::read_to_string(omniterm.join("connections.json")).unwrap(), json);
     assert_eq!(stored[0].parent_id.as_deref(), Some("group"));
     assert!(read_at(&folders[0]).expect("first").is_empty());
 }

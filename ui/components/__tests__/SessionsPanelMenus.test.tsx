@@ -12,14 +12,18 @@ vi.mock('../../ide/ui/Menu', async (importOriginal) => ({
   showContextMenu: menu.show,
 }))
 vi.mock('../BookmarksPanel', () => ({ default: () => null }))
-const profiles = vi.hoisted(() => ({ list: vi.fn() }))
+const profiles = vi.hoisted(() => ({ list: vi.fn(), chat: vi.fn() }))
+vi.mock('../../ide/features/agents/chatProfiles', () => ({
+  useChatProfiles: () => profiles.chat(),
+  loadChatProfiles: async () => profiles.chat(),
+}))
 vi.mock('../../features/agent-quota/agentQuotaAPI', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   scanAgentProfiles: () => profiles.list(),
 }))
 
 import { registerQuotaCommands, resetQuotaStore, updateQuota } from '../../features/agent-quota/quotaStore'
-import type { MenuItem } from '../../ide/ui/Menu'
+import { MenuList, type MenuItem } from '../../ide/ui/Menu'
 import { useWorkspaceStore } from '../../platform/workspaceStore'
 import { resetPanePresenceForTests, setPanePresence } from '../../utils/agentPresenceStore'
 import { clearStoredSessions } from '../../utils/agentSessionStorage'
@@ -33,12 +37,12 @@ const workspace = { id: 'w1', name: 'Work', folders: [{ path: 'D:/work/app' }] }
 
 const emptyWorkspace = { id: 'w1', name: 'Work', folders: [{ path: 'D:/work/app' }, { path: 'D:/work/lib' }] } as unknown as Workspace
 
-function setup(workspaces: Workspace[] = [workspace]) {
+function setup(workspaces: Workspace[] = [workspace], tabs = [{ id: 't1', connId: 'c1', name: 'pwsh' }]) {
   const onStart = vi.fn()
   const onShowTab = vi.fn()
   render(
     <SessionsPanel
-      tabs={[{ id: 't1', connId: 'c1', name: 'pwsh' }]}
+      tabs={tabs}
       workspaces={workspaces}
       connById={(id) => (id === 'c1' ? local : undefined)}
       isEditor={() => false}
@@ -73,6 +77,7 @@ beforeEach(() => {
   resetQuotaStore()
   menu.show.mockClear()
   profiles.list.mockResolvedValue([])
+  profiles.chat.mockReturnValue([])
   useWorkspaceStore.setState({ workspaces: [workspace], selection: 'w1', scope: 'workspace' })
   useSessionBridge.setState({
     sessions: [{ id: 't1', connId: 'c1', name: 'pwsh', connType: 'LOCAL', workspaceId: 'w1', status: 'connected', busy: false, cwd: 'D:/work/app', hasCommand: false }],
@@ -135,21 +140,39 @@ describe('Sessions panel menus', () => {
   })
 })
 
-describe('Sessions panel Claude link', () => {
+describe('Sessions panel AI Session launcher', () => {
   /** Scans the profiles first: the menu opens with the last scan's result. */
   async function setupEmptyProject(found: unknown[]) {
     profiles.list.mockResolvedValue(found)
     await act(() => refreshClaudeProfiles())
     useWorkspaceStore.setState({ workspaces: [emptyWorkspace] })
-    return setup([emptyWorkspace])
+    const result = setup([emptyWorkspace], [])
+    expect(screen.getAllByTestId('session-group')).toHaveLength(2)
+    expect(screen.queryByText(/no (?:open )?sessions?/i)).toBeNull()
+    expect(screen.getByText('lib').closest('button')?.querySelector('.text-theme-accent')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'New session' }))
+    expect(screen.getByRole('button', { name: 'Project' })).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(screen.getByRole('option', { name: /lib/ }))
+    return result
   }
+
+  it('launches the first terminal directly from a visible empty project row', () => {
+    useWorkspaceStore.setState({ workspaces: [emptyWorkspace] })
+    const { onStart } = setup([emptyWorkspace], [])
+    expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getAllByTestId('session-group')).toHaveLength(2)
+    expect(screen.getByText('lib')).toHaveAttribute('title', 'D:/work/lib')
+    expect(screen.queryByText(/no (?:open )?sessions?/i)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Open terminal in lib' }))
+    expect(onStart).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ cwd: 'D:/work/lib', workspaceId: 'w1' }), null)
+  })
 
   it('lists the Claude profiles on right-click and starts the chosen one in the project', async () => {
     const { onStart } = await setupEmptyProject([
       { agent: 'claude', profileName: 'claude-work', profileDir: null, launcher: 'claude-work' },
       { agent: 'codex', profileName: 'codex-alt', profileDir: null, launcher: 'codex-alt' },
     ])
-    await openMenu(() => fireEvent.contextMenu(screen.getByRole('button', { name: 'Claude' })))
+    await openMenu(() => fireEvent.contextMenu(screen.getByRole('button', { name: 'AI Session' })))
     expect(labels(lastMenu())).toEqual(['Start Claude with profile', 'claude (default)', 'claude-work'])
     run(lastMenu(), 'claude-work')
     expect(onStart).toHaveBeenCalledWith(expect.objectContaining({ cwd: 'D:/work/lib' }), 'claude-work')
@@ -158,16 +181,52 @@ describe('Sessions panel Claude link', () => {
   // Without launchers only the default is offered: the menu still opens so the right-click is not lost.
   it('offers just the default profile when no other profile is found', async () => {
     const { onStart } = await setupEmptyProject([])
-    await openMenu(() => fireEvent.contextMenu(screen.getByRole('button', { name: 'Claude' })))
+    await openMenu(() => fireEvent.contextMenu(screen.getByRole('button', { name: 'AI Session' })))
     expect(labels(lastMenu())).toEqual(['Start Claude with profile', 'claude (default)'])
     run(lastMenu(), 'claude (default)')
     expect(onStart).toHaveBeenCalledWith(expect.objectContaining({ cwd: 'D:/work/lib' }), 'claude')
   })
 
-  it('still starts the default profile on a plain click', async () => {
+  it('shows launcher names as Terminal only in quick start and the Wrapper chat submenu', async () => {
+    profiles.chat.mockReturnValue([{ agent: 'claude', profileId: 'claude-work', profileBindingKey: 'proof', displayName: 'Work' }])
+    const { onStart } = await setupEmptyProject([
+      { agent: 'claude', profileName: 'claude-extra', profileDir: null, launcher: 'claude-extra' },
+    ])
+    fireEvent.click(screen.getByRole('button', { name: 'Wrapper chat' }))
+    fireEvent.mouseEnter(screen.getByRole('button', { name: 'Claude' }).parentElement!)
+    expect(screen.getByRole('menuitem', { name: 'Work' })).toBeTruthy()
+    const quickAlias = screen.getByRole('menuitem', { name: 'claude-extra · Terminal only' })
+    expect(quickAlias).toBeDisabled()
+    fireEvent.click(quickAlias)
+    await openMenu(() => fireEvent.click(screen.getByRole('button', { name: 'AI Session' })))
+    const item = lastMenu().find(entry => 'label' in entry && entry.label === 'Claude chat')
+    expect(item).toMatchObject({ submenu: [
+      { label: 'Claude (default)' }, { label: 'Work' }, { label: 'claude-extra · Terminal only', disabled: true },
+    ] })
+    if (!item) throw new Error('Wrapper chat submenu missing')
+    render(<MenuList items={[item]} onDone={vi.fn()} />)
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Claude chat' }), { key: 'ArrowRight' })
+    const defaultRow = await screen.findByRole('menuitem', { name: 'Claude (default)' })
+    const marker = screen.getByRole('menuitem', { name: 'claude-extra · Terminal only' })
+    expect(marker).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(marker)
+    fireEvent.keyDown(defaultRow, { key: 'End' })
+    expect(screen.getByRole('menuitem', { name: 'Work' })).toHaveFocus()
+    expect(onStart).not.toHaveBeenCalled()
+  })
+
+  it('offers explicit CLI and chat choices on a plain click', async () => {
     const { onStart } = await setupEmptyProject([])
-    fireEvent.click(screen.getByRole('button', { name: 'Claude' }))
+    const button = screen.getByRole('button', { name: 'AI Session' })
+    expect(button.textContent?.trim()).toBe('AI Session')
+    expect(button.getAttribute('aria-haspopup')).toBe('menu')
+    fireEvent.focus(button)
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Start a new AI agent session')
+    await openMenu(() => fireEvent.click(button))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(labels(lastMenu())).toEqual(expect.arrayContaining(['Antigravity chat', 'Claude CLI', 'Codex CLI']))
+    run(lastMenu(), 'Claude CLI')
     expect(onStart).toHaveBeenCalledWith(expect.objectContaining({ cwd: 'D:/work/lib' }), 'claude')
-    expect(menu.show).not.toHaveBeenCalled()
+    expect(labels(lastMenu())).toContain('Codex chat')
   })
 })

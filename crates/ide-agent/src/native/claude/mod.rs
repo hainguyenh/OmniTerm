@@ -8,6 +8,7 @@
 //! way.
 
 pub(crate) mod cli;
+mod context;
 pub(crate) mod history;
 mod settings;
 mod tools;
@@ -22,6 +23,7 @@ use ide_jsonrpc::{Handler, Peer, RpcError, codes};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use settings::Settings;
+pub(crate) use settings::ULTRACODE;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -56,16 +58,18 @@ pub(crate) fn connect(
     cwd: &Path,
     client: Arc<dyn Handler>,
     on_stderr: Box<dyn Fn(String) + Send + Sync>,
+    processes: &ide_jsonrpc::session::SessionProcesses,
 ) -> std::io::Result<Peer> {
     let config = Config {
         program: super::newest_install(&spec.command),
         args: spec.args.clone(),
         env: spec.env.clone(),
+        profile_launch_binding: spec.profile_launch_binding.clone(),
         config_dir: cli::config_dir(&spec.env),
         pending_dir: std::env::temp_dir().join("omniterm-claude"),
         cwd: cwd.to_path_buf(),
     };
-    let shim = Shim::new(config, Arc::new(cli::Process), Arc::from(on_stderr));
+    let shim = Shim::new(config, Arc::new(cli::Process(processes.clone())), Arc::from(on_stderr));
     Ok(super::serve(shim, client))
 }
 
@@ -85,8 +89,8 @@ pub(crate) async fn discover(spec: ProviderSpec, cwd: PathBuf) -> Result<Discove
         let (spec, cwd) = spec.await.map_err(|e| e.to_string())?;
         let mut args = spec.args;
         args.extend(Start::New { id: uuid::Uuid::new_v4().to_string() }.args());
-        let launch = Launch { program: spec.command, args, cwd, env: spec.env };
-        let mut io = cli::Process.launch(&launch, Arc::new(|_| {})).map_err(|e| e.to_string())?;
+        let launch = Launch { program: spec.command, args, cwd, env: spec.env, named_profile: false };
+        let mut io = cli::Process::default().launch(&launch, Arc::new(|_| {})).map_err(|e| e.to_string())?;
         let _stop = io.kill.clone().drop_guard();
         let mut lines = BufReader::new(io.stdout).lines();
         let init = control(
@@ -107,7 +111,9 @@ pub(crate) async fn discover(spec: ProviderSpec, cwd: PathBuf) -> Result<Discove
         .and_then(Result::ok)
         .flatten()
         .unwrap_or_default();
-        let settings = Settings::from_cli(&init, &applied);
+        let mut settings = Settings::from_cli(&init, &applied);
+        // Discovery is not a connected conversation.
+        settings.ultracode = None;
         Ok(Discovered {
             commands: settings.commands.clone(),
             options: settings.options(),
@@ -143,6 +149,7 @@ struct Config {
     /// Extra arguments (a custom agent's), before the session's own.
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
+    pub profile_launch_binding: Option<crate::chat_profiles::LaunchBinding>,
     /// Claude Code's configuration directory, where transcripts live.
     pub config_dir: Option<PathBuf>,
     /// Pending starts of sessions not written yet.
@@ -184,6 +191,7 @@ struct State {
     /// The user's choices, re-applied when the process restarts.
     chosen: Vec<(String, String)>,
     tr: Translator,
+    probe: context::Probe,
     turn: Option<Turn>,
     /// A stop that came while no turn ran.
     cancel_at: Option<Instant>,
@@ -196,6 +204,9 @@ struct State {
 struct Turn {
     /// The uuids of its messages: the prompt, then steers.
     uuids: Vec<String>,
+    /// Only a lifecycle receipt from this process can promote a provisional
+    /// message to the last UUID we wait for when ending the turn.
+    pending_steer: Option<(String, oneshot::Sender<()>)>,
     done: Option<oneshot::Sender<TurnEnd>>,
     cancelled: bool,
     failure: Option<TurnEnd>,
@@ -233,6 +244,10 @@ impl Proc {
     }
 
     async fn control(&self, request: Value) -> Result<Value, String> {
+        self.control_for(request, CONTROL_TIMEOUT).await
+    }
+
+    async fn control_for(&self, request: Value, timeout: Duration) -> Result<Value, String> {
         let id = format!("req_{}", self.next.fetch_add(1, Ordering::Relaxed));
         let (tx, rx) = oneshot::channel();
         self.pending.lock().insert(id.clone(), tx);
@@ -240,7 +255,7 @@ impl Proc {
             self.pending.lock().remove(&id);
             return Err("Claude Code is not running".into());
         }
-        match tokio::time::timeout(CONTROL_TIMEOUT, rx).await {
+        match tokio::time::timeout(timeout, rx).await {
             Ok(Ok(r)) => r,
             Ok(Err(_)) => Err("Claude Code exited".into()),
             Err(_) => {
@@ -360,6 +375,7 @@ impl Shim {
                 settings: Settings::default(),
                 chosen: Vec::new(),
                 tr: Translator::new(id, cwd.clone(), self.subagents.load(Ordering::Acquire)),
+                probe: context::Probe::default(),
                 turn: None,
                 cancel_at: None,
                 limit_resets_ms: None,
@@ -451,7 +467,9 @@ impl Shim {
                         }
                         _ => Start::Fork { from: source.id.clone(), id: id.clone(), at: None },
                     };
-                    (start, st.settings.clone())
+                    let mut settings = st.settings.clone();
+                    settings.ultracode = None;
+                    (start, settings)
                 };
                 self.save_pending(&id, Some(&start));
                 let session = self.add_session(&id, source.cwd.clone(), start, true, mcp_config(&params));
@@ -485,7 +503,18 @@ impl Shim {
             }
             "_omniterm/steer" => {
                 let session = self.session(&params)?;
-                session.steer(params.get("prompt").cloned().unwrap_or_default()).map_err(invalid)?;
+                rt.block_on(session.steer(params.get("prompt").cloned().unwrap_or_default()))
+            }
+            "_omniterm/stop_subagent" => {
+                let session = self.session(&params)?;
+                let child = params.get("child").and_then(Value::as_str).ok_or_else(|| invalid("no child"))?;
+                let (task, proc) = {
+                    let st = session.st.lock();
+                    let task = st.tr.agent_of(child).ok_or_else(|| invalid("no live child task"))?;
+                    let proc = st.proc.clone().ok_or_else(|| internal("Claude Code is not running"))?;
+                    (task, proc)
+                };
+                rt.block_on(proc.control(json!({ "subtype": "stop_task", "task_id": task }))).map_err(internal)?;
                 Ok(json!({}))
             }
             "_omniterm/stop_task" => {
@@ -609,7 +638,11 @@ impl Session {
 
     /// Kills the process (on purpose: the client stays).
     fn stop(&self) {
-        let proc = self.st.lock().proc.take();
+        let proc = {
+            let mut st = self.st.lock();
+            st.settings.ultracode = None;
+            st.proc.take()
+        };
         if let Some(p) = proc {
             p.kill.cancel();
             p.end();
@@ -634,6 +667,10 @@ impl Session {
     /// Starts the process when it is not running.
     async fn ensure(self: &Arc<Self>) -> Result<Arc<Proc>, String> {
         let _guard = self.starting.lock().await;
+        self.ensure_locked().await
+    }
+
+    async fn ensure_locked(self: &Arc<Self>) -> Result<Arc<Proc>, String> {
         if let Some(p) = self.proc() {
             return Ok(p);
         }
@@ -643,6 +680,9 @@ impl Session {
 
     async fn launch(self: &Arc<Self>, start: Start) -> Result<Arc<Proc>, String> {
         let shim = self.shim().ok_or("closed")?;
+        if let Some(binding) = &shim.config.profile_launch_binding {
+            binding.verify()?;
+        }
         if let Some(old) = self.st.lock().proc.take() {
             old.kill.cancel();
             old.end();
@@ -652,8 +692,13 @@ impl Session {
             args.extend(["--mcp-config".to_owned(), config.to_string_lossy().into_owned()]);
         }
         args.extend(start.args());
-        let launch =
-            Launch { program: shim.config.program.clone(), args, cwd: self.cwd.clone(), env: shim.config.env.clone() };
+        let launch = Launch {
+            program: shim.config.program.clone(),
+            args,
+            cwd: self.cwd.clone(),
+            env: shim.config.env.clone(),
+            named_profile: shim.config.profile_launch_binding.is_some(),
+        };
         let io = shim
             .cli
             .launch(&launch, shim.on_stderr.clone())
@@ -716,19 +761,36 @@ impl Session {
         // Stop ends the turn only: the client stops background tasks one by one.
         let init = proc.control(json!({ "subtype": "initialize", "perTaskStopAffordance": true })).await?;
         let applied = proc.control(json!({ "subtype": "get_settings" })).await.unwrap_or_default();
-        let chosen = {
+        let context = context::Settings::for_launch(&applied, &launch);
+        let (chosen, reconnect) = {
             let mut st = self.st.lock();
+            let reconnect = !st.settings.mode.is_empty();
             st.settings = Settings::from_cli(&init, &applied);
+            st.probe.initialize(&init);
+            st.tr.set_context_settings(context);
             st.proc = Some(proc.clone());
             st.start = start;
-            st.chosen.clone()
+            (st.chosen.clone(), reconnect)
         };
         for (option, value) in chosen {
             if let Err(e) = self.apply(&proc, &option, &value).await {
                 tracing::warn!("claude session {}: setting {option} to {value}: {e}", self.id);
             }
         }
+        if reconnect {
+            self.notify_settings();
+        }
         Ok(proc)
+    }
+
+    fn notify_settings(&self) {
+        if let Some(shim) = self.shim() {
+            let options = self.st.lock().settings.options();
+            shim.notify(vec![Update {
+                session: self.id.clone(),
+                update: json!({"sessionUpdate":ULTRACODE,"configOptions":options}),
+            }]);
+        }
     }
 
     async fn apply(&self, proc: &Proc, option: &str, value: &str) -> Result<(), String> {
@@ -742,17 +804,67 @@ impl Session {
             _ => return Err(format!("no setting {option}")),
         };
         proc.control(request).await?;
+        // Models may have different workflow eligibility, including on the same account.
+        let report = if option == settings::MODEL && self.st.lock().settings.independent_ultracode {
+            proc.control_for(json!({"subtype":"get_settings"}), Duration::from_secs(2)).await.ok()
+        } else {
+            None
+        };
         let mut st = self.st.lock();
         match option {
             settings::MODE => st.settings.mode = value.to_owned(),
-            settings::MODEL => st.settings.set_model(value),
+            settings::MODEL => {
+                st.probe.invalidate();
+                st.settings.set_model(value);
+                if let Some(report) = report {
+                    st.settings.refresh_ultracode(&report);
+                }
+            }
             _ => st.settings.effort = value.to_owned(),
         }
         Ok(())
     }
 
+    async fn set_ultracode(&self, value: &str) -> Result<(), String> {
+        // Never start a CLI just to change this live-session setting. Check the
+        // current account and model again before sending a request.
+        let proc = self.proc().ok_or("Connect to Claude Code before changing Ultracode.")?;
+        let report = proc.control_for(json!({"subtype":"get_settings"}), Duration::from_secs(2)).await?;
+        let valid = {
+            let mut st = self.st.lock();
+            st.settings.refresh_ultracode(&report);
+            st.settings.valid(ULTRACODE, value)
+        };
+        if !valid {
+            self.notify_settings();
+            return Err("Ultracode is not available for this session.".into());
+        }
+        let requested = value == "on";
+        proc.control(json!({"subtype":"apply_flag_settings","settings":{"ultracode":requested}})).await?;
+        // A successful control response alone is not proof of an effective setting.
+        let report =
+            proc.control_for(json!({"subtype":"get_settings"}), Duration::from_secs(2)).await.unwrap_or_default();
+        let confirmed = {
+            let mut st = self.st.lock();
+            if !st.proc.as_ref().is_some_and(|current| Arc::ptr_eq(current, &proc)) {
+                return Err("Claude Code reconnected. Check the new session's settings.".into());
+            }
+            st.settings.refresh_ultracode(&report);
+            st.settings.ultracode == Some(requested)
+        };
+        if !confirmed {
+            self.notify_settings();
+            return Err("Claude Code did not confirm the Ultracode request. Check the session's settings.".into());
+        }
+        Ok(())
+    }
+
     async fn set(self: &Arc<Self>, option: &str, value: &str) -> Result<(), String> {
-        let proc = self.ensure().await?;
+        let _guard = self.starting.lock().await;
+        if option == ULTRACODE {
+            return self.set_ultracode(value).await;
+        }
+        let proc = self.ensure_locked().await?;
         if !self.st.lock().settings.valid(option, value) {
             return Err(format!("{option} has no value {value}"));
         }
@@ -827,7 +939,9 @@ impl Session {
                 return Ok(TurnEnd::Stop("cancelled"));
             }
             let (tx, rx) = oneshot::channel();
-            st.turn = Some(Turn { uuids: vec![uuid], done: Some(tx), cancelled: false, failure: None });
+            st.probe.invalidate();
+            st.turn =
+                Some(Turn { uuids: vec![uuid], pending_steer: None, done: Some(tx), cancelled: false, failure: None });
             if !proc.send(&message) {
                 st.turn = None;
                 return Err(internal("Claude Code is not running"));
@@ -837,18 +951,32 @@ impl Session {
         Ok(rx.await.unwrap_or_else(|_| TurnEnd::Fail { message: "Claude Code exited.".into(), data: None }))
     }
 
-    fn steer(&self, prompt: Value) -> Result<(), String> {
+    async fn steer(&self, prompt: Value) -> RpcResult {
         let uuid = new_uuid(true);
-        let mut message = user_message(&prompt, &uuid, true);
-        message["priority"] = json!("now");
-        let mut st = self.st.lock();
-        let proc = st.proc.clone().ok_or("Claude Code is not running")?;
-        let turn = st.turn.as_mut().filter(|t| !t.cancelled).ok_or("no turn is running")?;
-        turn.uuids.push(uuid);
-        if !proc.send(&message) {
-            return Err("Claude Code is not running".into());
+        let message = user_message(&prompt, &uuid, true);
+        let (tx, rx) = oneshot::channel();
+        {
+            let mut st = self.st.lock();
+            let proc = st.proc.clone().ok_or_else(|| invalid("Claude Code is not running"))?;
+            let turn = st
+                .turn
+                .as_mut()
+                .filter(|t| !t.cancelled && t.pending_steer.is_none())
+                .ok_or_else(|| invalid("no turn is available"))?;
+            if !proc.send(&message) {
+                return Err(invalid("Claude Code is not running"));
+            }
+            turn.pending_steer = Some((uuid.clone(), tx));
         }
-        Ok(())
+        if matches!(tokio::time::timeout(Duration::from_secs(4), rx).await, Ok(Ok(()))) {
+            return Ok(json!({}));
+        }
+        if let Some(turn) = self.st.lock().turn.as_mut()
+            && turn.pending_steer.as_ref().is_some_and(|(id, _)| id == &uuid)
+        {
+            turn.pending_steer = None;
+        }
+        Err(internal("Claude Code did not acknowledge the steer"))
     }
 
     fn cancel(&self) {
@@ -916,11 +1044,14 @@ impl Session {
     /// The process ended. Unless it was stopped on purpose the client's connection goes
     /// too: its next turn starts over and loads the session.
     fn on_exit(&self, proc: &Arc<Proc>) {
-        let current = self.st.lock().proc.as_ref().is_some_and(|p| Arc::ptr_eq(p, proc));
-        if proc.kill.is_cancelled() || !current {
-            return;
-        }
-        let updates = self.st.lock().tr.stop_children();
+        let updates = {
+            let mut st = self.st.lock();
+            if proc.kill.is_cancelled() || !st.proc.as_ref().is_some_and(|p| Arc::ptr_eq(p, proc)) {
+                return;
+            }
+            st.settings.ultracode = None;
+            st.tr.stop_children()
+        };
         let Some(shim) = self.shim() else { return };
         shim.notify(updates);
         self.fail_turn("Claude Code exited.");
@@ -1012,6 +1143,14 @@ impl Session {
                 "command_lifecycle" => {
                     let uuid = msg.get("command_uuid").and_then(Value::as_str);
                     let state = msg.get("state").and_then(Value::as_str);
+                    if matches!(state, Some("queued" | "started" | "completed"))
+                        && st.proc.as_ref().is_some_and(|current| Arc::ptr_eq(current, proc))
+                        && let Some(turn) = st.turn.as_mut()
+                        && let Some((id, receipt)) = turn.pending_steer.take_if(|(id, _)| Some(id.as_str()) == uuid)
+                    {
+                        turn.uuids.push(id);
+                        let _ = receipt.send(());
+                    }
                     let last = st.turn.as_ref().and_then(|t| t.uuids.last()).map(String::as_str);
                     if uuid.is_some() && uuid == last && matches!(state, Some("completed" | "cancelled")) {
                         let stop = if state == Some("cancelled") || st.turn.as_ref().is_some_and(|t| t.cancelled) {
@@ -1062,6 +1201,9 @@ impl Session {
         }
         if let Some(shim) = self.shim() {
             shim.notify(updates);
+        }
+        if kind == "result" && matches!(&finished, Some((_, TurnEnd::Stop("end_turn")))) {
+            self.refresh_context(proc);
         }
         if let Some((mut turn, end)) = finished
             && let Some(done) = turn.done.take()
@@ -1378,15 +1520,20 @@ fn user_message(prompt: &Value, uuid: &str, steer: bool) -> Value {
         }
     }
     content.extend(context);
-    let _ = steer;
-    json!({
+    let mut message = json!({
         "type": "user",
         "uuid": uuid,
         "session_id": "",
         "parent_tool_use_id": Value::Null,
         "origin": { "kind": "human" },
         "message": { "role": "user", "content": content },
-    })
+    });
+    if steer {
+        // "now" can interrupt even with human origin. "next" waits for the
+        // running tools to finish, then joins the same turn if still available.
+        message["priority"] = json!("next");
+    }
+    message
 }
 
 /// A file reference as Claude Code's `@` mention.

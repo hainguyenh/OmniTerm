@@ -4,8 +4,7 @@
 //! the workbench works on. The IDE backend keeps one project per window:
 //! - no folder: the window has no project;
 //! - one folder: that folder is the project;
-//! - several folders: an IDE *container* workspace (a folder holding only
-//!   `.omniterm/workspace.json`) kept in the app's data directory lists them, and is the project.
+//! - several folders: an IDE container in the app data directory identifies a database-backed workspace.
 
 use std::path::{Path, PathBuf};
 

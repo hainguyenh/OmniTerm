@@ -154,27 +154,6 @@ pub(crate) fn parse_agy_record(
     ))
 }
 
-/// `Quota 5h 18% · wk 6%`: the line the bridge prints when no earlier status line is chained.
-pub(crate) fn agy_status_text(record: Option<&Value>, now: i64) -> String {
-    let snapshot = record.and_then(|record| parse_agy_record(&record.to_string(), now, None));
-    let Some(snapshot) = snapshot else {
-        return "Quota: waiting for Antigravity".to_string();
-    };
-    let parts: Vec<String> = snapshot
-        .windows
-        .iter()
-        .map(|window| {
-            let name = match window.kind {
-                WindowKind::Session => "5h",
-                WindowKind::Weekly => "wk",
-                WindowKind::Monthly => "mo",
-            };
-            format!("{name} {:.0}%", window.used_pct)
-        })
-        .collect();
-    format!("Quota {}", parts.join(" · "))
-}
-
 #[cfg(test)]
 #[path = "agy_bridge_tests.rs"]
 mod tests;

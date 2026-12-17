@@ -30,6 +30,98 @@ browser engine for a single pane. OmniTerm takes a different approach:
 
 ---
 
+## AI agent sessions
+
+Open **Sessions > +**, choose a project and use **AI Session** to start an
+agent in a terminal or a separate chat. A new task does not stop a running
+CLI. To prefer chat, enable **Open new AI agent sessions in chat by default**
+under **AI Agents**. Wrapper Chat lists verified local Claude configurations
+separately from shortcuts marked **Terminal only**. Use **Terminal CLI** for
+those shortcuts. A fresh Claude draft lets you choose **Default profile** or
+a verified configuration before starting; the account stays bound after Start.
+
+In a multi-project workspace, **+** in a pane opens the project search.
+**Ctrl+click** the pane or Sessions **+** to open a shell beside the active
+file, in the current terminal folder or in the chat’s working directory.
+In chat, **Open Terminal Here** uses that conversation’s folder, including
+its worktree, after verifying the local folder. This shortcut does not open
+a local shell for a remote pane. **Toggle Sessions Sidebar** shows or hides
+the Sessions panel.
+
+In an untouched Claude terminal, **Show Chat** opens a waiting view without
+sending a prompt or stopping the terminal. Return to the terminal and send a
+message before switching the conversation, or explicitly choose a profile
+for a separate draft when the launch folder is an open, trusted project.
+
+In **New Task**, search previous sessions in **Current folder** or **All**
+workspace folders. Choose a local branch and enable **Use worktree** to
+isolate work. The switch starts off. Selecting a different branch offers a
+worktree instead of changing your current checkout.
+
+With **Show usage limits** on, supported agents show 5H and 7D usage at
+the bottom right of a new task. A dash means no current reading. Open the
+context indicator to compare context usage, free space and cache reuse.
+Open **MCP** to compare the session’s server list with the selected agent’s
+read-only global configuration. A server name does not confirm a connection.
+
+**Send now** steers a supported turn without stopping subagents. Use the
+header’s **Suspend** and **Resume** for the session’s local processes.
+This does not freeze remote services or detached processes.
+
+Type `@` in a prompt to find a file. Use **Tab** on a folder to explore it,
+or **Enter** to attach the selection. In a reply, follow a path inside the
+session’s checkout to open a file in an editor or reveal a folder in Explorer.
+
+In **Settings > Appearance & Behavior > Notifications > AI agents**, choose
+**Agent finished** and **Needs your input** separately for chat and AI
+terminals. Terminal alerts are off by default.
+
+See [Agent session checks](ui/workbench/AGENT_SESSIONS.md) and the
+[v0.2.1 implementation map](docs/specs/INDEX.md).
+
+In the **Model & effort settings** menu, choose a level on the effort
+slider. A supported live Claude chat may also show **Request Ultracode**.
+This asks for workflows on later turns, independent of effort. The switch
+reflects what Claude confirmed requesting, not whether a workflow is running.
+
+## Project indexing
+
+When you open a workspace with no indexed projects, choose **Exclusions…**
+to review the filters before choosing **Index**. **Not Now** leaves indexing
+off. You can also use
+**Settings > Code > Analysis > Indexing > Index exclusions** at any time.
+
+The default build template skips Cargo `target` and caches, `node_modules`,
+`dist`, root-level `build`, and common framework and Python caches. Use one
+glob per row, for example `**/generated` or `/out`. **Add build template**
+restores missing defaults without replacing custom patterns. These filters
+apply to the project index and normal Find in Files searches, on top of
+File Types, Project Structure and ignore rules. They don't change the project
+tree, `.gitignore`, or language servers' own project configuration.
+
+Use **Stop Scan** in the status bar or Background Tasks to stop an active
+scan without closing the project. Completed work stays available. Choose
+**Index Project** to scan again. **Include ignored files** in Find in Files
+can explicitly search excluded folders without adding them to the index.
+
+## Git projects
+
+In a workspace with multiple Git repositories, expand **Projects** in the
+**Commit** panel to see every repository, its branch and its change count.
+Clean projects stay visible with a count of zero. Select a project with
+changes to review its files. Each commit targets one repository.
+
+## Markdown preview
+
+Markdown Explorer is bundled and on by default. Markdown Preview and Split
+views share the same renderer, with a reading column and **On this page**
+outline. Headings jump within the current document. Turn off **Use Markdown
+Explorer preview** under **Settings > Languages & Frameworks > Markdown**,
+or disable **Markdown Explorer** in **Settings > Plugins**, to use the
+standard preview. Existing links, offline Mermaid and local images already
+handled by the IDE reader still work. The workbench reader shows image
+descriptions without fetching their URLs.
+
 ## Plugins
 
 OmniTerm plugins are WebAssembly components built against the `wit/` worlds. Official plugins
@@ -49,6 +141,8 @@ treats a connected SSH PTY as active; the feature is Windows-first.
 Manage plugins via **Settings > Plugins**.
 
 ## Themes
+
+Choose **TLR** for the light paper or dark graphite workbench with a subtle grid and warm corner tint.
 
 Built-in themes are JSON files in `src-tauri/builtinThemes/`. User-created themes are stored as JSON
 in OmniTerm's application data `themes` folder. Open **Theme Remix** to create, duplicate, and edit

@@ -88,4 +88,7 @@ test('repository keeps one original logo and generates every derivative', async 
     'icons/icon.ico',
     'icons/icon.png',
   ])
+  const { nsis } = tauri.bundle.windows
+  assert.equal(nsis?.installerIcon, 'icons/icon.ico')
+  assert.equal(nsis?.uninstallerIcon, 'icons/icon.ico')
 })

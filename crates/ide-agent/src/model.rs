@@ -47,6 +47,23 @@ pub enum Isolation {
     Local,
 }
 
+/// A named local configuration that the native wrapper can select; never a filesystem path.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentChatProfile {
+    pub agent: String,
+    pub profile_id: String,
+    /// Proof that a named profile still identifies the same registered directory.
+    pub profile_binding_key: String,
+    pub display_name: String,
+}
+
+pub(crate) fn deserialize_profile_id<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(deserializer).map(Some)
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentTask {
@@ -57,6 +74,14 @@ pub struct AgentTask {
     pub title: String,
     /// [`AgentProvider::id`].
     pub provider: String,
+    /// Named configuration, null for a known default, or absent when account identity is unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "deserialize_profile_id")]
+    #[specta(optional, type = Option<String>)]
+    pub profile_id: Option<Option<String>>,
+    /// Named directory proof, null for a known default, or absent when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "deserialize_profile_id")]
+    #[specta(optional, type = Option<String>)]
+    pub profile_binding_key: Option<Option<String>>,
     /// Model the task runs on (its `model` setting), when known.
     pub model: Option<String>,
     pub status: AgentStatus,
@@ -76,12 +101,25 @@ pub struct AgentTask {
     /// The session's settings (model, mode, thinking effort…) as last reported, with the
     /// user's choices applied.
     pub config: Vec<AgentConfigOption>,
+    /// Names supplied at session start or load, not a report of connection health.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_mcp_servers: Option<Box<[String]>>,
     /// Slash commands the agent offers.
     pub commands: Vec<AgentCommand>,
     /// Context window use, when the agent reports it.
     pub usage: Option<AgentUsage>,
     /// Messages waiting for the current turn to end, oldest first.
     pub queue: Vec<AgentQueued>,
+    /// Hold new and queued prompts without ending this session.
+    #[serde(default)]
+    pub paused: bool,
+    /// "quota" for an automatic hold, "quotaWhileSuspended" if a usage update arrived
+    /// during a manual freeze, "resumeNeeded" after a partial release. Absent for a purely manual hold.
+    #[serde(default)]
+    pub pause_reason: Option<Box<str>>,
+    /// A live exhausted window has no reported reset; wait for a fresh reading.
+    #[serde(default)]
+    pub quota_blocked: bool,
     #[serde(default)]
     pub capabilities: AgentCapabilities,
     /// When a [`AgentStatus::Limited`] task's limit resets (ms since the epoch), if the agent said.
@@ -92,7 +130,6 @@ pub struct AgentTask {
     #[serde(default)]
     pub retry: Option<AgentRetry>,
     /// What the agent runs in the background (shells, subagents, monitors), oldest first.
-    // Boxed so that `AgentEvent::Task` stays within clippy's `large_enum_variant` bound on Windows.
     #[serde(default)]
     pub background: Box<Vec<AgentBackgroundTask>>,
 }
@@ -105,6 +142,12 @@ pub struct AgentBackgroundTask {
     /// What it is, as the agent names it (`local_bash`, `local_agent`, `monitor`…).
     pub kind: String,
     pub description: String,
+    #[serde(default)]
+    pub tool_use_id: Option<String>,
+    #[serde(default)]
+    pub command: Option<String>,
+    #[serde(default)]
+    pub output: Option<String>,
     /// When the client first saw it (ms since the epoch).
     pub started_ms: f64,
 }
@@ -179,14 +222,36 @@ pub struct AgentCommand {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentUsage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<Box<AgentContext>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub breakdown: Option<Box<std::collections::BTreeMap<String, u32>>>,
     /// Tokens in the context window.
     pub used: u32,
     /// Size of the context window.
     pub size: u32,
     /// What the session has cost so far (ACP `usage_update.cost`), when the agent reports it.
-    // Boxed so that `AgentEvent::Task` stays within clippy's `large_enum_variant` bound on Windows.
     #[serde(default)]
     pub cost: Option<Box<AgentCost>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentContext {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_compact_window: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_compact_threshold: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_auto_compact_enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub buffer: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deferred: Option<BTreeMap<String, u32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<BTreeMap<String, BTreeMap<String, u32>>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
@@ -232,6 +297,9 @@ pub struct AgentPrompt {
 pub struct AgentQueued {
     pub id: String,
     pub prompt: AgentPrompt,
+    /// Never auto-send a message whose previous delivery was not confirmed.
+    #[serde(default)]
+    pub delivery_uncertain: bool,
 }
 
 /// A setting chosen for a new task, by [`AgentConfigOption::id`].
@@ -451,8 +519,7 @@ pub enum AgentSource {
     },
 }
 
-/// What an agent says about itself when it starts (`initialize` only: no session, so no
-/// MCP servers, hooks or sign-in run).
+/// What an agent reports without opening a session or a turn.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentProbe {
@@ -465,6 +532,10 @@ pub struct AgentProbe {
     pub capabilities: AgentCapabilities,
     /// Ways to sign in it offers.
     pub auth_methods: Vec<String>,
+    /// Select choices reported by this default launch, never inferred from another profile.
+    pub draft_config: Vec<AgentConfigOption>,
+    pub draft_thought_levels: BTreeMap<String, Vec<AgentConfigOption>>,
+    pub default_profile_verified: bool,
     /// Why it could not be started.
     pub error: Option<String>,
 }
@@ -501,7 +572,7 @@ pub struct AgentChange {
 pub enum AgentEvent {
     /// A task was created or its metadata changed.
     Task {
-        task: AgentTask,
+        task: Box<AgentTask>,
     },
     Removed {
         id: String,
@@ -527,10 +598,15 @@ pub enum AgentEvent {
         from: u32,
         text: String,
     },
-    /// An agent reported the usage limits of its account (shared by every task of `provider`).
+    /// Account limits from this task's session. Other tasks can use another profile.
     Limits {
+        task: String,
         provider: String,
         limits: Vec<AgentLimit>,
+    },
+    /// A successful final turn, never an idle snapshot, cancellation or rejection.
+    TurnCompleted {
+        task: String,
     },
     /// The installed or configured agent providers changed.
     Providers,

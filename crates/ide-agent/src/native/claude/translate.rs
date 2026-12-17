@@ -47,6 +47,8 @@ pub(super) struct Translator {
     /// The message streaming now, per session.
     streaming: HashMap<String, String>,
     tools: HashMap<String, ToolUse>,
+    /// A shell run and the tool call that started it have different IDs.
+    shell_calls: HashMap<String, String>,
     /// Subagents by the id of their Agent tool use (their session id).
     children: HashMap<String, Child>,
     /// Agent ids (`agent_id`, `task_id`) to the subagent's session id.
@@ -56,10 +58,18 @@ pub(super) struct Translator {
     /// Context use of the main conversation: tokens in its last request, the model, the
     /// window of each model seen in a `result`.
     pub used: Option<u64>,
+    context: super::context::Settings,
+    context_snapshot: Option<Value>,
+    breakdown: Option<Value>,
     pub model: Option<String>,
     windows: HashMap<String, u64>,
     /// The session's cost so far in USD, as the last `result` reported it.
     cost_usd: Option<f64>,
+    /// Only this CLI session's readings; another profile may use the same provider.
+    quota_windows: Vec<crate::AgentLimit>,
+    /// Supplemental readings are refreshed on throttled turn boundaries, not
+    /// pinned until the next weekly reset when no event stream exists.
+    quota_supplement: Vec<crate::AgentLimit>,
 }
 
 impl Translator {
@@ -71,13 +81,19 @@ impl Translator {
             streamed: HashMap::new(),
             streaming: HashMap::new(),
             tools: HashMap::new(),
+            shell_calls: HashMap::new(),
             children: HashMap::new(),
             agent_ids: HashMap::new(),
             tasks: Vec::new(),
             used: None,
+            context: super::context::Settings::default(),
+            context_snapshot: None,
+            breakdown: None,
             model: None,
             windows: HashMap::new(),
             cost_usd: None,
+            quota_windows: Vec::new(),
+            quota_supplement: Vec::new(),
         }
     }
 
@@ -98,6 +114,9 @@ impl Translator {
 
     /// The subagent session `session`'s agent id, to stop it.
     pub fn agent_of(&self, session: &str) -> Option<String> {
+        if self.children.get(session).is_none_or(|child| child.done) {
+            return None;
+        }
         self.agent_ids.iter().find(|(_, s)| *s == session).map(|(a, _)| a.clone())
     }
 
@@ -237,7 +256,8 @@ impl Translator {
             }
         }
         if parent.is_none() {
-            out.extend(self.usage_update());
+            let details = msg.get("context_usage").and_then(|usage| self.on_context(usage));
+            out.extend(details.or_else(|| self.usage_update()));
         }
         out
     }
@@ -416,12 +436,67 @@ impl Translator {
     }
 
     fn on_system(&mut self, msg: &Value) -> Vec<Update> {
-        let tool_use = str_of(msg, "tool_use_id");
+        let mut tool_use = str_of(msg, "tool_use_id");
+        let task_id = msg.get("task_id").and_then(Value::as_str).filter(|s| !s.is_empty());
+        if tool_use.is_empty()
+            && let Some(mapped) = task_id.and_then(|id| self.agent_ids.get(id))
+        {
+            tool_use = mapped.clone();
+        }
+        if msg.get("subtype").and_then(Value::as_str) == Some("task_notification")
+            && let Some(id) = task_id
+        {
+            self.shell_calls.remove(id);
+        }
         match msg.get("subtype").and_then(Value::as_str) {
             Some("task_started") => {
-                if let Some(task) = msg.get("task_id").and_then(Value::as_str)
+                if let Some(id) = task_id
+                    && msg.get("task_type").and_then(Value::as_str) == Some("local_bash")
+                    && !tool_use.is_empty()
+                {
+                    self.shell_calls.insert(id.to_owned(), tool_use.clone());
+                }
+                // Streamed task events may precede the completed Agent tool-use block.
+                if self.subagents
+                    && msg.get("task_type").and_then(Value::as_str) == Some("local_agent")
+                    && let Some(task) = task_id
+                    && !self.children.contains_key(&tool_use)
+                {
+                    if tool_use.is_empty() {
+                        tool_use = format!("task:{task}");
+                    }
+                    if tool_use == self.root || self.agent_ids.contains_key(task) {
+                        return Vec::new();
+                    }
+                    let parent = msg.get("parent_tool_use_id").and_then(Value::as_str);
+                    let Some(owner) = self.owner(parent) else { return Vec::new() };
+                    self.children.insert(
+                        tool_use.clone(),
+                        Child {
+                            parent: owner.clone(),
+                            last_text: String::new(),
+                            background: msg.get("is_backgrounded").and_then(Value::as_bool),
+                            done: false,
+                        },
+                    );
+                    self.agent_ids.insert(task.to_owned(), tool_use.clone());
+                    let update = json!({
+                        "sessionUpdate":"subagent_update", "sessionId":tool_use,
+                        "title":msg.get("agent_type").and_then(Value::as_str).unwrap_or("Agent"),
+                        "description":msg.get("description"), "capabilities":{"cancel":{}},
+                        "state":{"state":"running"}
+                    });
+                    return vec![Update { session: owner, update }];
+                }
+                if let Some(task) = task_id
                     && let Some(child) = self.children.get_mut(&tool_use)
                 {
+                    if child.done
+                        || self.agent_ids.get(task).is_some_and(|owner| owner != &tool_use)
+                        || self.agent_ids.iter().any(|(id, owner)| owner == &tool_use && id != task)
+                    {
+                        return Vec::new();
+                    }
                     child.background = msg.get("is_backgrounded").and_then(Value::as_bool);
                     self.agent_ids.insert(task.to_owned(), tool_use);
                 } else if let Some(t) = self.tools.get(&tool_use).filter(|t| t.emitted) {
@@ -461,7 +536,20 @@ impl Translator {
             // A turn's background tasks (`run_in_background`) outlive it: the task keeps
             // the list and stays up while it isn't empty (see `Task::release_when_idle`).
             Some("background_tasks_changed") => {
-                let Some(tasks) = msg.get("tasks").and_then(Value::as_array).cloned() else { return Vec::new() };
+                let Some(mut tasks) = msg.get("tasks").and_then(Value::as_array).cloned() else { return Vec::new() };
+                for task in &mut tasks {
+                    if task.get("task_type").and_then(Value::as_str) != Some("local_bash") {
+                        continue;
+                    }
+                    let call = task.get("tool_use_id").and_then(Value::as_str).map(str::to_owned)
+                        .or_else(|| self.shell_calls.get(task.get("task_id")?.as_str()?).cloned());
+                    if let Some(call) = call {
+                        if let Some(command) = self.tools.get(&call).and_then(|t| t.input.get("command")).and_then(Value::as_str) {
+                            task["command"] = json!(command);
+                        }
+                        task["tool_use_id"] = json!(call);
+                    }
+                }
                 vec![Update {
                     session: self.root.clone(),
                     update: json!({ "sessionUpdate": BACKGROUND_TASKS_UPDATE, "tasks": tasks }),
@@ -537,6 +625,9 @@ impl Translator {
 
     fn note_usage(&mut self, usage: Option<&Value>, model: Option<&Value>) {
         if let Some(m) = model.and_then(Value::as_str).filter(|m| *m != "<synthetic>") {
+            if self.model.as_deref() != Some(m) {
+                self.context_snapshot = None;
+            }
             self.model = Some(m.to_owned());
         }
         let Some(u) = usage else { return };
@@ -544,7 +635,20 @@ impl Translator {
         let total =
             n("input_tokens") + n("output_tokens") + n("cache_read_input_tokens") + n("cache_creation_input_tokens");
         if total > 0 {
+            self.context_snapshot = None;
             self.used = Some(total);
+            let mut parts = json!({});
+            for (key, label) in [
+                ("input_tokens", "Input"),
+                ("output_tokens", "Output"),
+                ("cache_read_input_tokens", "Cache read"),
+                ("cache_creation_input_tokens", "Cache creation"),
+            ] {
+                if let Some(n) = u[key].as_u64() {
+                    parts[label] = json!(n);
+                }
+            }
+            self.breakdown = Some(parts);
         }
     }
 
@@ -561,8 +665,18 @@ impl Translator {
         self.usage_update().into_iter().collect()
     }
 
-    fn usage_update(&self) -> Option<Update> {
-        let used = self.used?;
+    pub fn set_context_settings(&mut self, settings: super::context::Settings) {
+        self.context_snapshot = None;
+        self.context = settings;
+    }
+
+    pub fn on_context(&mut self, response: &Value) -> Option<Update> {
+        let size = self.model_size()?;
+        self.context_snapshot = Some(self.context.snapshot(response, self.model.as_deref()?, size)?);
+        self.usage_update()
+    }
+
+    fn model_size(&self) -> Option<u32> {
         let size = self
             .model
             .as_ref()
@@ -572,34 +686,112 @@ impl Translator {
                     .or_else(|| self.windows.iter().find(|(k, _)| k.starts_with(m.as_str())).map(|(_, v)| v))
             })
             .or_else(|| (self.windows.len() == 1).then(|| self.windows.values().next()).flatten())?;
+        u32::try_from(*size).ok()
+    }
+
+    fn usage_update(&self) -> Option<Update> {
+        let used = self.used?;
+        let size = self.model_size()?;
         let mut update = json!({ "sessionUpdate": "usage_update", "used": used, "size": size });
+        if let Some(model) = self.model.as_deref() {
+            update["context"] = json!(self.context.for_model(model, size));
+        }
+        if let Some(parts) = &self.breakdown {
+            update["breakdown"] = parts.clone();
+        }
+        // A synthetic /context report is often followed by a result with only cost.
+        // Keep its categories until the next real token report, not across turns.
+        if let Some(snapshot) = &self.context_snapshot {
+            update = snapshot.clone();
+        }
         if let Some(amount) = self.cost_usd {
             update["cost"] = json!({ "amount": amount, "currency": "USD" });
         }
         Some(Update { session: self.root.clone(), update })
     }
 
-    /// The usage-limit windows a `rate_limit_event` reports, as a [`LIMITS_UPDATE`]: every
-    /// window of `unifiedWindows`, or the single `rateLimitType` window older versions send.
-    pub fn on_rate_limit(&self, info: &Value) -> Option<Update> {
+    /// A full snapshot replaces all windows. A single-window update must not erase
+    /// another still-live window, or borrow one from a different Claude process.
+    pub fn on_rate_limit(&mut self, info: &Value) -> Option<Update> {
+        let now = crate::now_ms();
         let window = |name: &str, w: &Value| {
-            let utilization = w.get("utilization")?.as_f64()?;
-            Some(json!({
-                "window": name,
-                "usedPercent": utilization * 100.0,
-                "resetsMs": w.get("resetsAt").and_then(Value::as_f64).map(|s| s * 1000.0),
-            }))
-        };
-        let limits: Vec<Value> = match info.get("unifiedWindows").and_then(Value::as_object) {
-            Some(windows) => windows.iter().filter_map(|(name, w)| window(name, w)).collect(),
-            None => {
-                info.get("rateLimitType").and_then(Value::as_str).and_then(|t| window(t, info)).into_iter().collect()
+            let fraction = w.get("utilization")?.as_f64()?;
+            let resets_ms = match w.get("resetsAt") {
+                None | Some(Value::Null) => None,
+                Some(v) => Some(v.as_f64()? * 1000.0),
+            };
+            if name.is_empty()
+                || !(0.0..=1.0).contains(&fraction)
+                || resets_ms.is_some_and(|at| !at.is_finite() || at <= now)
+            {
+                return None;
             }
+            Some(crate::AgentLimit { window: name.to_owned(), used_percent: fraction * 100.0, resets_ms })
         };
-        (!limits.is_empty()).then(|| Update {
-            session: self.root.clone(),
-            update: json!({ "sessionUpdate": LIMITS_UPDATE, "limits": limits }),
-        })
+        if let Some(windows) = info.get("unifiedWindows").and_then(Value::as_object) {
+            self.quota_supplement.clear();
+            self.quota_windows = windows.iter().filter_map(|(name, w)| window(name, w)).collect();
+        } else {
+            let name = info.get("rateLimitType")?.as_str()?;
+            let next = window(name, info)?;
+            for readings in [&mut self.quota_windows, &mut self.quota_supplement] {
+                readings.retain(|l| l.window != name && l.resets_ms.is_none_or(|at| at > now));
+            }
+            self.quota_windows.push(next);
+        }
+        Some(self.quota_update())
+    }
+
+    /// Avoid probing when the event stream already supplied both plan windows.
+    pub fn needs_usage(&self) -> bool {
+        let now = crate::now_ms();
+        ["five_hour", "seven_day"]
+            .iter()
+            .any(|name| !self.quota_windows.iter().any(|l| l.window == *name && l.resets_ms.is_none_or(|at| at > now)))
+    }
+
+    /// The structured get_usage reply uses 0–100 percentages and ISO timestamps,
+    /// unlike rate_limit_event's 0–1 fractions and Unix seconds. Never use the
+    /// display-only utilization_precise as evidence that a hold can be released.
+    pub fn on_account_usage(&mut self, response: &Value) -> Option<Update> {
+        if !response.get("rate_limits_available")?.as_bool()? {
+            return None;
+        }
+        let plan = response.get("rate_limits")?.as_object()?;
+        let now = crate::now_ms();
+        let mut supplemental = Vec::new();
+        self.quota_windows.retain(|l| l.resets_ms.is_none_or(|at| at > now));
+        for name in ["five_hour", "seven_day"] {
+            if self.quota_windows.iter().any(|l| l.window == name) {
+                continue; // A live event may have overtaken this supplemental response.
+            }
+            let Some(w) = plan.get(name) else { continue };
+            let Some(used_percent) = w.get("utilization").and_then(Value::as_f64).filter(|p| (0.0..=100.0).contains(p))
+            else {
+                continue;
+            };
+            let resets_ms = match w.get("resets_at") {
+                None | Some(Value::Null) => None,
+                Some(v) => {
+                    let Some(ms) = v.as_str().and_then(app_core::agent_quota::parse_reset_iso) else { continue };
+                    if ms as f64 <= now {
+                        continue;
+                    }
+                    Some(ms as f64)
+                }
+            };
+            supplemental.push(crate::AgentLimit { window: name.to_owned(), used_percent, resets_ms });
+        }
+        if supplemental == self.quota_supplement {
+            return None;
+        }
+        self.quota_supplement = supplemental;
+        Some(self.quota_update())
+    }
+
+    fn quota_update(&self) -> Update {
+        let limits: Vec<_> = self.quota_windows.iter().chain(&self.quota_supplement).collect();
+        Update { session: self.root.clone(), update: json!({ "sessionUpdate": LIMITS_UPDATE, "limits": limits }) }
     }
 }
 

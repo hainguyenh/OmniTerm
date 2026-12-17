@@ -58,6 +58,7 @@ impl AgentEnv {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct ModelSettings {
     effort: Option<String>,
+    automatic_window: bool,
     compact_window: Option<u64>,
 }
 
@@ -80,6 +81,16 @@ impl ClaudeSettings {
             .unwrap_or_default()
     }
 
+    /// The numeric window saved by /autocompact. The native wrapper already
+    /// knows the model ceiling; it should not have to guess it from a transcript.
+    pub fn compact_window_for(&self, model: &str) -> Option<u64> {
+        match self.per_model.get(model) {
+            Some(value) if value.automatic_window => None,
+            Some(value) => value.compact_window.or(self.compact_window),
+            None => self.compact_window,
+        }
+    }
+
     pub fn parse(settings: &Value) -> Self {
         let text = |value: Option<&Value>| {
             value
@@ -99,6 +110,10 @@ impl ClaudeSettings {
                     .map(|(id, entry)| {
                         let parsed = ModelSettings {
                             effort: text(entry.get("effortLevel")),
+                            automatic_window: entry
+                                .get("autoCompactWindow")
+                                .and_then(Value::as_str)
+                                == Some("auto"),
                             compact_window: window(entry.get("autoCompactWindow")),
                         };
                         (id.clone(), parsed)

@@ -133,7 +133,7 @@ impl Host {
                 &root,
                 &index_dir.join(&project_key),
                 index_roots(&root, extra_roots.clone()),
-                excludes.clone(),
+                index_excludes(excludes.clone(), &index_settings),
                 languages.clone(),
                 self.syntax(),
                 sink.clone(),
@@ -433,7 +433,7 @@ impl Host {
                             let effective = settings.effective();
                             index.set_scope(
                                 index_roots(&root, content_roots(&effective, &root, &build_cache)),
-                                exclude_globs(&root, &effective, &fresh),
+                                index_excludes(exclude_globs(&root, &effective, &fresh), &effective.index),
                             );
                             *detected_roots.write() = fresh;
                             sink.emit(IdeEvent::ProjectRootsChanged { root: root.clone().into() });
@@ -1056,11 +1056,13 @@ impl Project {
     }
 
     /// File masks (`ide_search::FileMask`) for Find in Files and inspections: the
-    /// excluded roots, the ignored names and the "Exclude files" patterns (files,
+    /// index and file globs, excluded roots, ignored names and "Exclude files" patterns (files,
     /// and everything under such folders).
     pub fn search_excludes(&self) -> Vec<String> {
         let mut out: Vec<String> =
             self.roots().excluded_globs().iter().map(|d| format!("{}/**", d.trim_start_matches('/'))).collect();
+        let settings = self.settings.effective();
+        out.extend(ide_search::project_exclude_masks(&index_excludes(settings.files.exclude, &settings.index)));
         out.extend(self.ignored_name_excludes());
         out
     }
@@ -1147,7 +1149,10 @@ impl Project {
         }
         let (roots, excludes) = (self.content_roots(), self.exclude_globs());
         self.lsp.set_content_roots(roots.clone());
-        self.index.set_scope(index_roots(&self.root, roots.clone()), excludes.clone());
+        self.index.set_scope(
+            index_roots(&self.root, roots.clone()),
+            index_excludes(excludes.clone(), &self.settings.effective().index),
+        );
         self.watcher.set_excludes(&excludes);
         let mut watchers = self.content_watchers.lock();
         watchers.retain(|(p, _)| roots.contains(p));
@@ -1601,6 +1606,17 @@ fn linked_roots(root: &Path, settings: &ide_core::settings::Settings, detected: 
         .cloned()
         .collect();
     ProjectRoots::compute(detected, &settings.project_structure)
+}
+
+/// Add project search defaults without modifying user filters or hiding folders from the
+/// project tree. The index also checks this filter for cached files and watcher updates.
+fn index_excludes(mut globs: Vec<String>, index: &ide_core::settings::IndexSettings) -> Vec<String> {
+    for pattern in &index.exclude {
+        if !globs.contains(pattern) {
+            globs.push(pattern.clone());
+        }
+    }
+    globs
 }
 
 fn exclude_globs(root: &Path, settings: &ide_core::settings::Settings, detected: &[SourceFolder]) -> Vec<String> {

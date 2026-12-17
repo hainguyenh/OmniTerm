@@ -257,6 +257,7 @@ const ICONS = {
   sliders: "omniterm/general/sliders",
   "graphql-variables": "omniterm/general/graphqlVariables",
   layout: "general/layout",
+  sidebar: "omniterm/general/sidebar",
   split: "general/splitVertically",
   "split-horizontal": "general/splitHorizontally",
   "editor-only": "general/editorOnly",
@@ -381,6 +382,7 @@ const ICONS = {
   info: "status/info",
   success: "status/success",
   // Run / debug
+  "agent-auto": "omniterm/general/agentAuto",
   run: "run/run",
   "test-passed": "run/testPassed",
   "test-failed": "run/testFailed",

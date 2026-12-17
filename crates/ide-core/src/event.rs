@@ -102,6 +102,7 @@ pub enum IdeEvent {
         indexing: bool,
         files: u32,
         symbols: u32,
+        task: Option<TaskId>,
     },
     /// Git status / branch information should be refreshed.
     VcsChanged {

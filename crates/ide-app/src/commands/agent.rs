@@ -1,10 +1,11 @@
 //! IPC commands of `ide_host::ops::agent` (the shared implementation).
 
 use crate::state::AppState;
+use ide_agent::mcp::GlobalMcpServer;
 use ide_agent::registry::AgentRegistry;
 use ide_agent::{
-    AgentChange, AgentCommand, AgentEntry, AgentEvent, AgentProbe, AgentPrompt, AgentProvider, AgentQueued, AgentTask,
-    ExternalSession, McpServer, McpServerInput, NewAgentTask,
+    AgentChange, AgentChatProfile, AgentCommand, AgentEntry, AgentEvent, AgentProbe, AgentPrompt, AgentProvider,
+    AgentQueued, AgentTask, ExternalSession, McpServer, McpServerInput, NewAgentTask,
 };
 use ide_core::{IdeResult, IpcPath, RequestId};
 use ide_host::ops::agent;
@@ -102,6 +103,17 @@ pub fn agent_mcp_list(window: Window, state: State<'_, AppState>) -> IdeResult<V
     agent::mcp_list(&state.host, window.label())
 }
 
+/// Lists global MCP names and disabled flags for the task's verified agent profile.
+#[tauri::command]
+#[specta::specta]
+pub async fn agent_global_mcp(
+    window: Window,
+    state: State<'_, AppState>,
+    task: String,
+) -> IdeResult<Option<Vec<GlobalMcpServer>>> {
+    agent::global_mcp(&state.host, window.label(), task).await
+}
+
 /// Creates or updates a User or Workspace MCP server and returns the updated list.
 #[tauri::command]
 #[specta::specta]
@@ -162,8 +174,43 @@ pub fn agent_entries(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn agent_create(window: Window, state: State<'_, AppState>, request: NewAgentTask) -> IdeResult<AgentTask> {
-    agent::create(&state.host, window.label(), request).await
+pub async fn list_agent_chat_profiles(window: Window, state: State<'_, AppState>) -> IdeResult<Vec<AgentChatProfile>> {
+    agent::chat_profiles(&state.host, window.label()).await
+}
+
+// Desktop only: deliberately not registered on the remote RPC dispatcher.
+#[tauri::command]
+#[specta::specta]
+pub async fn create_claude_profile(
+    window: Window,
+    state: State<'_, AppState>,
+    name: String,
+    source_id: Option<String>,
+    source_binding_key: Option<String>,
+) -> IdeResult<AgentChatProfile> {
+    if state.remote_dev.get(AppState::owner_window(window.label())).is_some() {
+        return Err(ide_core::IdeError::invalid("Create profiles in a local window."));
+    }
+    let project = state.host.project(window.label())?;
+    state
+        .host
+        .blocking(move || {
+            project.require_trust()?;
+            project.agents.create_claude_profile(&name, source_id.as_deref(), source_binding_key.as_deref())
+        })
+        .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn agent_create(
+    window: Window,
+    state: State<'_, AppState>,
+    request: NewAgentTask,
+    profile_id: Option<String>,
+    profile_binding_key: Option<String>,
+) -> IdeResult<AgentTask> {
+    agent::create(&state.host, window.label(), request, profile_id, profile_binding_key).await
 }
 
 /// Sessions on this machine that no task holds yet, newest first (#312).
@@ -187,7 +234,7 @@ pub fn agent_import_session(
     agent::import_session(&state.host, window.label(), provider, session_id, config_dir)
 }
 
-/// Sends a message; while the agent works it is queued, or with `now` it interrupts the turn.
+/// Sends a message; while the agent works, steer if requested and supported, else queue.
 #[tauri::command]
 #[specta::specta]
 pub async fn agent_prompt(
@@ -212,16 +259,23 @@ pub fn agent_unqueue(
     agent::unqueue(&state.host, window.label(), task, queued)
 }
 
-/// Sends a queued message now, interrupting the current turn.
+/// Steer a queued message into the current turn without an interrupt.
 #[tauri::command]
 #[specta::specta]
-pub fn agent_send_queued_now(
+pub async fn agent_send_queued_now(
     window: Window,
     state: State<'_, AppState>,
     task: String,
     queued: String,
 ) -> IdeResult<()> {
-    agent::send_queued_now(&state.host, window.label(), task, queued)
+    agent::send_queued_now(&state.host, window.label(), task, queued).await
+}
+
+/// Suspend or resume a session’s owned processes and queued prompts.
+#[tauri::command]
+#[specta::specta]
+pub async fn agent_set_paused(window: Window, state: State<'_, AppState>, task: String, paused: bool) -> IdeResult<()> {
+    agent::set_paused(&state.host, window.label(), task, paused).await
 }
 
 /// Changes a session setting (model, mode, thinking effort…).
@@ -296,6 +350,31 @@ pub async fn agent_stop_background(
     background: String,
 ) -> IdeResult<()> {
     agent::stop_background(&state.host, window.label(), task, background).await
+}
+
+/// Stop only the selected live subagent.
+#[tauri::command]
+#[specta::specta]
+pub async fn agent_stop_subagent(
+    window: Window,
+    state: State<'_, AppState>,
+    task: String,
+    subagent: String,
+) -> IdeResult<()> {
+    agent::stop_subagent(&state.host, window.label(), task, subagent).await
+}
+
+/// Send directly to a live child session.
+#[tauri::command]
+#[specta::specta]
+pub async fn agent_message_subagent(
+    window: Window,
+    state: State<'_, AppState>,
+    task: String,
+    subagent: String,
+    message: String,
+) -> IdeResult<()> {
+    agent::message_subagent(&state.host, window.label(), task, subagent, message).await
 }
 
 /// Answers a permission request; `option: null` cancels it.

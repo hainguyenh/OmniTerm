@@ -2,7 +2,7 @@ use super::doc::blocking;
 use crate::Host;
 use crate::Project;
 use crate::rpc::Dispatcher;
-use ide_core::{DocId, IdeResult, IpcPath, Location, Pos};
+use ide_core::{DocId, IdeError, IdeResult, IpcPath, Location, Pos, RequestId};
 use ide_index::{ExtensionCount, FileMatch, IndexStatus, SymbolFilter, SymbolMatch};
 use ide_language::{FileReference, WebReference};
 use ide_workspace::file_refs::{self, PathCompletion};
@@ -51,6 +51,50 @@ pub fn index_file_extensions(host: &Host, window: &str) -> IdeResult<Vec<Extensi
 
 pub fn find_files(host: &Host, window: &str, query: String, limit: u32) -> IdeResult<Vec<FileMatch>> {
     Ok(host.project(window)?.index.find_files(&query, limit as usize))
+}
+
+/// On-demand chat references when indexing is off, incomplete, or in another checkout.
+/// Never remap a sibling project's result onto the active worktree.
+pub async fn find_file_references(
+    host: &Host,
+    window: &str,
+    root: IpcPath,
+    task: Option<String>,
+    query: String,
+    request: RequestId,
+) -> IdeResult<(Vec<FileMatch>, bool)> {
+    let project = host.project(window)?;
+    project.require_trust()?;
+    let cancel = host.begin_project_request(window, request);
+    let result = host
+        .blocking(move || {
+            let original = match task {
+                Some(id) => project.agents.reference_project(&id, &root)?,
+                None => root.0.clone(),
+            };
+            super::agent::validate_reference_root(&project.root, &original)?;
+            if !project.is_trusted() || cancel.is_cancelled() {
+                return Err(IdeError::cancelled());
+            }
+            let mask = ide_search::FileMask::new(&[], &project.search_excludes())?;
+            let (paths, clipped) = ide_search::references(&root, &query, mask, &cancel)?;
+            if cancel.is_cancelled() || !project.is_trusted() {
+                return Err(IdeError::cancelled());
+            }
+            let items = paths
+                .into_iter()
+                .map(|file| FileMatch {
+                    path: file.path.into(),
+                    rel_path: file.rel_path,
+                    score: 0,
+                    indices: Vec::new(),
+                })
+                .collect();
+            Ok((items, clipped))
+        })
+        .await;
+    host.end_request(request);
+    result
 }
 
 pub async fn find_files_named(host: &Host, window: &str, name: String) -> IdeResult<Vec<IpcPath>> {
@@ -262,6 +306,10 @@ pub(crate) fn register(d: &mut Dispatcher) {
     d.add("cancel_indexing", |c| async move { cancel_indexing(&c.host, &c.window) });
     d.add("index_file_extensions", |c| async move { index_file_extensions(&c.host, &c.window) });
     d.add("find_files", |c| async move { find_files(&c.host, &c.window, c.arg("query")?, c.arg("limit")?) });
+    d.add("find_file_references", |c| async move {
+        find_file_references(&c.host, &c.window, c.arg("root")?, c.arg("task")?, c.arg("query")?, c.arg("request")?)
+            .await
+    });
     d.add("find_files_named", |c| async move { find_files_named(&c.host, &c.window, c.arg("name")?).await });
     d.add("find_ignored_files", |c| async move {
         find_ignored_files(&c.host, &c.window, c.arg("query")?, c.arg("limit")?).await

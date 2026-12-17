@@ -1,5 +1,39 @@
 # Changelog
 
+## [v0.2.1] — 2026-12-16
+
+### Added
+- **Session shortcuts**: Find a project first in the redesigned launcher. Ctrl+click **+** to open a terminal in the focused pane’s folder. Chat adds **Toggle Sessions Sidebar** and **Open Terminal Here** for the verified local draft project or current checkout.
+- **Project indexing controls**: Review or customize build exclusions before indexing. The default template skips Cargo output, `node_modules` and common generated folders in the index and normal project searches. Use **Stop Scan** to keep completed results and **Index Project** to finish later.
+- **AI Session**: Choose a terminal or a separate chat without stopping the current session. Select a native Claude configuration before starting chat. Chat supports native Codex and Antigravity through its ACP-enabled CLI. Settings let you choose the default launch mode, transcript detail and conversation width.
+- **Create Claude profile**: In a new local Claude chat, choose **Chat profile → Create Claude profile…**. Start empty or copy selected preferences from a named profile. Sign in separately, then use the new profile without sending your draft. Credentials, history, hooks and permissions are never copied.
+- **New Task**: Search previous sessions by folder, sort by recent activity or name with icon controls, and choose a local branch. **Use worktree** is off by default; choosing a different branch offers an isolated worktree instead of switching the current checkout.
+- **Context and session controls**: Click the context indicator for the reported breakdown and effective context budget, including a supported Claude auto-compact window. The composer offers **Compact** above 80% usage when the agent supports it. Compare category shares, cache reuse, free space and transcript counts where available. The MCP panel shows the selected agent’s read-only global server list alongside session controls. Names do not indicate connection health.
+- **Claude Ultracode**: Request workflows from the next turn in a supported Claude chat without changing the effort level or saving a global preference.
+- **Agent notifications**: Choose completion and input alerts separately for chat and AI terminals. Terminal alerts are off by default.
+- **Chat files**: Type `@` to find files or browse folders even before indexing. Follow a file path in a reply to open an editor tab, or select a folder path to reveal it in Explorer.
+- **Run and child-agent inspection**: Resize the changes sidebar, open a run for its reported command and output, and read formatted child-agent transcripts. Live native Codex children support opt-in messaging; supported live Claude and Codex children can be stopped without stopping the parent.
+
+### Changed
+- **TLR**: Restore the fine grid and warm paper styling from v0.1.15 in light and dark mode without changing terminal colors.
+- **Sessions and appearance**: Open the project picker expanded and keep empty project folders visible in the workspace’s All sessions view without an empty-state label. Accent populated folders. Project and Auto icons have transparent interiors, theme rows show a pointer, and the Always Awake dialog is 20% wider where space allows.
+- **Chat actions**: Send buttons reflect the agent. Suspend and resume are in the session header. New Claude and Codex tasks show compact, profile-matched 5H and 7D rings with labels alongside them when enabled. Missing readings show a dash rather than zero.
+- **Manual builds**: Default to the Windows installer and portable ZIP. Select the Windows installer, portable EXE or portable ZIP independently, and choose AppImage or DEB on Linux. Each selected platform builds once. Portable-only Windows builds skip installer packaging.
+- **Model and effort**: Drag the slider, click a level or use the arrow keys to choose an effort supported by the current agent. Dragging applies one change on release. The image picker now says **Attach external file**.
+- **Build & Release**: Wait for all five jobs in the exact master push Test Gate to confirm their checkout, then recheck CI and tag identity before publishing. Pinned actions, shallow build checkouts and target-specific caches reduce repeat setup without changing release packages.
+- **Windows installer**: The NSIS setup and uninstall executables now use the OmniTerm app icon. On the interactive finish screen, **Create desktop shortcut** is unchecked by default.
+- **Git projects**: In a multi-repository workspace, the Commit panel lists every Git project, including clean ones with a count of zero. Only projects with changes are selectable in that list.
+- **Private workspace storage**: OmniTerm saves private workspace metadata in its app database instead of creating project-local `.omniterm` metadata or editing the project's ignore file. Legacy metadata remains readable and untouched.
+- **Chat quota and suspension**: Active chats use their own quota and context readings. Supported Claude sessions can recover missing plan windows after a successful turn. OmniTerm's quota bridges no longer add their own status text to terminal output. A reported exhaustion can hold new chat turns; manual suspension pauses owned local processes without canceling the turn. Detached and remote services are outside that boundary. **Send now** steers a supported running turn without stopping subagents; unsupported or rejected sends stay queued.
+
+### Fixed
+- Keep the Claude profile chooser visible before Start and label shell shortcuts **Terminal only** in Wrapper Chat. On a terminal without a transcript, Show Chat now opens a waiting view without interrupting the terminal. Before Start, the composer shows model and mode controls, eligible history, and a current matching wrapper quota reading where available. Uninstalled agents remain visible but disabled. Active 5H and 7D bars use the app tooltip.
+- Show the packaged OmniTerm version in About and app information instead of the embedded IDE version.
+- Keep unsent New Task drafts and their options when reopening chat for the same agent, profile and folder. Block launches that would redirect a draft. Ask before moving a populated draft to a different profile.
+- Ignore stale terminal interrupt confirmations after reconnecting and avoid sending a second Ctrl+C if a native interrupt fails.
+- Retry brief workspace database locks. A storage I/O error reading the saved index scope no longer expands indexing to all projects.
+- Show project folder names instead of internal workspace IDs, remove the duplicate terminal button, and recover missing child rows from supported Claude and Codex activity reports.
+
 ## [v0.2.0] — 2026-12-10
 
 ### Added

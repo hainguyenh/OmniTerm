@@ -20,6 +20,10 @@ pub(super) struct Settings {
     pub model: String,
     /// `default`, or an effort level.
     pub effort: String,
+    /// Claude's requested flag, not evidence of a running workflow.
+    pub ultracode: Option<bool>,
+    ultracode_applied: Option<bool>,
+    pub independent_ultracode: bool,
     pub mode: String,
     /// ACP `availableCommands`.
     pub commands: Vec<Value>,
@@ -28,6 +32,16 @@ pub(super) struct Settings {
 pub(super) const MODEL: &str = "model";
 pub(super) const MODE: &str = "mode";
 pub(super) const EFFORT: &str = "effort";
+pub(crate) const ULTRACODE: &str = "claude_ultracode";
+
+pub(super) fn cli_at_least(init: &Value, minimum: (u32, u32, u32)) -> bool {
+    init["claude_code_version"].as_str().is_some_and(|version| {
+        let mut parts = version.split('.');
+        let mut next = || parts.next().and_then(|s| s.parse::<u32>().ok());
+        let parsed = next().zip(next()).zip(next());
+        parsed.is_some_and(|((a, b), c)| (a, b, c) >= minimum) && parts.next().is_none()
+    })
+}
 
 const MODES: [(&str, &str, &str); 5] = [
     ("default", "Default", "Ask before edits and commands"),
@@ -57,7 +71,10 @@ impl Settings {
                             .and_then(Value::as_array)
                             .into_iter()
                             .flatten()
-                            .filter_map(|l| l.as_str().map(str::to_owned))
+                            // The SDK's shorthand forces xhigh. Never treat it as an effort step.
+                            .filter_map(Value::as_str)
+                            .filter(|level| !level.eq_ignore_ascii_case("ultracode"))
+                            .map(str::to_owned)
                             .collect()
                     } else {
                         Vec::new()
@@ -72,12 +89,38 @@ impl Settings {
         let mut out = Self {
             models,
             model: String::new(),
+            ultracode: None,
+            ultracode_applied: None,
+            independent_ultracode: cli_at_least(init, (2, 1, 284)),
             effort: settings.pointer("/applied/effort").and_then(Value::as_str).unwrap_or("default").to_owned(),
             mode: init.get("current_permission_mode").and_then(Value::as_str).unwrap_or("default").to_owned(),
             commands: commands(init.get("commands"), &[]),
         };
         out.model = out.model_value(configured, applied);
+        out.refresh_ultracode(settings);
         out
+    }
+
+    /// The model list alone cannot establish account or policy eligibility. Only
+    /// expose an independent switch when the live CLI reports both capability and
+    /// intent. Older releases couple the flag to xhigh, changing the user's effort.
+    pub fn refresh_ultracode(&mut self, settings: &Value) {
+        let applied = &settings["applied"];
+        let effective = &settings["effective"];
+        self.ultracode_applied = applied["ultracode"].as_bool();
+        self.ultracode = if self.independent_ultracode
+            && self.current_model().is_some_and(|m| {
+                m.efforts.iter().any(|e| e == "xhigh")
+                    && applied["model"].as_str().is_some_and(|id| id == m.value || m.resolved.as_deref() == Some(id))
+            })
+            && applied["ultracodeAvailable"] == true
+            && effective["disableWorkflows"] != true
+            && effective["enableWorkflows"] != false
+        {
+            applied["ultracodeRequested"].as_bool()
+        } else {
+            None
+        };
     }
 
     /// The model option's value for the configured alias and the model it runs.
@@ -105,6 +148,7 @@ impl Settings {
     /// After a model change: an effort it doesn't offer goes back to the default.
     pub fn set_model(&mut self, value: &str) {
         self.model = value.to_owned();
+        self.ultracode = None;
         let efforts = self.current_model().map(|m| m.efforts.clone()).unwrap_or_default();
         if self.effort != "default" && !efforts.contains(&self.effort) {
             self.effort = "default".into();
@@ -134,6 +178,26 @@ impl Settings {
         }
         if let Some(effort) = self.current_model().and_then(|m| effort_option(m, &self.effort)) {
             out.push(effort);
+        }
+        if let Some(requested) = self.ultracode {
+            let description = match (requested, self.ultracode_applied) {
+                (true, Some(false)) => Some(
+                    "Ultracode is requested, but Claude has not applied it. Model and workflow restrictions still apply.",
+                ),
+                (false, Some(true)) => {
+                    Some("Ultracode is no longer requested. Claude still reports it applied for this turn.")
+                }
+                (_, None) => {
+                    Some("This is the request for the next turn. Claude has not reported the effective setting.")
+                }
+                _ => None,
+            };
+            out.push(json!({
+                "description": description,
+                "id": ULTRACODE, "name": "Ultracode", "category": ULTRACODE, "type": "select",
+                "currentValue": if requested { "on" } else { "off" },
+                "options": [{"value":"on", "name":"On"}, {"value":"off", "name":"Off"}],
+            }));
         }
         Value::Array(out)
     }

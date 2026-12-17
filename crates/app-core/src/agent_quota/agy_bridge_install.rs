@@ -4,7 +4,7 @@
 //! Install points `statusLine` at OmniTerm, keeping the profile's earlier status line in
 //! `antigravity-cli/omniterm/bridge.json`; the bridge runs it with the same input and shows its
 //! output. Without an earlier line it asks the CLI to keep its built-in line (`stack_with_default`)
-//! and adds a short quota line under it. Antigravity runs status lines with `cmd /c` on Windows and
+//! without adding a quota row. Antigravity runs status lines with `cmd /c` on Windows and
 //! `sh -c` elsewhere; `shell_command` builds a form that works in both.
 
 use std::io;
@@ -13,7 +13,7 @@ use std::process::Command;
 
 use serde_json::{json, Value};
 
-use super::agy_bridge::{agy_cli_dir, agy_status_text, agy_usage_file, agy_usage_record};
+use super::agy_bridge::{agy_cli_dir, agy_usage_file, agy_usage_record};
 use super::bridge_settings::{
     drop_bridge_files, our_status_line, point_status_line, read_bridge, read_settings,
     restore_status_line, settings_for_install, unreadable, write_settings, Settings,
@@ -45,7 +45,7 @@ pub fn agy_bridge_status(home: &Path, exe: &Path, platform: Platform) -> BridgeS
                 current: false,
                 wraps_status_line: false,
                 unreadable: true,
-            }
+            };
         }
     };
     let line = our_status_line(&doc, AGY_STATUSLINE_FLAG);
@@ -125,7 +125,7 @@ pub(crate) fn agy_statusline_output(
     chained_command(&agy_cli_dir(home))
         .and_then(|command| chain(&command, input))
         .filter(|output| !output.trim().is_empty())
-        .unwrap_or_else(|| format!("{}\n", agy_status_text(record.as_ref(), now)))
+        .unwrap_or_default()
 }
 
 /// The shell Antigravity itself runs status lines with: `cmd /c` on Windows, `sh -c` elsewhere.
@@ -149,7 +149,7 @@ pub fn run_agy_statusline_mode(args: &[String]) -> i32 {
     let now = now_ms();
     let output = match profile_arg(args) {
         Some(home) => agy_statusline_output(&home, &input, now, &run_agy_chain),
-        None => format!("{}\n", agy_status_text(None, now)),
+        None => String::new(),
     };
     print_status(&output)
 }

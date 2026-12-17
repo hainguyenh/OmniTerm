@@ -113,17 +113,16 @@ fn indexes_files_and_symbols_honouring_excludes() {
     assert!(files(&idx, "index.js").is_empty());
     assert!(symbols(&idx, "generated", SymbolFilter::All).is_empty());
 
-    let states: Vec<bool> = events
-        .lock()
-        .iter()
-        .filter_map(|e| match e {
-            IdeEvent::IndexState { indexing, .. } => Some(*indexing),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(states.first(), Some(&true));
-    assert_eq!(states.last(), Some(&false));
-    assert!(events.lock().iter().any(|e| matches!(e, IdeEvent::Task { done: true, .. })));
+    // Stop Scan binds the typed state to exactly one cancellable task, in order.
+    {
+        let events = events.lock();
+        let Some(IdeEvent::IndexState { task: Some(task), indexing: true, .. }) = events.first() else {
+            panic!("missing the active scan ID")
+        };
+        assert!(matches!(events[1], IdeEvent::Task { id, done: false, cancellable: true, .. } if id == *task));
+        assert!(matches!(events[events.len() - 2], IdeEvent::Task { id, done: true, .. } if id == *task));
+        assert!(matches!(events.last(), Some(IdeEvent::IndexState { task: None, indexing: false, .. })));
+    }
 
     let m = &idx.find_symbols("load", SymbolFilter::All, 5)[0];
     assert_eq!((m.name.as_str(), m.container.as_deref(), m.kind), ("load", Some("Config"), SymbolKind::Method));
@@ -607,6 +606,29 @@ fn content_roots_and_excludes_change_without_reopening() {
 }
 
 #[test]
+fn stopping_a_scope_change_keeps_only_in_scope_results() {
+    let fx = Fixture::new(&[("src/main.rs", "fn alpha() {}"), ("dist/bundle.js", "function bundle() {}")]);
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let requested = stop.clone();
+    let idx = fx.open_with(Arc::new(move |e: IdeEvent| {
+        if let IdeEvent::IndexState { task: Some(id), .. } = e
+            && requested.swap(false, Ordering::SeqCst)
+        {
+            assert!(ide_core::task::cancel(id));
+        }
+    }));
+    assert_eq!(idx.status().files, 2);
+    stop.store(true, Ordering::SeqCst);
+    fx.write("src/new.rs", "fn new() {}");
+    idx.set_scope(Vec::new(), vec!["/dist".into()]);
+    assert!(idx.wait_idle(WAIT));
+    assert!(!stop.load(Ordering::SeqCst));
+    assert_eq!(files(&idx, "main.rs"), ["src/main.rs"]);
+    assert!(files(&idx, "bundle.js").is_empty());
+    assert!(files(&idx, "new.rs").is_empty());
+}
+
+#[test]
 fn file_type_changes_reparse_affected_files() {
     let fx = Fixture::new(&[("src/main.rs", "fn alpha() {}\n"), ("src/legacy.inc", "fn beta() {}\n")]);
     let languages = Arc::new(LanguageRegistry::load(None).unwrap());
@@ -652,11 +674,52 @@ fn unindexed_index_never_scans_or_persists() {
     assert!(!st.indexing);
     assert_eq!(st.files, 0);
     assert!(files(&idx, "a").is_empty());
+    // A live exclusion edit, watcher event or explicit retry must not start a disabled index.
+    idx.set_scope(Vec::new(), ide_core::settings::IndexSettings::default().exclude);
+    idx.update(&[fx.root.join("a.rs")], &[]);
+    idx.ignore_rules_changed(std::slice::from_ref(&fx.root));
+    idx.reindex();
+    assert!(idx.wait_idle(WAIT));
+    assert_eq!(idx.status().files, 0);
     idx.mark_recent(&fx.root.join("a.rs"));
     assert!(idx.wait_idle(WAIT));
     assert_eq!(idx.recent_files(), vec![fx.root.join("a.rs")]);
     assert!(!fx.cache.exists());
     assert!(!events.lock().iter().any(|e| matches!(e, IdeEvent::Task { .. })), "no indexing task");
+}
+
+#[test]
+fn generated_paths_stay_excluded_when_a_nested_ignore_file_changes() {
+    let fx = Fixture::new(&[
+        ("packages/web/node_modules/dependency/index.ts", "export class Dependency {}"),
+        ("crate/target/debug/generated.rs", "fn generated() {}"),
+        ("dist/assets/app.js", "function bundled() {}"),
+        ("src/build/real.ts", "export class Real {}"),
+        ("src/bin/main.rs", "fn main() {}"),
+        (".cargo/config.toml", ""),
+    ]);
+    let idx = ProjectIndex::open(
+        &fx.root,
+        &fx.cache,
+        Vec::new(),
+        ide_core::settings::IndexSettings::default().exclude,
+        Arc::new(LanguageRegistry::load(None).unwrap()),
+        Arc::new(Syntax::new()),
+        Arc::new(NullSink),
+    )
+    .unwrap();
+    assert!(idx.wait_idle(WAIT));
+    assert_eq!(idx.status().files, 3);
+    for dir in ["packages/web/node_modules/dependency", "crate/target/debug", "dist/assets"] {
+        let changed = fx.write(&format!("{dir}/.gitignore"), "ignored.txt\n");
+        idx.ignore_rules_changed(&[fx.root.join(dir)]);
+        idx.update(&[changed], &[]);
+    }
+    assert!(idx.wait_idle(WAIT));
+    assert_eq!(idx.status().files, 3, "a subtree scan must not bypass an excluded ancestor");
+    assert_eq!(files(&idx, "real.ts"), ["src/build/real.ts"]);
+    assert_eq!(files(&idx, "main.rs"), ["src/bin/main.rs"]);
+    assert_eq!(files(&idx, "config.toml"), [".cargo/config.toml"]);
 }
 
 #[test]
@@ -899,6 +962,67 @@ fn the_first_scan_waits_for_its_delay_and_closing_ends_the_wait() {
     let closing = std::time::Instant::now();
     drop(idx);
     assert!(closing.elapsed() < Duration::from_secs(10), "closing waited for the scan delay");
+}
+
+#[test]
+fn stop_scan_during_startup_keeps_cached_results_until_an_explicit_retry() {
+    let fx = sample();
+    drop(fx.open());
+    fx.write("src/Later.kt", "class LaterThing {}\n");
+    let (tx, rx) = std::sync::mpsc::channel();
+    let sink: SharedSink = Arc::new(move |e: IdeEvent| {
+        if let IdeEvent::Task { id, done, fraction, cancellable, .. } = e {
+            tx.send((id, done, fraction, cancellable)).unwrap();
+        }
+    });
+    let idx = ProjectIndex::open_with(
+        &fx.root,
+        &fx.cache,
+        Vec::new(),
+        vec!["**/node_modules".into(), "**/target".into()],
+        Arc::new(LanguageRegistry::load(None).unwrap()),
+        Arc::new(Syntax::new()),
+        sink,
+        IndexOptions { held: true, scan_delay: Duration::from_secs(600), ..Default::default() },
+    )
+    .unwrap();
+    assert!(idx.wait_idle(WAIT));
+    assert!(rx.try_recv().is_err(), "no scan before consent");
+
+    idx.release();
+    let deadline = Duration::from_secs(5);
+    let (task, done, _, cancellable) = rx.recv_timeout(deadline).expect("cancellable during startup");
+    assert!(!done && cancellable);
+    assert!(!idx.wait_idle(Duration::from_millis(100)));
+    assert!(ide_core::task::cancel(task));
+    assert!(idx.wait_idle(deadline), "stop wakes the delayed scan");
+    assert_eq!(rx.recv_timeout(deadline).unwrap(), (task, true, None, false));
+    assert!(!idx.status().indexing);
+    assert_eq!(idx.status().files, 8, "cached results stay available");
+    assert!(files(&idx, "Later.kt").is_empty());
+
+    idx.release(); // A routine project sync must not resume a stopped scan.
+    assert!(idx.wait_idle(deadline));
+    assert!(rx.try_recv().is_err());
+    idx.reindex();
+    let (next, ..) = rx.recv_timeout(deadline).unwrap();
+    assert_ne!(next, task);
+    assert!(!ide_core::task::cancel(task), "a stale Stop cannot cancel the retry");
+    assert!(idx.wait_idle(WAIT));
+    assert_eq!(files(&idx, "Later.kt"), ["src/Later.kt"]);
+}
+
+#[test]
+fn stop_immediately_after_release_is_not_reset_by_the_first_scan() {
+    let fx = sample();
+    let options = IndexOptions { held: true, scan_delay: Duration::from_secs(600), ..Default::default() };
+    let idx = open_options(&fx, options);
+    assert!(idx.wait_idle(WAIT));
+    idx.release();
+    idx.cancel_scan();
+    assert!(idx.wait_idle(Duration::from_secs(5)), "startup lost the stop request");
+    assert!(!idx.status().indexing);
+    assert_eq!(idx.status().files, 0);
 }
 
 #[test]

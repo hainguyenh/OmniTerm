@@ -300,6 +300,9 @@ impl PathFilter {
                     // walked directory; those the walker doesn't report are ignored.
                     let Ok(children) = std::fs::read_dir(entry.path()) else { return WalkState::Continue };
                     for child in children.flatten() {
+                        if cancel.load(Ordering::Relaxed) {
+                            return WalkState::Quit;
+                        }
                         let path = child.path();
                         if child.file_type().is_ok_and(|t| t.is_file())
                             && !Self::skip_name(&child.file_name().to_string_lossy())
@@ -329,6 +332,9 @@ impl PathFilter {
         // Each file comes once from its directory listing and, unless ignored, once from the walker.
         let mut by_path: HashMap<PathBuf, Found> = HashMap::new();
         for f in rx.into_iter().flatten() {
+            if cancel.load(Ordering::Relaxed) {
+                break;
+            }
             match by_path.entry(f.path.clone()) {
                 Entry::Occupied(mut e) => e.get_mut().ignored &= f.ignored,
                 Entry::Vacant(e) => {

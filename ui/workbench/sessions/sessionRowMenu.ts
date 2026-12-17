@@ -1,12 +1,16 @@
+import type { AgentChatProfile } from '../../ide/bindings'
+import type { ChatProfileSelection } from '../../ide/features/agents/profileIdentity'
+import { confirmProcessStop } from '../../ide/platform/confirmProcessStop'
 import { getQuotaState, quotaCommands } from '../../features/agent-quota/quotaStore'
 import { isHeld } from '../../features/agent-quota/quotaGuard'
 import type { MenuItem } from '../../ide/ui/Menu'
-import { DEFAULT_CLAUDE_CHOICE, QUICK_START_AGENTS, type ClaudeProfileChoice, type QuickStartProject } from '../../utils/sessionQuickStart'
+import { DEFAULT_CLAUDE_CHOICE, QUICK_START_AGENTS, type ClaudeProfileChoice, type QuickStartAgent, type QuickStartProject } from '../../utils/sessionQuickStart'
 import { undockSession } from '../terminalDock/terminalDockStore'
 
+import { launchAgent } from './agentLauncher'
+import { DEFAULT_LAUNCH, agentViewMode, type AgentViewMode } from './chatViewMode'
+import { launchProfileMenuItems, launchProfiles } from './launchProfiles'
 import { sessionById, useSessionBridge } from './sessionBridge'
-import { confirmSessionClose } from './sessionClose'
-import { sessionInput } from './sessionInput'
 import { sessionTabMenuItems } from './sessionTabMenu'
 
 /**
@@ -25,7 +29,9 @@ function suspendItem(sessionId: string): MenuItem | null {
 
 /** Ends a session after the usual confirmation; its tab (or dock tab) goes with it. */
 export async function killSession(sessionId: string): Promise<void> {
-  if (!(await confirmSessionClose([sessionInput(sessionId)]))) return
+  const session = sessionById(sessionId)
+  if (!session || !(await confirmProcessStop('terminal', session.name))) return
+  if (sessionById(sessionId)?.connId !== session.connId) return
   undockSession(sessionId)
   useSessionBridge.getState().api?.killSession(sessionId)
 }
@@ -64,30 +70,56 @@ export function claudeProfileMenuItems(
   ]
 }
 
+type Start = (project: QuickStartProject, command: string | null) => void
+
+function launchItem(
+  agent: QuickStartAgent, label: string, mode: AgentViewMode,
+  project: QuickStartProject, start: Start,
+  terminals: readonly ClaudeProfileChoice[], chats: readonly AgentChatProfile[],
+): MenuItem {
+  const choices = launchProfiles(agent, mode, terminals, chats)
+  const begin = (command: string | null, profile?: ChatProfileSelection) =>
+    launchAgent(project, command, (_, command) => start(project, command), mode, profile)
+  return {
+    label,
+    icon: agent.command ? (agent.icon ?? `agent-${agent.id}`) : 'terminal',
+    run: () => begin(agent.command),
+    ...(choices.length > 1 ? {
+      submenu: launchProfileMenuItems(choices, begin),
+    } : {}),
+  }
+}
+
 /** The context menu (and "+") of a project in the Sessions tool window: start a session in it. */
 export function projectStartMenuItems(
   project: QuickStartProject,
-  start: (project: QuickStartProject, command: string | null) => void,
-  claudeProfiles: readonly ClaudeProfileChoice[] = [],
+  start: Start,
+  terminals: readonly ClaudeProfileChoice[] = [],
+  chats: readonly AgentChatProfile[] = [],
 ): MenuItem[] {
+  const mode = agentViewMode(DEFAULT_LAUNCH)
   return [
     { kind: 'header', label: project.label },
-    ...QUICK_START_AGENTS.map((agent): MenuItem => {
-      const item: MenuItem = {
-        label: agent.command ? `New ${agent.label} Session` : 'New Terminal',
-        icon: agent.command ? (agent.icon ?? `agent-${agent.id}`) : 'terminal',
-        run: () => start(project, agent.command),
-      }
-      // With several Claude profiles on this machine, the row also opens a list to pick one from.
-      if (agent.id !== 'claude' || claudeProfiles.length < 2) return item
-      return {
-        ...item,
-        submenu: claudeProfiles.map((choice): MenuItem => ({
-          label: choice.label,
-          verbatim: true,
-          run: () => start(project, choice.command),
-        })),
-      }
-    }),
+    ...QUICK_START_AGENTS.map(agent => launchItem(
+      agent, agent.command ? `New ${agent.label} Session` : 'New Terminal', mode, project, start, terminals, chats,
+    )),
+    ...agentChatMenuItems(project, start, true, chats, terminals),
   ]
+}
+
+export function agentChatMenuItems(
+  project: QuickStartProject,
+  start: Start,
+  alternateOnly = false,
+  chats: readonly AgentChatProfile[] = [],
+  terminals: readonly ClaudeProfileChoice[] = [],
+): MenuItem[] {
+  const agents = QUICK_START_AGENTS.filter(agent => agent.command)
+  const modes = agentViewMode(DEFAULT_LAUNCH) === 'chat' ? ['chat', 'terminal'] as const : ['terminal', 'chat'] as const
+  return modes.slice(alternateOnly ? 1 : 0).flatMap((mode): MenuItem[] => [
+    { kind: 'header', label: mode === 'chat' ? 'Wrapper chat' : 'Terminal CLI' },
+    ...agents.map(agent => launchItem(
+      agent, mode === 'chat' ? `${agent.label} chat` : `${agent.label} CLI`, mode, project, start, terminals, chats,
+    )),
+  ])
 }

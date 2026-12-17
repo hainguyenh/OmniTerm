@@ -34,8 +34,7 @@ pub fn plan(root: &Path, config: &RunConfig) -> IdeResult<Option<Plan>> {
         return Ok(Some(Plan { build, run: None }));
     }
     let output = if get("outputDir").is_empty() {
-        crate::config::ignore_private(root, "/bin/")?;
-        ide_core::project_dir::path(root, "bin")
+        ide_core::workspace_state::prepare_directory(root)?.join("bin")
     } else {
         root.join(get("outputDir"))
     };

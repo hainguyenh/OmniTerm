@@ -1,0 +1,35 @@
+.rings {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.ring {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  font-size: max(10px, var(--fs-small));
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-muted);
+}
+
+.ring strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.ring svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.ring[data-tone="orange"] svg {
+  color: var(--warning);
+}
+
+.ring[data-tone="red"] svg {
+  color: var(--danger);
+}

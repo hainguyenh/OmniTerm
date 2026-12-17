@@ -51,6 +51,8 @@ import {
   resolveLink,
   slugify,
 } from "./render";
+import { MarkdownExplorerOutline, useMarkdownExplorer } from "./MarkdownExplorer";
+import explorerStyles from "./MarkdownExplorer.module.css";
 import styles from "./Markdown.module.css";
 import { tx } from "@/platform/i18n";
 
@@ -115,6 +117,7 @@ function MarkdownPreview({ path, sync }: { path: string; sync: boolean }) {
   const text = useLiveMarkdown((s) => s[path]?.text);
   const fontZoom = useLiveMarkdown((s) => s[path]?.fontZoom ?? 0);
   const fontSize = useMarkdownPreviewFontSize();
+  const explorer = useMarkdownExplorer();
   const topLine = useLiveMarkdown((s) => s[path]?.topLine ?? 0);
   const scrollSeq = useLiveMarkdown((s) => s[path]?.scrollSeq ?? 0);
   const caretLine = useLiveMarkdown((s) => s[path]?.caretLine ?? 0);
@@ -200,7 +203,7 @@ function MarkdownPreview({ path, sync }: { path: string; sync: boolean }) {
     const root = ref.current;
     if (!root || !sync) return;
     root.scrollTop = topLine <= 0 ? 0 : previewOffsetForLine(blocksOf(root), topLine, root.scrollHeight);
-  }, [html, topLine, scrollSeq, sync, diagramsDrawn]);
+  }, [html, topLine, scrollSeq, sync, diagramsDrawn, explorer]);
 
   // The preview's own scroll offset: tab switches and mode toggles unmount the
   // preview, so Preview Only would otherwise start over at the top. Writes made
@@ -370,21 +373,24 @@ function MarkdownPreview({ path, sync }: { path: string; sync: boolean }) {
   };
 
   return (
-    <div
-      ref={ref}
-      className={clsx(styles.preview, selectableText)}
-      style={
-        {
-          "--markdown-preview-font-size": `${fontSize}px`,
-          "--markdown-font-zoom": `${fontZoom}px`,
-        } as CSSProperties
-      }
-      tabIndex={-1}
-      role="document"
-      aria-label={tx("Markdown preview")}
-      onClick={onClick}
-      onScroll={onScroll}
-      dangerouslySetInnerHTML={{ __html: html }}
-    />
+    <>
+      <div
+        ref={ref}
+        className={clsx(styles.preview, explorer && explorerStyles.reading, selectableText)}
+        style={
+          {
+            "--markdown-preview-font-size": `${fontSize}px`,
+            "--markdown-font-zoom": `${fontZoom}px`,
+          } as CSSProperties
+        }
+        tabIndex={-1}
+        role="document"
+        aria-label={tx("Markdown preview")}
+        onClick={onClick}
+        onScroll={onScroll}
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
+      {explorer && <MarkdownExplorerOutline preview={ref} revision={html} />}
+    </>
   );
 }

@@ -144,7 +144,7 @@ pub(crate) fn run(req: Request<'_>) -> IdeResult<SearchSummary> {
     }
 
     if !ctx.ctl.should_stop() {
-        walk_files(&on_disk, req.include_ignored, || {
+        walk_files(&on_disk, req.include_ignored, Some((req.root, &req.mask)), || {
             let mut searcher = searcher_builder.build();
             let matcher = matcher.clone();
             let ctx = &ctx;
@@ -181,6 +181,7 @@ pub(crate) type VisitFile<'s> = Box<dyn FnMut(&Path) -> WalkState + Send + 's>;
 pub(crate) fn walk_files<'s>(
     roots: &[PathBuf],
     include_ignored: bool,
+    scope: Option<(&Path, &FileMask)>,
     mut visitor: impl FnMut() -> VisitFile<'s> + Send,
 ) {
     let Some((first, rest)) = roots.split_first() else { return };
@@ -211,6 +212,10 @@ pub(crate) fn walk_files<'s>(
             };
             let Some(file_type) = entry.file_type() else { return WalkState::Continue };
             if file_type.is_dir() {
+                // A file-only mask would still enumerate every dependency and build artifact.
+                if scope.is_some_and(|(root, mask)| mask.prunes(&rel_path(root, entry.path()))) {
+                    return WalkState::Skip;
+                }
                 // The walker drops ignored files unseen, so the files of every walked
                 // directory come from listing it; the walker only picks the directories.
                 let Ok(children) = std::fs::read_dir(entry.path()) else { return WalkState::Continue };

@@ -1,0 +1,63 @@
+---
+schema_version: 1
+id: "workflow.packaging"
+title: "Manual desktop packages and version checks"
+kind: "workflow"
+status: "verified"
+summary: "Use the manual-build workflow and release scripts to trace the selected packages, version and Windows logo."
+tags: ["actions", "version", "installer"]
+source_paths: [".github/workflows/build-release.yml", ".github/workflows/manual-build.yml", ".github/workflows/test-gate.yml", "Cargo.lock", "assets/OmniTerm-Logo-Original.png", "crates/app-core/Cargo.toml", "crates/app-protocol/Cargo.toml", "crates/ide-agent/Cargo.toml", "crates/ide-app/src/commands/app.rs", "crates/ide-app/src/commands/window.rs", "crates/ide-core/Cargo.toml", "package.json", "scripts/ReleasePackaging.ps1", "scripts/__tests__/app-assets.test.mjs", "scripts/__tests__/manual-build-workflow.test.mjs", "scripts/__tests__/nsis-finish.test.mjs", "scripts/__tests__/release-gate.test.mjs", "scripts/generate-app-assets.mjs", "scripts/release-gate.mjs", "scripts/sync-tauri-version.mjs", "src-tauri/Cargo.toml", "src-tauri/tauri.conf.json", "src-tauri/windows/installer-hooks.nsh"]
+related_specs: ["feature.workbench-controls"]
+last_doc_update_at: "2026-12-16T20:14:27+00:00"
+last_verified_at: "2026-12-16T20:14:27+00:00"
+last_verified_code_commit: "dee8a2d993f940ded7283c708fa4bba4cdd7cee6"
+last_source_change_commit: "fddf984a47ada4c5c0fffa0c392e270220c3d1e7"
+last_source_change_at: "2026-12-16T13:09:41+07:00"
+source_fingerprint: "sha256:73f3cacef494303f6d28590e8e79eb06eaef818fc6b17f05a097ce1c556fec5e"
+---
+
+# Manual desktop packages and version checks
+
+## Purpose and boundaries
+
+Use **Manual Build & Package** to build artifacts from one selected ref without creating a release or tag. Use **Build & Release** for commits that passed CI on the default branch (`master`). A checked platform controls whether its format flags are considered. The indented labels are ordinary independent Actions inputs.
+
+## Observable behavior
+
+1. **Manual Build & Package** defaults to Windows, the NSIS installer and portable ZIP. EXE only, Linux, AppImage, Debian and macOS start unchecked.
+2. Resolve the requested ref once. The planning job checks five app version declarations and selects a matrix at that commit. No platform or a Windows/Linux platform without a format is an error. Children of a disabled platform do not select it.
+3. Compile once per enabled platform. Request NSIS only when selected; portable-only Windows builds skip bundling. The ZIP supplies the executable and required resources. A standalone EXE needs an existing resource layout. Linux supports AppImage and DEB separately or together. macOS produces an Apple Silicon DMG.
+4. Generate the icon from the app logo before building. Both NSIS setup and uninstall use `icons/icon.ico`. About and app information display the host package version, not the embedded IDE version.
+5. On the interactive NSIS finish page, **Create desktop shortcut** is available but unchecked. The **Run OmniTerm** default and silent or passive installation behavior are unchanged.
+
+App versions belong to `package.json`, the Tauri config and manifest, and the app-core and app-protocol manifests. Keep the corresponding three local Cargo lock entries in sync. The version checker validates the five declarations, not the entire lockfile.
+
+## Release gate
+
+- Pushing to `master` runs **Test Gate**, not a release. Publish only by pushing a version tag or dispatching **Build & Release**. A blank version on dispatch builds without tagging or publishing. Use **Manual Build & Package** for feature-branch artifacts.
+- The release resolves the target once, verifies its ancestry and checks the latest `push` run of this repository’s `test-gate.yml` on `master` for that exact SHA. The five required jobs must all succeed, including a step in each that compares the actual checkout with the event SHA. A PR, a manual run, a skipped job or an older green attempt cannot substitute. **Force quality gate** adds a full rerun; it cannot bypass the master gate.
+- **Migration:** merge these workflows into `master` first and wait for its push CI. Pre-migration green runs lack checkout verification and cannot qualify, even if rerun against the old workflow. Release a new tested commit instead. Tag pushes use the workflow in the tagged commit; protect version tags and do not tag pre-migration commits, which may still carry the old release logic.
+- Poll every 30 seconds, allowing five minutes for indexing and up to 90 minutes total for pending CI. A missing, failed or cancelled run, timeout or unverifiable API response blocks the build. Correct the failure or rerun all jobs of the original master push gate before retrying.
+- Build all three native packages from shallow checkouts of that SHA. Cache downloaded Linux packages by runner image and Rust dependencies by target before version stamping. Reduced compression applies only to Actions transport archives, not the distributed files.
+- Before publishing, check ancestry and the latest green gate again, then verify the remote tag still peels to the tested commit. Only the publish job can write to the repository. Master is never updated by the release.
+
+## Code map
+
+- `.github/workflows/build-release.yml` and `scripts/release-gate.mjs`: bind release eligibility, builds and publication to one SHA.
+- `.github/workflows/test-gate.yml`: checks out the event commit for all five jobs or the pinned commit supplied by the release call.
+
+- `.github/workflows/manual-build.yml`: defines the dispatch defaults, target plan, matrix and artifact upload conditions.
+- `scripts/ReleasePackaging.ps1`: assembles the portable layout in `New-PortablePackage`.
+- `scripts/sync-tauri-version.mjs`: defines the version inputs in `VERSION_FILES`.
+- `scripts/generate-app-assets.mjs`: produces the ICO used by `src-tauri/tauri.conf.json`.
+- `src-tauri/windows/installer-hooks.nsh`: sets only the desktop shortcut checkbox’s initial state.
+- `crates/ide-app/src/commands/app.rs`: reads the Tauri version for app information.
+- `crates/ide-app/src/commands/window.rs`: reads the Tauri version for About.
+
+## Verification
+
+Run `pnpm version:validate 0.2.1` and `pnpm test:quality`. On a Bash host, `manual-build-workflow.test.mjs` checks defaults and all 256 checkbox combinations against the planner. `app-assets.test.mjs` checks the generated asset contract, and `nsis-finish.test.mjs` verifies the checkbox configuration without rendering the installer. `release-gate.test.mjs` checks mocked run identity, reruns, failure, timeout and release workflow contracts; it does not publish anything. A rendered Windows installer, startup from a fresh ZIP and any timing improvement require actual platform builds.
+
+## Related documentation
+
+- [Project, appearance and Always Awake controls](../features/workbench-controls.md)

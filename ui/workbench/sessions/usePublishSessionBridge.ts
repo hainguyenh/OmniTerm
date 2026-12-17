@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 
 import type { MainLayoutModel } from '../../components/useMainLayoutController'
+import { localTerminalPath } from '../../platform/terminalFolder'
 import { useTabs } from '../../ide/editor/core/controller'
 import { shellLabel } from '../../shellOptions'
 import { useAllPanePresence, type PanePresence } from '../../utils/agentPresenceStore'
@@ -21,6 +22,7 @@ function sessionInfos(model: MainLayoutModel, presence: Readonly<Record<string, 
       return {
         id: tab.id,
         connId: tab.connId,
+        reconnectKey: model.reconnectKeys?.[tab.id],
         name: tab.name,
         connType: conn?.type ?? 'LOCAL',
         // A remote session has no folder: it opens in the workspace shown when it was connected.
@@ -65,6 +67,18 @@ export function usePublishSessionBridge(model: MainLayoutModel, enabled: boolean
       newSessionLike: (id) => {
         const target = launchTarget(latest.current, id)
         latest.current.requestNewSession(target.shell, target.workspaceId, target.cwd)
+      },
+      newLocalSessionLike: (id, expected) => {
+        const current = latest.current
+        const tab = current.activeTabs.find(item => item.id === id && item.connId === expected.connId)
+        const conn = tab && current.connById(tab.connId)
+        const cwd = localTerminalPath(expected.cwd)
+        if (!conn || conn.type !== 'LOCAL' || !cwd
+          || (current.reconnectKeys?.[id] ?? null) !== (expected.reconnectKey ?? null)
+          || localTerminalPath(current.sessionCwds?.[id] ?? conn.localCwd) !== cwd
+          || (workspaceForConnection(current.workspaces ?? [], conn)?.id ?? null) !== expected.workspaceId) return false
+        current.requestNewSession(conn.shell, expected.workspaceId ?? current.selectedWorkspaceId, cwd)
+        return true
       },
       duplicateAgent: (id) => {
         const command = agentRelaunchCommand(id)

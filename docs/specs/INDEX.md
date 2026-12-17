@@ -1,0 +1,60 @@
+# OmniTerm v0.2.1 implementation map
+
+OmniTerm is a desktop terminal, connection manager and IDE. This map covers the workspace, agent and packaging changes for v0.2.1, not the entire codebase. Start with the observed behavior below. Each page maps the behavior to code, tests and manual checks.
+
+## Agent sessions
+
+- [Launch an agent, select a profile and reopen work](workflows/agent-start.md) – Start a task, create or select a local Claude profile, reopen history or choose a worktree.
+- [Agent completion and input alerts](features/agent-notifications.md) – Choose which chat and terminal events should get your attention.
+- [Chat attachments and path links](workflows/chat-paths.md) – Find files with `@`, reveal folders in Explorer and open a transcript path in an editor.
+- [Context budget, quota readings and suspension](features/session-usage.md) – Find effective Claude context, 5H and 7D indicators, compaction and dispatch holds in native events and the wrapper.
+- [Child conversations, run details and MCP](features/children-mcp.md) – Compare session and global MCP servers, inspect tool output and identify live child controls.
+- [Confirming a stop or interrupt](workflows/process-confirmation.md) – Trace Yes/No decisions through terminal input, tab actions and wrapper operations.
+
+## Projects and desktop controls
+
+- [Private workspace state](architecture/workspace-storage.md) – Look here for folder keys, private data, legacy reads and database contention in ide-core.
+- [Index exclusions and scan cancellation](features/indexing.md) – Start in projectIndexing and ide-index for the build template, search masks or Stop Scan.
+- [Git projects in the Commit panel](features/commit-projects.md) – Find repository selection, clean rows and commit targeting in the IDE VCS picker.
+- [Project, appearance and Always Awake controls](features/workbench-controls.md) – Find the TLR paper treatment, titlebar controls, theme menu and Always Awake dialog sizing.
+
+## Distribution
+
+- [Manual desktop packages and version checks](workflows/packaging.md) – See package selection, version checks and the exact-commit release gate.
+
+## Reading the evidence
+
+The checks below link behavior to regression suites, not to a claim of full line coverage. Automated fixtures do not certify live accounts, remote hosts, rendered installers or desktop focus. For hands-on scenarios, see `ui/workbench/AGENT_SESSIONS.md`.
+
+| Behavior to check | Automated evidence | Hands-on follow-up |
+| --- | --- | --- |
+| Private settings survive reopen without new project files | `workspaces.rs`, `workspace_connections_write_tests.rs` | Upgrade a project with legacy files. |
+| Ignore build output but retain source files | `indexSettings.test.ts`, `index_exclusions.rs` | Compare ordinary search with **Include ignored files**. |
+| Cancel a scan and start again | `stopScan.test.tsx`, `ide-index/src/tests.rs` | Stop during a large initial walk. |
+| Clean Git roots stay visible but disabled | `commitProjectPicker.test.tsx` | Switch between two repositories and workspaces. |
+| Launcher and chat folder shortcuts | `paneTabStripActions.test.tsx`, `paneQuickStartFolders.test.tsx`, `sessionControls.test.tsx` | Ctrl+click **+** in a second pane, then check **Open Terminal Here** in a worktree. |
+| First launch from an empty group; accented populated folders | `SessionsPanel.test.tsx`, `QuickStartProjectSelect.test.tsx` | Collapse, reopen and filter the picker. |
+| AI Session mode, explicit agent and unsent draft protection | `agentLauncher.test.ts`, `launchDraft.test.ts` | Start a wrapper beside a running CLI. |
+| Named Claude routing, unavailable profiles and resume | `chat_profiles.rs`, `ChatProfilePicker.test.tsx`, `chatProfiles.test.tsx` | Change a profile directory with a picker open. |
+| Grouped history, recent activity and unknown-profile opt-in | `HomeEditor.test.tsx` | Compare same-named projects in different paths. |
+| Branch selection without changing the current checkout | `HomeEditor.test.tsx`, `worktree` Rust tests | Create an isolated worktree from a disposable branch. |
+| Agent-specific submit and unfilled Auto icon | `SubmitButton.test.tsx`, `AutoModeIcon.test.tsx` | Check Start, Queue and Send on light and dark themes. |
+| File references with or without an index | `composerReferences.test.tsx`, `references.rs` | Compare two checkouts containing the same file name. |
+| Transcript file and folder links | `transcriptPaths.test.ts`, `agent_path.rs` | Reveal a worktree folder and open a file in an editor. |
+| Context detail, effective budget and Compact threshold | `contextMeter.test.tsx`, `wrapperUsage.test.ts`, native Claude replay | Compare with the selected agent's context report. |
+| Effort slider and attachment tooltip | `effortSlider.test.tsx`, `composerReferences.test.tsx` | Change profiles before releasing a drag; it should not apply to the new profile. |
+| Claude Ultracode request and readback | `ultracode.test.tsx`, `native/claude/tests.rs` | Compare eligible and ineligible native chats; modifying this switch must not change effort. |
+| Task-scoped plan windows and profile-matched draft rings | `sessionControls.test.tsx`, `draftQuota.test.tsx` | Verify a live reset and unavailable reading. |
+| Private status-line readings, prior output preserved | `claude_bridge_run_tests.rs`, `agy_bridge_install_tests.rs` | Try a custom status line. |
+| Steer a queued message without stopping children | `wrapperStop.test.ts`, `ide-agent/src/tests.rs` | Check supported, rejected and unconfirmed delivery. |
+| Suspend owned processes, hold quota and retry | `ide-jsonrpc/src/session.rs`, `sessionControls.test.tsx` | Verify a child pauses and an unrelated session keeps running on Windows and Unix. |
+| Ctrl+C, complete stop commands and stale confirmations | `terminalStopGuard.test.ts`, `terminalKeyHandler.test.ts`, `stopCommand.test.ts` | Reconnect with an open confirmation. |
+| Child targeting, read-only transcripts and opt-in chat | `ChildConversation.test.tsx`, `childProcess.test.ts`, native Codex tests | Compare terminal and wrapper views of a live child. |
+| Session and profile MCP server lists, run output and layout | `sessionMcp.test.tsx`, `mcp/global/tests.rs`, `SessionInspection.test.tsx` | Compare one shared name and one disabled global-only server. |
+| Completion and input alerts | `agentNotifications.test.ts`, `agentAlerts.test.ts`, `AgentNotificationSettings.test.tsx` | Check foreground suppression and background taskbar attention. |
+| TLR paper styling and theme switching | `terminalPaperTheme.test.tsx` | Compare both variants and a non-TLR theme in the workbench and preview. |
+| Project outline, theme pointer and modal sizing | `workspaceTitleItems.test.tsx`, `themePicker.test.tsx`, `AlwaysAwakeModal.test.tsx` | Check a narrow desktop window. |
+| Exact master CI before release | `release-gate.test.mjs`, `test-gate-workflow.test.mjs` | Confirm reruns, skipped checks and retargeted tags block publication. |
+| Version, NSIS icon and build format selection | `version:validate`, `app-assets.test.mjs`, `manual-build-workflow.test.mjs` | Inspect the packaged app, installer and uninstaller on Windows. |
+
+The verification commit records the Git baseline at inspection. Source fingerprints also cover the local changes reviewed on that baseline. A new repository-wide inventory should cover the rest of the app before treating this scoped map as a complete baseline.

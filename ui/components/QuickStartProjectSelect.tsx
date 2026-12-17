@@ -5,6 +5,7 @@ import { filterProjects, type QuickStartProject } from '../utils/sessionQuickSta
 
 interface QuickStartProjectSelectProps {
   projects: readonly QuickStartProject[]
+  initiallyOpen?: boolean
   /** The chosen project's key. */
   value: string | null
   onChange: (key: string) => void
@@ -21,8 +22,8 @@ function ProjectRow({ project }: { project: QuickStartProject }) {
   return (
     <>
       <Icon name="folder" size={16} className="flex-none text-[var(--fg-muted)]" />
-      <span className="flex-none">{project.label}</span>
-      <span className="min-w-0 truncate text-[var(--fg-muted)]">{project.cwd}</span>
+      <span className="max-w-[48%] shrink-0 truncate">{project.label}</span>
+      <span className="min-w-0 flex-1 truncate text-[11.5px] text-[var(--fg-muted)]">{project.cwd}</span>
     </>
   )
 }
@@ -31,10 +32,11 @@ function ProjectRow({ project }: { project: QuickStartProject }) {
  * The quick start's project choice: a button showing the chosen project that opens a searchable
  * list, at most five rows tall with the rest scrolled.
  */
-export const QuickStartProjectSelect: React.FC<QuickStartProjectSelectProps> = ({ projects, value, onChange }) => {
-  const [open, setOpen] = useState(false)
+export const QuickStartProjectSelect: React.FC<QuickStartProjectSelectProps> = ({ projects, value, onChange, initiallyOpen = false }) => {
+  const [open, setOpen] = useState(initiallyOpen)
   const [query, setQuery] = useState('')
-  const [active, setActive] = useState(0)
+  const [active, setActive] = useState(() => Math.max(0, projects.findIndex(item => item.key === value)))
+  const trigger = useRef<HTMLButtonElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const listId = useId()
   const matches = useMemo(() => filterProjects(projects, query), [projects, query])
@@ -48,6 +50,7 @@ export const QuickStartProjectSelect: React.FC<QuickStartProjectSelectProps> = (
   const close = () => {
     setOpen(false)
     setQuery('')
+    trigger.current?.focus()
   }
   const choose = (key: string) => {
     onChange(key)
@@ -80,19 +83,22 @@ export const QuickStartProjectSelect: React.FC<QuickStartProjectSelectProps> = (
     <div className="flex flex-col px-1">
       <button
         type="button"
+        ref={trigger}
         aria-label="Project"
+        data-tooltip={chosen?.cwd}
+        data-tooltip-focus=""
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         onClick={toggle}
         style={ROW_STYLE}
-        className={`${rowClass} border border-[var(--border-strong)] hover:border-[var(--accent)]`}
+        className={`${rowClass} cursor-pointer border border-[var(--border-strong)] hover:border-[var(--accent)] ${open ? 'rounded-b-none border-b-0' : ''}`}
       >
         {chosen ? <ProjectRow project={chosen} /> : <span className="text-[var(--fg-muted)]">Choose a project</span>}
         <Icon name={open ? 'chevron-up' : 'chevron-down'} size={12} className="ml-auto flex-none text-[var(--fg-muted)]" />
       </button>
       {open && (
-        <div className="mt-1 flex flex-col gap-1 rounded border border-[var(--border-strong)] p-1">
+        <div className="flex flex-col gap-1 rounded-b border border-[var(--border-strong)] p-1">
           <input
             autoFocus
             type="text"
@@ -123,6 +129,7 @@ export const QuickStartProjectSelect: React.FC<QuickStartProjectSelectProps> = (
                 key={item.key}
                 id={`${listId}-${item.key}`}
                 role="option"
+                data-tooltip={item.cwd}
                 aria-selected={item.key === value}
                 onMouseDown={event => event.preventDefault()}
                 onMouseEnter={() => setActive(index)}
@@ -131,6 +138,7 @@ export const QuickStartProjectSelect: React.FC<QuickStartProjectSelectProps> = (
                 className={`${rowClass} cursor-pointer${index === active ? ' bg-[var(--bg-selected)]' : ''}`}
               >
                 <ProjectRow project={item} />
+                {item.key === value && <Icon name="check" size={14} className="flex-none text-[var(--accent)]" />}
               </div>
             ))}
           </div>

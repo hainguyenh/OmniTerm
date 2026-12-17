@@ -1,4 +1,5 @@
 .session {
+  container-type: inline-size;
   --session-content-width: var(--agent-conversation-width);
   --session-card-width: 80%;
   flex: 1;
@@ -9,6 +10,10 @@
   background: var(--bg-app);
   color: var(--fg);
   font-size: var(--fs-ui);
+}
+
+.session.fullWidth {
+  --session-content-width: 100%;
 }
 
 .conversation {
@@ -38,21 +43,18 @@
   color: var(--fg-muted);
 }
 
-/* The task's state and its terminal and changes, just above the composer. */
+/* Keep controls in view even when the transcript scrolls or the title truncates. */
 .statusBar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 0 2px;
-  color: var(--fg-subtle);
-  font-size: var(--fs-small);
-}
-.statusActions {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 2px;
+  gap: 8px;
+  min-width: 0;
+  min-height: var(--h-control);
+  padding: 2px var(--space-2);
+  border-bottom: 1px solid var(--border);
+  color: var(--fg-subtle);
+  font-size: var(--fs-small);
 }
 .statusText {
   flex: 1 1 0;
@@ -459,8 +461,13 @@
   color: var(--link);
   cursor: pointer;
 }
-.fileLink:hover {
+.fileLink:hover,
+.fileLink:focus-visible {
   text-decoration: underline;
+}
+.fileLink:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .markdown :global(ul),
@@ -895,11 +902,22 @@
   font-variant-numeric: tabular-nums;
 }
 .backgroundText {
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  padding: 0;
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.backgroundText:hover {
+  text-decoration: underline;
 }
 
 .queue {
@@ -924,12 +942,11 @@
   white-space: nowrap;
 }
 
-/* Meters that don't fit wrap onto a hidden second row instead of being cut in half. */
+/* Keep the indicators reachable when the composer wraps. */
 .meters {
   flex: 0 1 auto;
   min-width: 0;
-  height: 22px;
-  overflow: hidden;
+  margin-left: auto;
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
@@ -939,6 +956,16 @@
   font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+.meters:empty {
+  display: none;
+}
+@container agent-composer (max-width: 600px) {
+  .meters {
+    flex: 1 0 100%;
+    order: 1;
+    justify-content: flex-end;
+  }
 }
 .meter {
   display: inline-flex;
@@ -1013,11 +1040,12 @@
 }
 
 .changes {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
   min-width: 0;
-  width: 280px;
+  width: min(var(--changes-width, 280px), max(160px, 100cqw - 260px));
 }
 .changesHeader {
   min-width: 0;
@@ -1250,33 +1278,10 @@
 
 .subagentStrip {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.subagentChip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 240px;
-  height: 22px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  background: var(--bg-elev);
-  color: var(--fg-secondary);
-  font: inherit;
-  font-size: var(--fs-small);
-  cursor: pointer;
-}
-.subagentChip:hover {
-  background: var(--bg-hover);
-  color: var(--fg);
-}
-.subagentChipTitle {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 160px;
+  overflow-y: auto;
 }
 
 /* An open AskUserQuestion: every question with its options, answered at once above the composer. */

@@ -7,6 +7,7 @@ import { useAllPanePresence } from '../utils/agentPresenceStore'
 import type { QuickStartProject } from '../utils/sessionQuickStart'
 import { buildSessionsTree, storedSessionCount, type SessionsFilter, type SessionsTreeInput, type SessionsTreeTab } from '../utils/sessionsTree'
 import { scopedWorkspaceId, selectedWorkspaceId, useWorkspaceStore } from '../platform/workspaceStore'
+import { FOCUSED_TERMINAL_HINT, toggleQuickStart } from '../workbench/sessions/focusedTerminal'
 import BookmarksPanel, { type BookmarksPanelProps } from './BookmarksPanel'
 import { SessionSectionView } from './SessionsTreeView'
 import { SessionsQuickStart } from './SessionsQuickStart'
@@ -81,12 +82,13 @@ const SessionsPanel: React.FC<SessionsPanelProps> = ({
       {!chrome && (
         <div className="flex items-center gap-2 px-3 h-9 flex-shrink-0 border-b border-[var(--theme-border)]">
           <span className="text-xs font-semibold text-theme-fg flex-1">Sessions</span>
-          <Tooltip content="Start a session" placement="bottom">
+          <Tooltip content={`Start a session · ${FOCUSED_TERMINAL_HINT}`} placement="bottom">
             <button
               type="button"
               aria-label="New session"
+              data-feature="p2.sessions.addProject"
               aria-expanded={quickStartOpen}
-              onClick={() => setQuickStartOpen(!quickStartOpen)}
+              onClick={event => toggleQuickStart(event, quickStartOpen, setQuickStartOpen)}
               className="w-6 h-6 inline-flex items-center justify-center rounded text-theme-dim hover:text-theme-fg hover:bg-[var(--theme-hover-bg)]"
             >
               <Plus className="w-4 h-4" />
@@ -96,6 +98,7 @@ const SessionsPanel: React.FC<SessionsPanelProps> = ({
       )}
       {quickStartOpen && (
         <SessionsQuickStart
+          expandProjects
           workspaces={workspaces}
           workspaceId={scopeWorkspaceId ?? currentWorkspaceId}
           onStart={onStart}
@@ -125,7 +128,6 @@ const SessionsPanel: React.FC<SessionsPanelProps> = ({
         </div>
       )}
       <div className={`flex-1 min-h-0 overflow-y-auto px-1 pb-2${showBookmarks ? ' hidden' : ''}`}>
-        {sections.every(section => section.groups.length === 0) && <p className="px-3 py-2 text-xs text-theme-dim">No open sessions.</p>}
         {sections.map(section => (
           <SessionSectionView
             key={section.key}

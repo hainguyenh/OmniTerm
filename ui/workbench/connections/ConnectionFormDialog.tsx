@@ -111,7 +111,7 @@ function ConnectionForm({ request }: { request: ConnectionFormRequest }) {
           </Field>
         )}
         <p className="text-[11px] text-[var(--fg-muted)]">
-          Passwords are never saved: type it when the server asks. Saved to the workspace&apos;s .omniterm/connections.json.
+          Passwords are never saved: type it when the server asks. Saved in OmniTerm’s workspace database.
         </p>
         <button type="submit" hidden />
       </form>

@@ -4233,6 +4233,7 @@ checksum = "3d3067d79b975e8844ca9eb072e16b31c3c1c36928edf9c6789548c524d0d954"
 name = "ide-agent"
 version = "0.2.0"
 dependencies = [
+ "blake3",
  "dunce",
  "encoding_rs",
  "ide-core",
@@ -4241,7 +4242,9 @@ dependencies = [
  "ide-tools",
  "ide-vcs",
  "ide-vfs",
+ "omniterm-core",
  "parking_lot",
+ "rustix",
  "serde",
  "serde_json",
  "specta",
@@ -4251,6 +4254,7 @@ dependencies = [
  "tracing",
  "uuid",
  "which",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4400,9 +4404,12 @@ dependencies = [
 name = "ide-core"
 version = "0.2.0"
 dependencies = [
+ "blake3",
+ "dirs 6.0.0",
  "dunce",
  "encoding_rs",
  "libc",
+ "redb",
  "serde",
  "serde_json",
  "specta",
@@ -6709,7 +6716,7 @@ dependencies = [
 
 [[package]]
 name = "omniterm"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "blake3",
  "dashmap",
@@ -6767,7 +6774,7 @@ dependencies = [
 
 [[package]]
 name = "omniterm-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "dunce",
  "log",
@@ -6781,7 +6788,7 @@ dependencies = [
 
 [[package]]
 name = "omniterm-protocol"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde",
  "serde_json",

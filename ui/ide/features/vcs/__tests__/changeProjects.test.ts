@@ -56,7 +56,15 @@ describe("commit target project", () => {
   it("targets the chosen project while it has changes, nothing with one repository", () => {
     expect(commitTarget(status, roots, B)).toBe(B);
     expect(commitTarget(status.slice(0, 1), roots, B)).toBe(A);
+    expect(commitTarget([], roots, B)).toBeNull();
+    expect(commitTarget([], [], B)).toBeNull();
     expect(commitTarget(status, [A], B)).toBeNull();
+  });
+
+  it("defaults only to a changed workspace project, ignoring stale choices", () => {
+    expect(commitTarget(status.slice(1), roots, null)).toBe(B);
+    expect(commitTarget(status.slice(1), roots, "/other/repo")).toBe(B);
+    expect(commitTarget([], roots, "/other/repo")).toBeNull();
   });
 
   it("commits only the target project, even when other projects have included changes", () => {
@@ -78,9 +86,12 @@ describe("commit target project", () => {
     expect(tree[0]!.files.map((f) => f.path)).toEqual(["/ws/app/src/a.ts"]);
   });
 
-  it("offers one radio per changed project with its change count", () => {
-    expect(projectChoices(status, roots)).toEqual([
+  it("counts visible changes in workspace order without adding another workspace's repository", () => {
+    const clean = "/ws/clean";
+    const files = [...status, file(`${clean}/build`, "ignored"), file("/other/repo/o.ts")];
+    expect(projectChoices(files, [A, clean, B])).toEqual([
       { repo: A, count: 1 },
+      { repo: clean, count: 0 },
       { repo: B, count: 2 },
     ]);
   });

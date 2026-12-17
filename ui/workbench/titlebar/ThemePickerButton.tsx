@@ -35,7 +35,7 @@ export function ThemePickerButton() {
         style={{ width: 26, height: 26 }}
         onClick={() => setOpen((value) => !value)}
       />
-      {open && <TitlePopupList anchor={ref} onClose={() => setOpen(false)} label="Themes" entries={entries} />}
+      {open && <TitlePopupList anchor={ref} onClose={() => setOpen(false)} label="Themes" entries={entries} pointerRows />}
     </>
   )
 }

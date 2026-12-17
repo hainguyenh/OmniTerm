@@ -3,7 +3,7 @@
 //!
 //! - `--omniterm-claude-statusline --profile <dir>`: Claude Code's status line. Keeps the
 //!   `rate_limits` it is handed, then prints the status line the profile had before (run with the
-//!   same input) or a short quota line of its own, and keeps that text per conversation for the
+//!   same input) and keeps a fallback only for the
 //!   pane footer (statusline_store.rs).
 //! - `--omniterm-claude-guard --profile <dir>`: a `PreToolUse` hook on the sub-agent tool. Denies a
 //!   new sub-agent while a window is at its Agent Quota limit, unless the hook runs under an agent
@@ -106,20 +106,20 @@ pub(crate) fn statusline_output(
         let _ = write_atomic(&usage, &record.to_string());
     }
     let context = doc.as_ref().and_then(context_pct);
-    let output = chained_command(profile)
+    let previous = chained_command(profile)
         .and_then(|command| chain(&command, input))
-        .filter(|output| !output.trim().is_empty())
-        .unwrap_or_else(|| {
-            // Before the session's first reply the input has no rate limits: the line shows what
-            // the profile reported last, as long as one of its windows still holds.
-            let reading = std::fs::read_to_string(&usage)
-                .ok()
-                .and_then(|raw| last_usage_record(&raw, now));
-            format!("{}\n", status_text(reading.as_ref(), context))
-        });
+        .filter(|output| !output.trim().is_empty());
+    let output = previous.clone().unwrap_or_else(|| {
+        // Before the session's first reply the input has no rate limits: the line shows what
+        // the profile reported last, as long as one of its windows still holds.
+        let reading = std::fs::read_to_string(&usage)
+            .ok()
+            .and_then(|raw| last_usage_record(&raw, now));
+        format!("{}\n", status_text(reading.as_ref(), context))
+    });
     // The pane footer shows this text; a failed write only leaves the footer on the quota.
     let _ = store_statusline(profile, doc.as_ref(), &output, context, now);
-    output
+    previous.unwrap_or_default()
 }
 
 /// The settings file of the app that installed the bridge, as `bridge.json` records it.
@@ -263,7 +263,7 @@ pub fn run_statusline_mode(args: &[String]) -> i32 {
     let input = read_stdin();
     let output = match profile_arg(args) {
         Some(profile) => statusline_output(&profile, &input, now_ms(), &run_chain),
-        None => format!("{}\n", status_text(None, None)),
+        None => String::new(),
     };
     print_status(&output)
 }

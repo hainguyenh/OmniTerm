@@ -74,11 +74,62 @@
 .stacked > .label {
   padding-top: 0;
 }
-.row:not(.stacked) > .label::after {
+.row:not(.stacked) > .label::after,
+.row:not(.stacked) > .labelWithHelp > .label::after {
   content: ":";
 }
-:lang(fr) .row:not(.stacked) > .label::after {
+:lang(fr) .row:not(.stacked) > .label::after,
+:lang(fr) .row:not(.stacked) > .labelWithHelp > .label::after {
   content: "\00a0:";
+}
+.labelWithHelp {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: var(--h-field);
+}
+.labelWithHelp > .label {
+  min-width: 0;
+  padding-top: 0;
+}
+.settingHelpTrigger {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--radius-row);
+  padding: 0;
+  background: transparent;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.settingHelpTrigger:hover,
+.settingHelpTrigger[aria-expanded="true"] {
+  color: var(--fg);
+  background: var(--bg-hover);
+}
+.settingHelpTrigger:focus-visible {
+  outline: 1px solid var(--focus-ring, var(--accent));
+  outline-offset: 1px;
+}
+.settingHelpPopup {
+  z-index: var(--z-tooltip);
+  width: min(40ch, calc(100vw - 32px));
+  box-sizing: border-box;
+  border: 1px solid var(--border-tooltip, var(--border-popup));
+  border-radius: var(--radius-tooltip, 6px);
+  background: var(--bg-tooltip);
+  color: var(--fg-tooltip);
+  box-shadow: var(--shadow-tooltip);
+  font-size: var(--fs-ui);
+  line-height: 1.4;
+}
+.settingHelpText {
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
 }
 .control {
   display: flex;
@@ -133,6 +184,9 @@
 @container settings-content (max-width: 480px) {
   .label {
     white-space: normal;
+  }
+  .labelWithHelp > .label {
+    overflow-wrap: anywhere;
   }
 }
 

@@ -138,6 +138,7 @@
 .table tbody tr:hover {
   background: var(--bg-tree-hover);
 }
+.table th.center,
 .center {
   text-align: center;
 }

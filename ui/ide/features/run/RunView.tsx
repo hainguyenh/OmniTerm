@@ -1,3 +1,4 @@
+import { requestProcessStop } from "@/platform/confirmProcessStop";
 import { useEffect, useMemo, useState } from "react";
 import type { RunConfig } from "@/platform/ipc";
 import type { RunTargetValid } from "@/platform/remoteSettings";
@@ -199,7 +200,7 @@ export function SessionPanel({
           title={session.status === "stopping" ? tx`Stopping… (click to kill)` : "Stop"}
           tone={running || onStop ? "danger" : "default"}
           disabled={!running && !onStop}
-          onClick={onStop ?? (() => void stopSession(session.id))}
+          onClick={() => void requestProcessStop(session.config.name, onStop ?? (() => stopSession(session.id)))}
         />
         {isUpdatable(session.config) && (
           <IconButton

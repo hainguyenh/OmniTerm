@@ -153,6 +153,8 @@ export const commands = {
 	agentRegistryRemove: (id: string) => typedError<null, IdeError>(__TAURI_INVOKE("agent_registry_remove", { id })),
 	/**  Lists configured and discovered MCP servers across User, Workspace, Plugin, and Built-In scopes. */
 	agentMcpList: () => typedError<McpServer[], IdeError>(__TAURI_INVOKE("agent_mcp_list")),
+	/**  Lists global MCP names and disabled flags for the task's verified agent profile. */
+	agentGlobalMcp: (task: string) => typedError<GlobalMcpServer[] | null, IdeError>(__TAURI_INVOKE("agent_global_mcp", { task })),
 	/**  Creates or updates a User or Workspace MCP server and returns the updated list. */
 	agentMcpSave: (input: McpServerInput) => typedError<McpServer[], IdeError>(__TAURI_INVOKE("agent_mcp_save", { input })),
 	/**  Enables or disables an MCP server and returns the updated list. */
@@ -168,7 +170,9 @@ export const commands = {
 	agentCommands: (provider: string, task: string | null) => typedError<AgentCommand[], IdeError>(__TAURI_INVOKE("agent_commands", { provider, task })),
 	/**  Entries of `task`'s conversation, or of its subagent `subagent`'s. */
 	agentEntries: (task: string, subagent: string | null) => typedError<AgentEntry[], IdeError>(__TAURI_INVOKE("agent_entries", { task, subagent })),
-	agentCreate: (request: NewAgentTask) => typedError<AgentTask, IdeError>(__TAURI_INVOKE("agent_create", { request })),
+	listAgentChatProfiles: () => typedError<AgentChatProfile[], IdeError>(__TAURI_INVOKE("list_agent_chat_profiles")),
+	createClaudeProfile: (name: string, sourceId: string | null, sourceBindingKey: string | null) => typedError<AgentChatProfile, IdeError>(__TAURI_INVOKE("create_claude_profile", { name, sourceId, sourceBindingKey })),
+	agentCreate: (request: NewAgentTask, profileId: string | null, profileBindingKey: string | null) => typedError<AgentTask, IdeError>(__TAURI_INVOKE("agent_create", { request, profileId, profileBindingKey })),
 	/**  Sessions on this machine that no task holds yet, newest first (#312). */
 	agentExternalSessions: () => typedError<ExternalSession[], IdeError>(__TAURI_INVOKE("agent_external_sessions")),
 	/**
@@ -176,12 +180,14 @@ export const commands = {
 	 *  With `config_dir` (a Claude configuration directory) the task runs under that account.
 	 */
 	agentImportSession: (provider: string, sessionId: string, configDir: string | null) => typedError<AgentTask, IdeError>(__TAURI_INVOKE("agent_import_session", { provider, sessionId, configDir })),
-	/**  Sends a message; while the agent works it is queued, or with `now` it interrupts the turn. */
+	/**  Sends a message; while the agent works, steer if requested and supported, else queue. */
 	agentPrompt: (task: string, prompt: AgentPrompt, now: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("agent_prompt", { task, prompt, now })),
 	/**  Drops a queued message and returns it (to edit it). */
 	agentUnqueue: (task: string, queued: string) => typedError<AgentQueued, IdeError>(__TAURI_INVOKE("agent_unqueue", { task, queued })),
-	/**  Sends a queued message now, interrupting the current turn. */
+	/**  Steer a queued message into the current turn without an interrupt. */
 	agentSendQueuedNow: (task: string, queued: string) => typedError<null, IdeError>(__TAURI_INVOKE("agent_send_queued_now", { task, queued })),
+	/**  Suspend or resume a session’s owned processes and queued prompts. */
+	agentSetPaused: (task: string, paused: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("agent_set_paused", { task, paused })),
 	/**  Changes a session setting (model, mode, thinking effort…). */
 	agentSetConfig: (task: string, option: string, value: string) => typedError<null, IdeError>(__TAURI_INVOKE("agent_set_config", { task, option, value })),
 	/**  Copies the task's conversation into a new task, up to its first `turns` turns (all when `None`). */
@@ -201,6 +207,10 @@ export const commands = {
 	agentCancel: (task: string, subagent: string | null) => typedError<null, IdeError>(__TAURI_INVOKE("agent_cancel", { task, subagent })),
 	/**  Stops one of the task's background tasks. */
 	agentStopBackground: (task: string, background: string) => typedError<null, IdeError>(__TAURI_INVOKE("agent_stop_background", { task, background })),
+	/**  Stop only the selected live subagent. */
+	agentStopSubagent: (task: string, subagent: string) => typedError<null, IdeError>(__TAURI_INVOKE("agent_stop_subagent", { task, subagent })),
+	/**  Send directly to a live child session. */
+	agentMessageSubagent: (task: string, subagent: string, message: string) => typedError<null, IdeError>(__TAURI_INVOKE("agent_message_subagent", { task, subagent, message })),
 	/**  Answers a permission request; `option: null` cancels it. */
 	agentRespond: (task: string, permission: number, option: string | null) => typedError<null, IdeError>(__TAURI_INVOKE("agent_respond", { task, permission, option })),
 	agentArchive: (task: string) => typedError<null, IdeError>(__TAURI_INVOKE("agent_archive", { task })),
@@ -225,6 +235,7 @@ export const commands = {
 	notebookRestart: (id: string) => typedError<NotebookSnapshot, IdeError>(__TAURI_INVOKE("notebook_restart", { id })),
 	fsReadDir: (path: string) => typedError<FileEntry[], IdeError>(__TAURI_INVOKE("fs_read_dir", { path })),
 	fsEntryKind: (path: string) => typedError<EntryKind, IdeError>(__TAURI_INVOKE("fs_entry_kind", { path })),
+	fsResolveAgentPath: (task: string, cwd: string, path: string) => typedError<[IpcPath, EntryKind] | null, IdeError>(__TAURI_INVOKE("fs_resolve_agent_path", { task, cwd, path })),
 	/**  Size and text/binary classification, from the file's head only. */
 	fsProbe: (path: string) => typedError<FileProbe, IdeError>(__TAURI_INVOKE("fs_probe", { path })),
 	/**  Up to `len` bytes from `offset` (capped per call), base64-encoded. */
@@ -405,6 +416,7 @@ export const commands = {
 	/**  Spring Web mapping sources for the request-path index of Search Everywhere. */
 	springRouteSources: () => typedError<RouteSource[], IdeError>(__TAURI_INVOKE("spring_route_sources")),
 	findFiles: (query: string, limit: number) => typedError<FileMatch[], IdeError>(__TAURI_INVOKE("find_files", { query, limit })),
+	findFileReferences: (root: IpcPath, task: string | null, query: string, request: RequestId) => typedError<[FileMatch[], boolean], IdeError>(__TAURI_INVOKE("find_file_references", { root, task, query, request })),
 	findFilesNamed: (name: string) => typedError<IpcPath[], IdeError>(__TAURI_INVOKE("find_files_named", { name })),
 	/**  Files in ignored folders matching `query` (Search Everywhere, "Include non-project items"). */
 	findIgnoredFiles: (query: string, limit: number) => typedError<FileMatch[], IdeError>(__TAURI_INVOKE("find_ignored_files", { query, limit })),
@@ -1587,6 +1599,9 @@ export type AgentBackgroundTask = {
 	/**  What it is, as the agent names it (`local_bash`, `local_agent`, `monitor`…). */
 	kind: string,
 	description: string,
+	toolUseId?: string | null,
+	command?: string | null,
+	output?: string | null,
 	/**  When the client first saw it (ms since the epoch). */
 	startedMs: number | null,
 };
@@ -1615,6 +1630,15 @@ export type AgentChange = {
 	kind: ChangeKind,
 	added: number,
 	removed: number,
+};
+
+/**  A named local configuration that the native wrapper can select; never a filesystem path. */
+export type AgentChatProfile = {
+	agent: string,
+	profileId: string,
+	/**  Proof that a named profile still identifies the same registered directory. */
+	profileBindingKey: string,
+	displayName: string,
 };
 
 export type AgentCommand = {
@@ -1664,6 +1688,16 @@ export type AgentConfigVia =
 "mode" | 
 /**  `session/set_model` (agents that report `models` instead of a model config option). */
 "model";
+
+export type AgentContext = {
+	model?: string | null,
+	autoCompactWindow?: number | null,
+	autoCompactThreshold?: number | null,
+	isAutoCompactEnabled?: boolean | null,
+	buffer?: number | null,
+	deferred?: { [key in string]: number } | null,
+	details?: { [key in string]: { [key in string]: number } } | null,
+};
 
 export type AgentCost = {
 	amount: number | null,
@@ -1726,8 +1760,10 @@ export type AgentEvent =
  *  `from` UTF-16 units of its text when the previous event for it was sent.
  */
 { type: "append"; task: string; subagent: string | null; index: number; from: number; text: string } | 
-/**  An agent reported the usage limits of its account (shared by every task of `provider`). */
-{ type: "limits"; provider: string; limits: AgentLimit[] } | 
+/**  Account limits from this task's session. Other tasks can use another profile. */
+{ type: "limits"; task: string; provider: string; limits: AgentLimit[] } |
+/**  A successful final turn, never an idle snapshot, cancellation or rejection. */
+{ type: "turnCompleted"; task: string } |
 /**  The installed or configured agent providers changed. */
 { type: "providers" };
 
@@ -1796,10 +1832,7 @@ export type AgentPlanItem = {
 	status: string,
 };
 
-/**
- *  What an agent says about itself when it starts (`initialize` only: no session, so no
- *  MCP servers, hooks or sign-in run).
- */
+/**  What an agent reports without opening a session or a turn. */
 export type AgentProbe = {
 	provider: string,
 	/**  The agent's own name and version, when it reports them. */
@@ -1810,6 +1843,10 @@ export type AgentProbe = {
 	capabilities: AgentCapabilities,
 	/**  Ways to sign in it offers. */
 	authMethods: string[],
+	/**  Select choices reported by this default launch, never inferred from another profile. */
+	draftConfig: AgentConfigOption[],
+	draftThoughtLevels: { [key in string]: AgentConfigOption[] },
+	defaultProfileVerified: boolean,
 	/**  Why it could not be started. */
 	error: string | null,
 };
@@ -1867,6 +1904,8 @@ export type AgentQuestionOption = {
 export type AgentQueued = {
 	id: string,
 	prompt: AgentPrompt,
+	/**  Never auto-send a message whose previous delivery was not confirmed. */
+	deliveryUncertain?: boolean,
 };
 
 export type AgentRegistry = {
@@ -1889,6 +1928,8 @@ export type AgentSettings = AgentSettings_Serialize | AgentSettings_Deserialize;
 
 /**  Settings › Agents: what the conversation shows and how messages are sent. */
 export type AgentSettings_Deserialize = {
+	transcriptView?: TranscriptView,
+	fullWidth?: boolean,
 	/**  Context window use. */
 	showContextUsage?: boolean,
 	/**  Time the agent spent on the task. */
@@ -1922,6 +1963,8 @@ export type AgentSettings_Deserialize = {
 
 /**  Settings › Agents: what the conversation shows and how messages are sent. */
 export type AgentSettings_Serialize = {
+	transcriptView: TranscriptView,
+	fullWidth: boolean,
 	/**  Context window use. */
 	showContextUsage: boolean,
 	/**  Time the agent spent on the task. */
@@ -1984,6 +2027,10 @@ export type AgentTask = {
 	title: string,
 	/**  [`AgentProvider::id`]. */
 	provider: string,
+	/**  Named configuration, null for a known default, or absent when account identity is unknown. */
+	profileId?: string | null,
+	/**  Named directory proof, null for a known default, or absent when unknown. */
+	profileBindingKey?: string | null,
 	/**  Model the task runs on (its `model` setting), when known. */
 	model: string | null,
 	status: AgentStatus,
@@ -2005,12 +2052,23 @@ export type AgentTask = {
 	 *  user's choices applied.
 	 */
 	config: AgentConfigOption[],
+	/**  Names supplied at session start or load, not a report of connection health. */
+	sessionMcpServers?: string[] | null,
 	/**  Slash commands the agent offers. */
 	commands: AgentCommand[],
 	/**  Context window use, when the agent reports it. */
 	usage: AgentUsage | null,
 	/**  Messages waiting for the current turn to end, oldest first. */
 	queue: AgentQueued[],
+	/**  Hold new and queued prompts without ending this session. */
+	paused?: boolean,
+	/**
+	 *  "quota" for an automatic hold, "quotaWhileSuspended" if a usage update arrived
+	 *  during a manual freeze, "resumeNeeded" after a partial release. Absent for a purely manual hold.
+	 */
+	pauseReason?: string | null,
+	/**  A live exhausted window has no reported reset; wait for a fresh reading. */
+	quotaBlocked?: boolean,
 	capabilities?: AgentCapabilities,
 	/**  When a [`AgentStatus::Limited`] task's limit resets (ms since the epoch), if the agent said. */
 	resetsMs?: number | null,
@@ -2031,7 +2089,11 @@ export type AgentToolDiff = {
 
 export type AgentToolStatus = "pending" | "running" | "completed" | "failed";
 
+export type TranscriptView = "normal" | "focus" | "thinking" | "verbose";
+
 export type AgentUsage = {
+	context?: AgentContext | null,
+	breakdown?: { [key in string]: number } | null,
 	/**  Tokens in the context window. */
 	used: number,
 	/**  Size of the context window. */
@@ -4813,6 +4875,11 @@ export type GitSettings = {
 	cliStatus?: boolean,
 };
 
+export type GlobalMcpServer = {
+	name: string,
+	disabled: boolean,
+};
+
 export type GoBuildTags = {
 	/**  Empty values inherit the selected toolchain's defaults. */
 	os?: string,
@@ -5177,7 +5244,7 @@ uiMode: string | null } |
 /**  The UI may stop it with `cancel_task(id)` (see [`crate::task`]). */
 cancellable: boolean } | 
 /**  Project indexing state changed (dumb mode on/off). */
-{ type: "indexState"; indexing: boolean; files: number; symbols: number } | 
+{ type: "indexState"; indexing: boolean; files: number; symbols: number; task: TaskId | null } |
 /**  Git status / branch information should be refreshed. */
 { type: "vcsChanged"; root: IpcPath } | { type: "languageServer"; server: ServerId; name: string; status: ServerStatus; message: string | null } | 
 /**  A running server lacks a capability; the UI offers the managed tool as a replacement. */
@@ -5290,11 +5357,13 @@ export type IndexEntry = {
 
 /**
  *  The project index: which files' symbols it extracts and when its first scan
- *  starts. Read when a project opens; a change applies after reopening it.
+ *  starts. Exclusion edits also reach the open index.
  */
 export type IndexSettings = {
 	/**  Off: nothing is scanned or persisted, and Go to File / Go to Symbol find nothing. */
 	enabled?: boolean,
+	/**  Extra globs skipped by the index and normal project searches, not hidden in the file tree. */
+	exclude?: string[],
 	/**
 	 *  Language ids whose symbols are extracted; other files are still listed by
 	 *  name. [`ALL_SYMBOL_LANGUAGES`] (`"*"`) extracts every language's.
@@ -6137,6 +6206,8 @@ export type ManifestDependency = {
 export type MarkdownSettings = {
 	/**  Preview (and notebook Markdown cell) font size in px; unset follows the editor font size. */
 	previewFontSize?: number | null,
+	/**  Use the bundled Markdown Explorer reader rather than the standard preview. */
+	explorerPreview?: boolean,
 };
 
 /**  A marketplace entry with what is installed. */

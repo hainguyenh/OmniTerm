@@ -6,10 +6,12 @@
 import { useTabs } from '../../ide/editor/core/controller'
 import { registerAction } from '../../ide/platform/actions'
 import { clearContext, setContext } from '../../ide/platform/context'
-import { notifications, registerMenuSlotItem } from '../../ide/workbench/contributions'
+import { notifications, registerEditorKind, registerMenuSlotItem } from '../../ide/workbench/contributions'
 import { getPanePresence, subscribePanePresence } from '../../utils/agentPresenceStore'
 
 import { askInterruptToSwitch } from './ChatHandoverPrompt'
+import { ChatWaitingEditor } from './ChatWaitingEditor'
+import { closeWaitingChat, openWaitingChat, WAITING_KIND } from './chatWaitingInput'
 import { showTaskTab, switchToChat, switchToTerminal, type HandoverResult } from './chatHandover'
 import { chatPanes, paneShowingTask, paneViewMode, subscribeChatViewLinks } from './chatViewLinks'
 import { setAgentViewMode, type AgentViewMode } from './chatViewMode'
@@ -37,16 +39,25 @@ function toggleTarget(): { tabId: string; to: AgentViewMode } | null {
 
 const NOTICE: Record<Exclude<HandoverResult, { ok: true }>['reason'], { title: string; body: string }> = {
   'busy': { title: 'Claude is working', body: 'Switch once the current turn has finished.' },
-  'no-session': { title: 'No Claude session to show yet', body: 'Send Claude a first message in the terminal, then show the chat.' },
+  'no-session': { title: 'No linked Claude session', body: 'This chat is no longer linked to a terminal session.' },
   'unsupported': { title: 'No chat for this pane', body: 'Only a local pane running Claude Code can be shown as a chat.' },
   'error': { title: 'Could not switch the pane', body: 'The pane keeps its terminal.' },
 }
 
-function report(result: HandoverResult, tabId: string, to: AgentViewMode): void {
+async function report(result: HandoverResult, tabId: string, to: AgentViewMode, pane?: string): Promise<void> {
   if (result.ok) {
     setAgentViewMode('claude', to)
     if (to === 'terminal') showSessionTab(tabId)
+    else await closeWaitingChat(tabId)
     return
+  }
+  if (to === 'chat' && result.reason === 'no-session' && !result.message && pane) {
+    try {
+      await openWaitingChat(tabId, pane)
+      return
+    } catch {
+      result = { ok: false, reason: 'error', message: 'The waiting chat could not be opened. The terminal is unchanged.' }
+    }
   }
   const notice = NOTICE[result.reason]
   notifications().notify({
@@ -63,15 +74,16 @@ async function toggleAgentChat(): Promise<void> {
   const target = toggleTarget()
   if (!target) return
   if (target.to === 'terminal') {
-    report(await switchToTerminal(target.tabId), target.tabId, 'terminal')
+    await report(await switchToTerminal(target.tabId), target.tabId, 'terminal')
     return
   }
+  const pane = useTabs.getState().activePane
   let result = await switchToChat(target.tabId)
   if (!result.ok && result.reason === 'busy' && !result.message) {
     if ((await askInterruptToSwitch()) !== 'interrupt') return
     result = await switchToChat(target.tabId, { interrupt: true })
   }
-  report(result, target.tabId, 'chat')
+  await report(result, target.tabId, 'chat', pane)
 }
 
 function syncContext(): void {
@@ -125,6 +137,14 @@ function reopenRestoredChats(): () => void {
 export function registerChatViewActions(): () => void {
   syncContext()
   const disposers = [
+    registerEditorKind({
+      kind: WAITING_KIND,
+      component: ChatWaitingEditor,
+      title: () => 'Claude Chat',
+      icon: () => 'agent-claude',
+      standalone: true,
+      restorable: false,
+    }),
     registerMenuSlotItem('editor.title', {
       action: TOGGLE_AGENT_CHAT,
       label: 'Show Chat',

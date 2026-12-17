@@ -5,7 +5,6 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   padding: 24px 24px 12vh;
   background: var(--bg-editor);
   color: var(--fg);
@@ -13,6 +12,8 @@
 .inner {
   /* The same width as a running session's composer and conversation. */
   width: min(var(--agent-conversation-width), 100%);
+  margin-block: auto;
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -26,7 +27,7 @@
   text-wrap: balance;
 }
 
-/* Under the box: the project and where the agent works. */
+/* Above the box: the project and where the agent works. */
 .where {
   display: flex;
   flex-wrap: wrap;
@@ -35,14 +36,12 @@
   padding: 0 2px;
   font-size: var(--fs-small);
 }
-/* The current branch, read-only: same height and colour as the pickers beside it. */
-.branch {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: var(--h-control);
-  padding: 0 6px;
-  color: var(--fg-secondary);
+.basePicker {
+  max-width: min(48%, 32ch);
+  min-width: 0;
+}
+.isolation {
+  margin-left: 8px;
 }
 .project {
   margin-right: 6px;
@@ -63,14 +62,14 @@
 }
 
 .docked {
-  justify-content: flex-end;
   padding: 16px 12px 12px;
 }
 .docked .inner {
+  margin-block-end: 0;
   gap: 8px;
 }
 .docked .where {
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   min-width: 0;
   gap: 6px;
 }
@@ -84,23 +83,28 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.docked .branch,
 .docked .basePicker {
-  order: 1;
-  flex: 1 1 0;
+  flex: 1 1 64px;
   min-width: 0;
   padding: 0;
 }
 .docked .isolation {
-  order: 2;
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 45%;
+  flex: none;
   margin-left: auto;
 }
-.branchName {
+
+/* Keep the latest profile's two rings below the prompt, away from Send. */
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.status:empty {
+  display: none;
+}
+.status > p {
+  flex: 1 1 12rem;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }

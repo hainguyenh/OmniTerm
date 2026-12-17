@@ -115,10 +115,11 @@ describe('SessionsPanel', () => {
     expect(view.container.querySelector('[data-agent-highlight]')).not.toBeNull()
   })
 
-  it('filters to AI agents and shows the empty state', () => {
+  it('filters to AI agents without adding an empty label', () => {
     setup()
     fireEvent.click(screen.getByRole('button', { name: 'AI agents' }))
-    expect(screen.getByText('No open sessions.')).toBeTruthy()
+    expect(screen.queryByText(/no (?:open )?sessions?/i)).toBeNull()
+    expect(screen.queryByText('pwsh')).toBeNull()
   })
 
   it('starts an agent in the chosen project from the quick start popup', () => {
@@ -165,7 +166,7 @@ describe('SessionsPanel', () => {
     expect(onStart).toHaveBeenCalledWith(expect.objectContaining({ cwd: 'D:/work/app' }), null)
   })
 
-  it('says where an unfolded project without sessions is and starts one from it', () => {
+  it('retains empty projects without labels, accents only populated folders, and launches a terminal', () => {
     const onStart = vi.fn()
     const two = { id: 'w1', name: 'Work', folders: [{ path: 'D:/work/app' }, { path: 'D:/work/lib' }, { path: 'D:/work/off', disabled: true }] } as unknown as Workspace
     useWorkspaceStore.setState({ workspaces: [two], selection: 'w1', scope: 'workspace' })
@@ -182,9 +183,20 @@ describe('SessionsPanel', () => {
         onResume={vi.fn()}
       />,
     )
-    const empty = screen.getAllByTestId('session-group-empty')
-    expect(empty).toHaveLength(1) // the disabled project is not listed empty
-    expect(empty[0]!.textContent).toContain('No sessions · D:/work/lib')
+    expect(screen.getAllByTestId('session-group')).toHaveLength(2)
+    expect(screen.queryByText('off')).toBeNull()
+    expect(screen.queryByText(/no (?:open )?sessions?/i)).toBeNull()
+    const empty = screen.getByText('lib').closest('button')?.querySelector('.lucide-folder')
+    expect(empty?.classList.contains('text-theme-dim')).toBe(true)
+    expect(screen.queryByTestId('session-group-empty')).toBeNull()
+    const folder = screen.getByText('app').closest('button')?.querySelector('.lucide-folder')
+    expect(folder?.classList.contains('text-theme-accent')).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'New session' }))
+    expect(screen.getByRole('button', { name: 'Project' })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.queryByRole('option', { name: /off/ })).toBeNull()
+    const search = screen.getByRole('combobox', { name: 'Search projects' })
+    fireEvent.change(search, { target: { value: 'lib' } })
+    fireEvent.keyDown(search, { key: 'Enter' })
     fireEvent.click(screen.getByRole('button', { name: 'Terminal' }))
     expect(onStart).toHaveBeenCalledWith(expect.objectContaining({ cwd: 'D:/work/lib' }), null)
   })

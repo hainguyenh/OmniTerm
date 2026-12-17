@@ -63,7 +63,7 @@ export default function AlwaysAwakeModal({
           panel to stretch the full viewport. A style attribute cannot be purged. */}
       <div
         className="bg-theme-popup rounded-2xl border border-theme-border shadow-2xl overflow-hidden"
-        style={{ width: 'min(24rem, 100%)' }}
+        style={{ width: '28.8rem', maxWidth: '100%' }}
       >
         <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-theme-border">
           <div className="flex items-start gap-3 min-w-0">

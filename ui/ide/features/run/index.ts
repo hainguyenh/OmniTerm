@@ -1,3 +1,4 @@
+import { requestProcessStop } from "@/platform/confirmProcessStop";
 /**
  * Run configurations, the title bar run widget, the Run tool window (console +
  * test runner) and run/debug/stop actions.
@@ -275,7 +276,7 @@ function stopAction(arg?: unknown) {
   if (ctx.toolWindowFocus && ctx.activeToolWindow === "run") {
     const active = running.find((s) => s.id === useRun.getState().activeSession);
     if (active) {
-      void stopSession(active.id);
+      void requestProcessStop(active.config.name, () => stopSession(active.id));
       return;
     }
   }
@@ -283,12 +284,12 @@ function stopAction(arg?: unknown) {
   if (arg === "widget") {
     const compound = compoundTargets(selectedConfig(), running, debug);
     if (compound.length) {
-      compound.forEach((s) => s.stop());
+      void requestProcessStop(selectedConfig()?.name ?? "Compound run", () => compound.forEach((s) => s.stop()));
       return;
     }
     const target = selectedTarget(useRun.getState().selectedId, running, debug);
     if (target) {
-      target.stop();
+      void requestProcessStop(target.name, target.stop);
       return;
     }
   }
@@ -300,34 +301,37 @@ function stopAction(arg?: unknown) {
       run: () => void stopSession(s.id),
     })),
     ...menuGroupItems("stopProcess", { paths: [] }),
-  ].filter((i): i is MenuItem & { run: () => void } => "run" in i && !!i.run);
+  ].filter((i): i is Extract<MenuItem, { kind?: "item" }> & { run: () => void } => "run" in i && !!i.run);
   // A Debug launch has no Run process: with nothing else to stop, the title-bar Stop reaches
   // the debug session itself (the Debug window need not be focused).
   if (items.length === 0) {
     if (debug.length === 0) return;
     if (debug.length === 1) {
-      debug[0]!.stop();
+      const target = debug[0]!;
+      void requestProcessStop(target.name, target.stop);
       return;
     }
     const anchor = document.querySelector("[data-run-chooser]")?.getBoundingClientRect();
     const at = anchor ? { x: anchor.left, y: anchor.bottom + 4 } : { x: window.innerWidth / 2 - 120, y: 44 };
     showContextMenu(at, [
       { kind: "header", label: "Stop Process" },
-      ...debug.map((s): MenuItem => ({ label: s.name, verbatim: true, icon: "debug", run: () => s.stop() })),
+      ...debug.map((s): MenuItem => ({ label: s.name, verbatim: true, icon: "debug", run: () => void requestProcessStop(s.name, s.stop) })),
     ]);
     return;
   }
   if (items.length === 1) {
-    items[0]!.run();
+    const item = items[0]!;
+    void requestProcessStop(item.label, item.run);
     return;
   }
   const anchor = document.querySelector("[data-run-chooser]")?.getBoundingClientRect();
   const at = anchor ? { x: anchor.left, y: anchor.bottom + 4 } : { x: window.innerWidth / 2 - 120, y: 44 };
   showContextMenu(at, [
     { kind: "header", label: "Stop Process" },
-    ...items,
+    ...items.map((item) => ({ ...item, run: () => void requestProcessStop(item.label, item.run) })),
     { kind: "separator" },
-    { label: "Stop All", icon: "stop", danger: true, run: () => items.forEach((i) => i.run()) },
+    { label: "Stop All", icon: "stop", danger: true, run: () =>
+      void requestProcessStop(items.map((item) => item.label).join(", "), () => items.forEach((i) => i.run())) },
   ]);
 }
 
@@ -510,8 +514,8 @@ export function activate(): () => void {
         run: async ({ arg }) => {
           if (typeof arg !== "number") return;
           const session = useRun.getState().sessions.find((s) => s.runId === arg);
-          if (session) await stopSession(session.id);
-          else await call(commands.runStop(arg));
+          await requestProcessStop(session?.config.name ?? String(arg), () =>
+            session ? stopSession(session.id) : call(commands.runStop(arg)));
         },
       },
       {

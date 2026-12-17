@@ -11,6 +11,7 @@ import type {
   AgentUsage,
 } from "@/bindings";
 import { tx } from "@/platform/i18n";
+import { contextWindow } from "./wrapperUsage";
 
 export interface FileRef {
   /** Absolute path (in the task's directory). */
@@ -33,14 +34,19 @@ export type MessageToken = { kind: "text" | "file" | "command"; value: string };
  * A message's text split into plain runs, `@file` references and `/command` skills. A
  * command is a `/word` at the start or after whitespace; a reference likewise after `@`.
  */
-export function messageTokens(text: string): MessageToken[] {
+export function messageTokens(text: string, selected?: readonly FileRef[]): MessageToken[] {
   const out: MessageToken[] = [];
   let last = 0;
-  for (const match of text.matchAll(/(^|\s)([@/][^\s@]+)/g)) {
+  for (const match of text.matchAll(/(^|\s)(@"[^"\r\n]+"(?::\d+(?:-\d+)?)?|[@/][^\s@]+)/g)) {
     const token = match[2]!;
     const start = match.index! + match[1]!.length;
     const command = /^\/[A-Za-z][\w:.-]*$/.test(token);
     if (token.startsWith("/") && !command) continue;
+    // Unaccepted file queries are plain text, not indivisible tags.
+    if (!command && selected && !selected.some(({ rel }) => {
+      const mention = mentionOf(rel);
+      return token === mention || (token.startsWith(mention + ":") && /^:\d+(?:-\d+)?$/.test(token.slice(mention.length)));
+    })) continue;
     if (start > last) out.push({ kind: "text", value: text.slice(last, start) });
     out.push({ kind: command ? "command" : "file", value: token });
     last = start + token.length;
@@ -56,8 +62,10 @@ export type Completion =
 /** The `@file` or `/command` being typed at `caret`, if any; both may follow other text. */
 export function completionAt(text: string, caret: number): Completion | null {
   const before = text.slice(0, caret);
+  const quoted = /(^|\s)@"([^"\r\n]*)$/.exec(before);
+  if (quoted) return { kind: "file", query: quoted[2]!, from: caret - quoted[2]!.length - 2, to: caret };
   const word = /(^|\s)([@/])([^\s@]*)$/.exec(before);
-  if (!word) return null;
+  if (!word || word[3]!.includes('"')) return null;
   const from = caret - word[3]!.length - 1;
   return { kind: word[2] === "/" ? "command" : "file", query: word[3]!, from, to: caret };
 }
@@ -138,15 +146,17 @@ export function mergeMatches(
 
 /** `@rel` with a line range suffix when given ("@src/a.rs:10-20"). */
 export function mentionOf(rel: string, lines?: { from: number; to: number }): string {
-  if (!lines) return `@${rel}`;
-  return lines.from === lines.to ? `@${rel}:${lines.from}` : `@${rel}:${lines.from}-${lines.to}`;
+  const base = /[\s@]/.test(rel) && !rel.includes('"') ? `@"${rel}"` : `@${rel}`;
+  if (!lines) return base;
+  return lines.from === lines.to ? `${base}:${lines.from}` : `${base}:${lines.from}-${lines.to}`;
 }
 
 /** The prompt to send: files still mentioned in the text (each once), and the images. */
 export function toPrompt(draft: ComposerDraft): AgentPrompt {
   const seen = new Set<string>();
   const files = draft.files.filter((f) => {
-    if (seen.has(f.path) || !new RegExp(`@${escapeRe(f.rel)}(?![\\w./-])|@${escapeRe(f.rel)}:`).test(draft.text))
+    const mention = escapeRe(mentionOf(f.rel));
+    if (seen.has(f.path) || !new RegExp(`(?:^|\\s)${mention}(?::[0-9]+(?:-[0-9]+)?)?(?=$|\\s|[,;!?)}\\]])`).test(draft.text))
       return false;
     seen.add(f.path);
     return true;
@@ -194,7 +204,8 @@ export function modeIcon(mode: string): string {
   if (m.includes("bypass") || m === "yolo" || m.includes("fullaccess") || m === "dangerous") return "unlock";
   if (m.includes("readonly") || m === "ask" || m === "chat") return "eye";
   if (m.includes("edit") || m === "code") return "edit";
-  if (m === "auto" || m === "agent" || m.includes("autopilot")) return "run";
+  if (m === "auto") return "agent-auto";
+  if (m === "agent" || m.includes("autopilot")) return "run";
   return "lock";
 }
 
@@ -229,8 +240,9 @@ export function retryParts(r: AgentRetry, now: number): { attempt: string; wait:
 }
 
 export function usageLabel(u: AgentUsage): { short: string; detail: string } {
-  const pct = Math.min(100, Math.round((u.used / u.size) * 100));
-  return { short: `${pct}%`, detail: tx`${tokens(u.used)} / ${tokens(u.size)} tokens` };
+  const size = contextWindow(u);
+  const pct = Math.min(100, Math.round((u.used / size) * 100));
+  return { short: `${pct}%`, detail: tx`${tokens(u.used)} / ${tokens(size)} tokens` };
 }
 
 /** The usage-limit windows agents report, by the name they give them; others show that name. */

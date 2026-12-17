@@ -6,6 +6,8 @@ import type { SessionStatus } from '../../domain'
 export interface SessionInfo {
   id: string
   connId: string
+  /** Remount generation: reconnect can retain both tab and connection IDs. */
+  reconnectKey?: number
   name: string
   connType: string
   /** The workspace the session was opened for (its connection's, else by working folder). */
@@ -32,6 +34,8 @@ export interface SessionBridgeApi {
   killSession(id: string, sessionAlreadyClosed?: boolean): void
   /** Starts a new shell in the same working folder and workspace as `id`. */
   newSessionLike(id: string): void
+  /** Starts an exact local shell from the focused-session snapshot; false on a stale target. */
+  newLocalSessionLike?(id: string, expected: Pick<SessionInfo, 'connId' | 'reconnectKey' | 'cwd' | 'workspaceId'>): boolean
   /** Starts the agent `id` runs, with the same profile, in a new session in the same folder and workspace. */
   duplicateAgent?(id: string): void
   reconnect(id: string): void

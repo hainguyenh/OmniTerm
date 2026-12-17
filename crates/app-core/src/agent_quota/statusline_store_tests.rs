@@ -124,17 +124,17 @@ fn prunes_only_old_records() {
 }
 
 #[test]
-fn the_bridge_stores_what_it_prints_chained_or_its_own() {
+fn the_bridge_keeps_the_fallback_private_and_forwards_the_previous_line() {
     let dir = tempfile::tempdir().expect("temp dir");
     let input = json!({
         "session_id": SESSION,
         "rate_limits": { "five_hour": { "used_percentage": 42.0, "resets_at": 1_790_003_600 } },
     })
     .to_string();
-    let own = statusline_output(dir.path(), &input, NOW, &no_chain);
+    assert!(statusline_output(dir.path(), &input, NOW, &no_chain).is_empty());
     assert_eq!(
         read_statusline(dir.path(), SESSION, NOW).map(|record| record.text),
-        Some(own)
+        Some("5h 42%\n".to_string())
     );
 
     let previous = json!({ "previousStatusLine": { "command": "my-line" } });

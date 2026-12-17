@@ -1,10 +1,11 @@
 /**
  * The Commit tab's project choice in a workspace of several repositories: one radio per
- * project with changes. A commit covers exactly one project; the tree shows only its changes.
+ * project, including clean ones. A commit covers exactly one project; the tree shows only its changes.
  */
 import { useMemo, type ReactNode } from "react";
+import type { FileStatus } from "@/bindings";
 import { tx } from "@/platform/i18n";
-import { changedRepos, commitTarget, groupOf } from "./changes";
+import { commitTarget, groupOf } from "./changes";
 import { setProjectsCollapsed, useCommit } from "./commitStore";
 import { rootOf } from "./model";
 import { ProjectRadioList } from "./ProjectRadioList";
@@ -19,9 +20,9 @@ export function useCommitTarget(): string | null {
   return useMemo(() => commitTarget(status, roots, chosen), [status, roots, chosen]);
 }
 
-/** Changed projects with their change counts, in workspace order. */
+/** Every workspace repository in root order, with its count of visible changes. */
 export function projectChoices(
-  status: Parameters<typeof changedRepos>[0],
+  status: readonly FileStatus[],
   roots: readonly string[],
 ): { repo: string; count: number }[] {
   const counts = new Map<string, number>();
@@ -30,7 +31,7 @@ export function projectChoices(
     const repo = rootOf(f.path, roots);
     if (repo) counts.set(repo, (counts.get(repo) ?? 0) + 1);
   }
-  return changedRepos(status, roots).map((repo) => ({ repo, count: counts.get(repo) ?? 0 }));
+  return roots.map((repo) => ({ repo, count: counts.get(repo) ?? 0 }));
 }
 
 /** Persisted sizes of the project list and the Changes tree below it (one per tool window, not per project). */
@@ -60,10 +61,11 @@ export function CommitProjectPicker({
   const target = useCommitTarget();
   const choices = useMemo(() => projectChoices(status, roots), [status, roots]);
   const counts = useMemo(() => new Map(choices.map(({ repo, count }) => [repo, count])), [choices]);
-  if (!enabled || !target || !choices.length) return <>{children}</>;
+  if (!enabled || choices.length < 2) return <>{children}</>;
   return (
     <ProjectRadioList
-      repos={choices.map(({ repo }) => repo)}
+      repos={roots}
+      isDisabled={(repo) => counts.get(repo) === 0}
       target={target}
       onChoose={(repo) => useCommit.setState({ commitRepo: repo })}
       collapsed={collapsed}

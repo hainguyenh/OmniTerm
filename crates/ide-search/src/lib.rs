@@ -15,13 +15,15 @@ mod line;
 mod mask;
 mod pattern;
 mod query;
+mod references;
 mod replace;
 mod words;
 
 pub use files::{ScopeFile, scope_files};
 pub use ignored::ignored_files;
-pub use mask::FileMask;
+pub use mask::{FileMask, project_exclude_masks};
 pub use pattern::ScopePattern;
+pub use references::references;
 pub use replace::{
     ReplaceEvent, ReplaceHost, ReplacePreview, ReplaceSummary, ReplaceTarget, apply_edits, preserve_case, preview,
     replace_files, replacement_edits,

@@ -34,16 +34,18 @@ export function pushSample(history: readonly Sample[], sample: Sample): Sample[]
 /** Least-squares slope of usage over the last 15 minutes, in percent per minute. */
 export function burnRate(history: readonly Sample[], now: number): number | null {
   const recent = history.filter((sample) => now - sample.at <= BURN_WINDOW_MS)
-  if (recent.length < 2) return null
-  const xs = recent.map((sample) => (sample.at - recent[0].at) / 60_000)
-  const meanX = xs.reduce((sum, x) => sum + x, 0) / xs.length
+  const first = recent[0]
+  if (!first || recent.length < 2) return null
+  const minutesSinceFirst = (sample: Sample) => (sample.at - first.at) / 60_000
+  const meanX = recent.reduce((sum, sample) => sum + minutesSinceFirst(sample), 0) / recent.length
   const meanY = recent.reduce((sum, sample) => sum + sample.usedPct, 0) / recent.length
   let numerator = 0
   let denominator = 0
-  recent.forEach((sample, index) => {
-    numerator += (xs[index] - meanX) * (sample.usedPct - meanY)
-    denominator += (xs[index] - meanX) ** 2
-  })
+  for (const sample of recent) {
+    const dx = minutesSinceFirst(sample) - meanX
+    numerator += dx * (sample.usedPct - meanY)
+    denominator += dx ** 2
+  }
   return denominator === 0 ? null : numerator / denominator
 }
 

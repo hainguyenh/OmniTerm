@@ -231,6 +231,7 @@ export function SelectListbox<V extends string = string>({
         items={filtered}
         getKey={(o) => `${o.section ? "section" : "option"}:${o.value}`}
         isSection={isSection}
+        isOptionDisabled={(o) => !!o.disabled}
         renderSection={(o) => <span className={styles.disabled}>{labelOf(o)}</span>}
         activeIndex={activeIndex}
         onActiveChange={(i) => {
@@ -243,7 +244,7 @@ export function SelectListbox<V extends string = string>({
         aria-label={given(aria["aria-label"])}
         className={clsx(styles.list, listClassName)}
         renderItem={(o) => (
-          <span className={clsx(styles.option, o.disabled && styles.disabled)} aria-disabled={o.disabled || undefined}>
+          <span className={clsx(styles.option, o.disabled && styles.disabled)}>
             <span className={styles.check}>{o.value === value && <Icon name="check" size={12} />}</span>
             {o.icon && <Icon name={o.icon} size={14} />}
             <span className={clsx(styles.optionLabel, o.detail && styles.withDetail)} title={labelOf(o)}>

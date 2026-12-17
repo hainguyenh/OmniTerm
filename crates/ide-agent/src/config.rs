@@ -178,7 +178,33 @@ pub(crate) fn usage_of(update: &Value) -> Option<AgentUsage> {
             currency: c.get("currency")?.as_str().filter(|c| !c.is_empty())?.to_owned(),
         }))
     });
-    Some(AgentUsage { used: tokens("used")?, size: tokens("size").filter(|s| *s > 0)?, cost })
+    let breakdown = update.get("breakdown").and_then(Value::as_object).and_then(|parts| {
+        let values: std::collections::BTreeMap<_, _> = parts
+            .iter()
+            .filter(|(key, _)| !key.trim().is_empty() && key.len() <= 80)
+            .filter_map(|(key, value)| Some((key.clone(), u32::try_from(value.as_u64()?).ok()?)))
+            .take(32)
+            .collect();
+        (!values.is_empty()).then(|| Box::new(values))
+    });
+    let size = tokens("size").filter(|s| *s > 0)?;
+    let context = update.get("context").and_then(|v| {
+        let mut c: crate::AgentContext = serde_json::from_value(v.clone()).ok()?;
+        let valid_name = |s: &str| !s.trim().is_empty() && s.len() <= 180 && !s.chars().any(char::is_control);
+        c.model = c.model.filter(|s| valid_name(s));
+        c.auto_compact_window = c.auto_compact_window.filter(|n| *n > 0 && *n <= size);
+        let window = c.auto_compact_window.unwrap_or(size);
+        c.auto_compact_threshold = c.auto_compact_threshold.filter(|n| *n > 0 && *n <= window);
+        c.buffer = c.buffer.filter(|n| *n > 0 && *n <= window);
+        c.deferred = c.deferred.filter(|m| m.len() <= 32 && m.keys().all(|k| valid_name(k)));
+        c.details = c.details.filter(|m| {
+            m.len() <= 16 && m.iter().all(|(k, items)| {
+                valid_name(k) && items.len() <= 1024 && items.keys().all(|key| valid_name(key))
+            })
+        });
+        Some(Box::new(c))
+    });
+    Some(AgentUsage { context, breakdown, used: tokens("used")?, size, cost })
 }
 
 /// The usage-limit windows a [`crate::LIMITS_UPDATE`] carries; malformed entries are skipped.
@@ -369,6 +395,11 @@ mod tests {
         assert_eq!(cmds[0].hint.as_deref(), Some("what to review"));
         assert_eq!((cmds[1].name.as_str(), cmds[1].hint.as_ref()), ("init", None));
         let u = usage_of(&json!({"used": 1200, "size": 200000, "cost": {"amount": 0.42, "currency": "USD"}})).unwrap();
+        let detail = usage_of(&json!({"used": 10, "size": 20, "breakdown": {"Input": 7, "Other": -1}})).unwrap();
+        let parts = detail.breakdown.unwrap();
+        assert_eq!(parts.len(), 1);
+        assert_eq!(parts["Input"], 7);
+        assert!(u.breakdown.is_none());
         assert_eq!((u.used, u.size), (1200, 200000));
         assert!(usage_of(&json!({"used": 1, "size": 0})).is_none());
     }

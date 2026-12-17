@@ -13,6 +13,18 @@ pub async fn fs_entry_kind(state: State<'_, AppState>, path: PathBuf) -> IdeResu
 
 #[tauri::command]
 #[specta::specta]
+pub async fn fs_resolve_agent_path(
+    window: Window,
+    state: State<'_, AppState>,
+    task: String,
+    cwd: PathBuf,
+    path: PathBuf,
+) -> IdeResult<Option<(ide_core::IpcPath, ide_vfs::EntryKind)>> {
+    fs::resolve_agent_path(&state.host, window.label(), task, cwd, path).await
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn fs_compare_directories(
     window: Window,
     state: State<'_, AppState>,

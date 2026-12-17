@@ -30,6 +30,7 @@ pub(crate) struct ProviderSpec {
     pub command: String,
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
+    pub profile_launch_binding: Option<crate::chat_profiles::LaunchBinding>,
     /// How to sign in when the agent reports it needs authentication.
     pub login_hint: String,
     pub source: AgentSource,
@@ -54,6 +55,7 @@ const BUILTIN: &[(&str, &str, Driver, &[&str], &str)] = &[
         &["npx", "-y", "@agentclientprotocol/codex-acp@2.3.0"],
         "Run `codex login` in a terminal.",
     ),
+    ("agy", "Antigravity", Driver::Acp, &["agy", "acp"], "Run `agy` in a terminal and sign in."),
     ("copilot", "GitHub Copilot", Driver::Acp, &["copilot", "--acp"], "Run `copilot` in a terminal and sign in."),
     ("cursor", "Cursor", Driver::Acp, &["cursor-agent", "acp"], "Run `cursor-agent login` in a terminal."),
     ("opencode", "OpenCode", Driver::Acp, &["opencode", "acp"], "Run `opencode auth login` in a terminal."),
@@ -76,6 +78,7 @@ fn builtins() -> Vec<ProviderSpec> {
             command: cmd[0].into(),
             args: cmd[1..].iter().map(|a| (*a).to_owned()).collect(),
             env: Vec::new(),
+            profile_launch_binding: None,
             login_hint: (*hint).into(),
             source: AgentSource::Builtin,
         })
@@ -358,6 +361,7 @@ pub(crate) fn load(custom_dir: Option<&Path>) -> Vec<ProviderSpec> {
             command: agent.command,
             args: agent.args,
             env,
+            profile_launch_binding: None,
             login_hint: "Sign in with the agent's own command line first.".into(),
             source,
             id,
@@ -407,6 +411,18 @@ fn is_executable(p: &Path) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn wrapper_protocols_match_cli_entrypoints() {
+        let agy = builtin_spec("agy").unwrap();
+        assert_eq!(agy.driver, Driver::Acp);
+        assert_eq!(agy.command, "agy");
+        assert_eq!(agy.args, ["acp"]);
+        let codex = builtin_spec("codex").unwrap();
+        assert_eq!(codex.driver, Driver::Codex);
+        assert_eq!(codex.command, "codex");
+        assert_eq!(codex.args, ["app-server"]);
+    }
 
     #[test]
     fn login_hints_cover_all_builtin_commands_and_preserve_separate_login_tools() {
