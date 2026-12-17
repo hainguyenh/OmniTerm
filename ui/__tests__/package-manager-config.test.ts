@@ -28,6 +28,12 @@ const packageJson = JSON.parse(readRepoFile("package.json")) as {
 const workflow = readRepoFile(".github", "workflows", "build-release.yml").replace(/\r\n/g, "\n");
 const qualityWorkflow = readRepoFile(".github", "workflows", "test-gate.yml").replace(/\r\n/g, "\n");
 
+function releaseJob(id: string) {
+  const job = workflow.split(/^ {2}(?=[a-z-]+:$)/m).find((part) => part.startsWith(id + ":\n"));
+  if (!job) throw new Error("Missing release job: " + id);
+  return job;
+}
+
 describe("release configuration", () => {
   it("pins the repo Node engine to 24+", () => {
     expect(packageJson.engines?.node).toBe(">=24");
@@ -72,26 +78,40 @@ describe("release configuration", () => {
     expect(workflow).toContain("name: OmniTerm-Tauri-Windows-nsis");
   });
 
-  it("gates the build on the reusable renderer, Rust, lint, and coverage workflow", () => {
-    expect(workflow).toMatch(/quality-gate:[\s\S]*uses:\s+\.\/\.github\/workflows\/test-gate\.yml/);
-    expect(workflow).toMatch(
-      /build-desktop-packages:[\s\S]*needs:\s*\[quality-gate, verify-commit-is-green, resolve-release-version\]/,
+  it("requires master CI and treats the reusable Test Gate as an additional check", () => {
+    const extra = releaseJob("quality-gate");
+    expect(extra).toContain("needs: [resolve-release-version]");
+    expect(extra).toContain("if: ${{ inputs.force_quality_gate }}");
+    expect(extra).toContain("uses: ./.github/workflows/test-gate.yml");
+    expect(extra).toContain("git_ref: ${{ needs.resolve-release-version.outputs.sha }}");
+
+    const build = releaseJob("build-desktop-packages");
+    expect(build).toContain("needs: [resolve-release-version, quality-gate]");
+    expect(build).toContain("ref: ${{ needs.resolve-release-version.outputs.sha }}");
+    // A forced rerun must pass; it can never replace a missing or failed master gate.
+    const condition = build.match(/^ {4}if: >-\n((?: {6,}[^\n]+\n)+)/m)?.[1];
+    expect(condition?.trim().replace(/\s+/g, " ")).toBe(
+      "${{ !cancelled() && needs.resolve-release-version.result == 'success' " +
+      "&& ((inputs.force_quality_gate && needs.quality-gate.result == 'success') " +
+      "|| (!inputs.force_quality_gate && needs.quality-gate.result == 'skipped')) }}",
     );
     expect(workflow).not.toMatch(/\n {2}(?:test-gate|rust-test-gate):/);
   });
 
-  it("still requires a green gate when it reuses the commit's existing run instead of re-running it", () => {
-    // The full gate is skipped for a commit master already validated. That saves nine jobs only as
-    // long as *something* still checks the commit was green — a lookup that silently passes when the
-    // run is missing would turn the whole gate off.
-    expect(workflow).toMatch(/verify-commit-is-green:[\s\S]*head_sha=\$\{SHA\}/);
-    expect(workflow).toContain('select(.conclusion == "success")');
-    expect(workflow).toContain("No successful Test Gate run recorded");
-    // Exactly one of the two runs, so the build cannot depend on both succeeding.
-    expect(workflow).toContain("if: ${{ inputs.force_quality_gate }}");
-    expect(workflow).toContain("if: ${{ !inputs.force_quality_gate }}");
-    expect(workflow).toMatch(
-      /needs\.quality-gate\.result == 'success' \|\| needs\.verify-commit-is-green\.result == 'success'/,
+  it("always checks the pinned master commit before building and again before publishing", () => {
+    // scripts/__tests__/release-gate.test.mjs exercises the helper with mocked GitHub responses.
+    const resolve = releaseJob("resolve-release-version");
+    expect(resolve).not.toMatch(/^\s*(?:if|continue-on-error):/m);
+    expect(resolve).toContain('git merge-base --is-ancestor "$sha" "$policy"');
+    expect(resolve).toContain('git show "$policy:scripts/release-gate.mjs" > "$RUNNER_TEMP/release-gate.mjs"');
+    expect(resolve).toContain(
+      'RELEASE_SHA: ${{ steps.pin.outputs.sha }}\n        run: node "$RUNNER_TEMP/release-gate.mjs"\n',
+    );
+
+    const publish = releaseJob("create-release-page");
+    expect(publish).toContain("RELEASE_SHA: ${{ needs.resolve-release-version.outputs.sha }}");
+    expect(publish).toMatch(
+      /node "\$RUNNER_TEMP\/release-gate\.mjs" --check-now[\s\S]+git push origin "\$TAG"[\s\S]+Publish GitHub release/,
     );
   });
 
