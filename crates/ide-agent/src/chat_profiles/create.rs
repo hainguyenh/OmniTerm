@@ -176,15 +176,14 @@ fn create(
     let alias = format!("claude-{name}");
     let dir = home.join(format!(".{alias}"));
     let directory = dir.to_str().ok_or_else(|| IdeError::invalid(IO_ERROR))?;
-    let mut builder = DirBuilder::new();
     #[cfg(unix)]
-    {
+    let created = {
         use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    builder
-        .create(&dir)
-        .map_err(|e| IdeError::invalid(if e.kind() == ErrorKind::AlreadyExists { EXISTS } else { IO_ERROR }))?;
+        DirBuilder::new().mode(0o700).create(&dir)
+    };
+    #[cfg(not(unix))]
+    let created = DirBuilder::new().create(&dir);
+    created.map_err(|e| IdeError::invalid(if e.kind() == ErrorKind::AlreadyExists { EXISTS } else { IO_ERROR }))?;
     // Never clean up recursively on failure: a concurrent user may already have added data.
     let handle = Directory::open(&home, &dir).map_err(|_| IdeError::invalid(INCOMPLETE))?;
     let valid = || handle.matches(&dir);
