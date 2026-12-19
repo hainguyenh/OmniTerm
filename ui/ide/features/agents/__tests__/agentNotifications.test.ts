@@ -82,7 +82,8 @@ it("suppresses viewed tasks and stale events after disconnect", () => {
 
 it("routes only enabled events and never requests system attention with global balloons off", () => {
   useProject.setState({ settings: { notifications: { balloons: false, groups: {
-    "agent-chat-input": { display: "none", log: false }, "agent-terminal-finished": { display: "balloon", log: true },
+    "agent-chat-input": { display: "none", log: false }, "agent-terminal-input": { display: "none", log: false },
+    "agent-terminal-finished": { display: "balloon", log: true },
   } } } });
   send("needsInput");
   notifyAgent("terminal", "input", "pane", vi.fn());

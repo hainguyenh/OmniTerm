@@ -14,14 +14,15 @@ type Groups = Record<string, NotificationGroupSettings>;
 // Terminal monitoring is new and opt-in, even if tools are already enabled.
 export function agentGroupPrefs(groups: Groups | undefined, surface: AgentSurface, event: AgentNotice) {
   const own = groups?.[agentGroup(surface, event)];
-  return own ?? (surface === "chat" ? groups?.tools ?? { display: "balloon", log: true } : { display: "none", log: false });
+  // Unset means on for both surfaces, unless the user turned the older External Tools group off.
+  return own ?? groups?.tools ?? { display: "balloon", log: true };
 }
 
 export function terminalAlertsEnabled(): boolean {
   const groups = useProject.getState().settings?.notifications?.groups;
   return (["input", "finished"] as const).some((event) => {
-    const own = groups?.[agentGroup("terminal", event)];
-    return own && (own.display !== "none" || own.log !== false);
+    const prefs = agentGroupPrefs(groups, "terminal", event);
+    return prefs.display !== "none" || prefs.log !== false;
   });
 }
 

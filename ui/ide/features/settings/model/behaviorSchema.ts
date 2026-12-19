@@ -130,7 +130,7 @@ export const DEFAULT_GENERAL_EXTRAS: GeneralExtras = {
   dateFormat: { overrideSystem: false, pattern: "dd.MM.yyyy", use24Hour: true, pretty: true },
 };
 
-export const DEFAULT_NOTIFICATIONS: NotificationsValid = { balloons: true, sound: false, groups: {} };
+export const DEFAULT_NOTIFICATIONS: NotificationsValid = { balloons: true, sound: true, groups: {} };
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
