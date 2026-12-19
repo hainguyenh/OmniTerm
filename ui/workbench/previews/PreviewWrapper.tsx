@@ -138,6 +138,7 @@ export function PreviewWrapper({
         return (
           <MarkdownPreview
             content={text}
+            path={path}
             explorer={explorer}
             onFallback={markdownFallback}
           />

@@ -14,7 +14,7 @@ import {
 
 const FONT_STACKS: ReadonlyArray<[string, string]> = [
   ['-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif', 'Sans-Serif (Standard/Modern)'],
-  ['Cormorant Garamond, EB Garamond, Georgia, serif', 'Editorial Serif (Claude/Bookish)'],
+  ['Cormorant Garamond, EB Garamond, Georgia, serif', 'Editorial Serif (Bookish)'],
   ['Georgia, "Times New Roman", serif', 'Classic Serif (Novel/Reading)'],
   ['Inter, -apple-system, sans-serif', 'Humanist Sans (Clean/Responsive)'],
   ['SF Mono, Menlo, Consolas, monospace', 'Monospace (Volt/Technical)'],

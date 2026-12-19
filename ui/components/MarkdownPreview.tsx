@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm'
 
 import { MarkdownExplorerOutline } from '../ide/features/viewers/markdown/MarkdownExplorer'
 import explorerStyles from '../ide/features/viewers/markdown/MarkdownExplorer.module.css'
+import { onMarkdownLinkClick } from './markdownLinks'
 
 /**
  * Rendered Markdown (with Mermaid fenced blocks) for the file editor's Preview mode.
@@ -19,6 +20,8 @@ interface MarkdownPreviewProps {
   content: string
   onFallback: () => void
   explorer?: boolean
+  /** The previewed file: relative links resolve against it. */
+  path?: string
 }
 
 /** Catches a render throw from ReactMarkdown/remark-gfm (e.g. pathological input) that a try/catch
@@ -84,7 +87,7 @@ const MermaidBlock: React.FC<{ code: string; onSettled: () => void }> = ({ code,
   return <div className="markdown-mermaid" dangerouslySetInnerHTML={{ __html: svg }} />
 }
 
-const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({ content, onFallback, explorer = false }) => {
+const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({ content, onFallback, explorer = false, path }) => {
   const preview = useRef<HTMLDivElement>(null)
   const settledCount = useRef(0)
   const handleSettled = useCallback(() => { settledCount.current += 1 }, [])
@@ -127,6 +130,7 @@ const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({ content, onFallback, 
     <>
       <div
         ref={preview}
+        onClick={(event) => onMarkdownLinkClick(event, path, preview.current)}
         className={`markdown-preview w-full h-full overflow-auto p-4 ${explorer ? explorerStyles.legacyReading : ''}`.trim()}
       >
         <MarkdownErrorBoundary onError={onFallback}>
