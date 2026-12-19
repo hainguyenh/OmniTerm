@@ -13,7 +13,7 @@ last_verified_at: "2026-12-20T00:00:00Z"
 last_verified_code_commit: "2239953"
 last_source_change_commit: "223995326391f93a0cba1768ba8b98c0609ffab9"
 last_source_change_at: "2026-12-17T12:16:50+07:00"
-source_fingerprint: "sha256:74f2ea0abf469cce8ba585b05017e8b84023fc04fb317e682208fa6259e5a8b1"
+source_fingerprint: "sha256:f2c0c636f3a1f6378e5abded602c1c965d7ef2594a7b0ba9dfbf07edc2f38031"
 ---
 
 # Chat attachments and path links

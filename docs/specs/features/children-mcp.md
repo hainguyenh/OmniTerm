@@ -13,7 +13,7 @@ last_verified_at: "2026-12-20T00:00:00Z"
 last_verified_code_commit: "2239953"
 last_source_change_commit: "223995326391f93a0cba1768ba8b98c0609ffab9"
 last_source_change_at: "2026-12-17T12:16:50+07:00"
-source_fingerprint: "sha256:d1e1b8172aac811167ba02c57e3903b8e9ab7ccc149629df0622b240fc263c08"
+source_fingerprint: "sha256:096efafcc9452a6d617f2736762a9e4477890481c5d70cb475e3522f3a83844c"
 ---
 
 # Child conversations, run details and MCP

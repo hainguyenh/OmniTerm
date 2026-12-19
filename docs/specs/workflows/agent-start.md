@@ -13,7 +13,7 @@ last_verified_at: "2026-12-20T00:00:00Z"
 last_verified_code_commit: "2239953"
 last_source_change_commit: "223995326391f93a0cba1768ba8b98c0609ffab9"
 last_source_change_at: "2026-12-17T12:16:50+07:00"
-source_fingerprint: "sha256:fc735cac18bf6c2b90ef50ddfa26ab4d81afb329789e04d4bd5aacfdb9f8aded"
+source_fingerprint: "sha256:3668b3e934901cda179fd4f4a642d9797589bb1edca67c54aa210edc852f4258"
 ---
 
 # Launch an agent, select a profile and reopen work
