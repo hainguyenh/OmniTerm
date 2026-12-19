@@ -8,12 +8,12 @@ summary: "Find the TLR paper treatment, titlebar controls, theme menu and Always
 tags: ["titlebar", "appearance", "layout"]
 source_paths: ["src-tauri/builtinThemes/terminalPaper.json", "ui/__tests__/terminalPaperTheme.test.tsx", "ui/components/themeRemix/ThemePreview.tsx", "ui/features/always-awake/AlwaysAwakeModal.test.tsx", "ui/features/always-awake/AlwaysAwakeModal.tsx", "ui/ide/editor/core/view/EditorArea.tsx", "ui/ide/features/welcome/ProjectPopup.module.css", "ui/main.tsx", "ui/platform/theme/unifiedTheme.ts", "ui/terminalPaper.css", "ui/workbench/__tests__/workspaceTitleItems.test.tsx", "ui/workbench/titlebar/ProjectFilterItem.tsx", "ui/workbench/titlebar/ThemePickerButton.tsx", "ui/workbench/titlebar/TitlePopupList.tsx", "ui/workbench/titlebar/__tests__/themePicker.test.tsx", "ui/workbench/titlebar/themeEntries.ts"]
 related_specs: ["workflow.agent-start"]
-last_doc_update_at: "2026-12-16T19:22:08+00:00"
-last_verified_at: "2026-12-16T19:22:08+00:00"
-last_verified_code_commit: "30a8523a0feedd6e44f6ff4c6eeb01b3466bcf71"
-last_source_change_commit: "1ac569dff7c51b5ac86e7b52c4e08b86e2bb8a20"
-last_source_change_at: "2026-12-12T15:04:28+07:00"
-source_fingerprint: "sha256:43110f786183a750f4e1f49ad02a29660330fe76efe784786cceecc45c5ccb9d"
+last_doc_update_at: "2026-12-20T00:00:00Z"
+last_verified_at: "2026-12-20T00:00:00Z"
+last_verified_code_commit: "2239953"
+last_source_change_commit: "223995326391f93a0cba1768ba8b98c0609ffab9"
+last_source_change_at: "2026-12-17T12:16:50+07:00"
+source_fingerprint: "sha256:ad16e591c5c2037407ddf11f21c04260a93d2572e28c2e1e0939f9d36ccee195"
 ---
 
 # Project, appearance and Always Awake controls
@@ -28,7 +28,7 @@ The project filter uses a 16 px theme-accent folder outline with a transparent i
 
 The Always Awake panel requests 28.8 rem instead of 24 rem, capped at the width of the padded viewport. Its scheduling behavior is unchanged.
 
-Choose **TLR** in light or dark mode for the fine grid, warm corner tint and square controls. This restores the v0.1.15 paper treatment on the current workbench. The fine grid adapts from 64 px to 44 px on smaller screens. Dialog buttons and focused controls keep distinct outlines. The terminal’s ANSI palette and user font preference are unchanged. Switching to another theme removes the treatment.
+Choose **TLR** in light or dark mode for the fine grid, warm corner tint and square controls. This restores the v0.1.15 paper treatment on the current workbench. The fine grid adapts from 64 px to 44 px on smaller screens and also covers empty editor areas, panes, tool windows and the agent header. Radio buttons stay round. Dialog titles use Orbitron. Unless Appearance sets a UI font, UI text uses the bundled JetBrains Mono. Dialog buttons and focused controls keep distinct outlines. The terminal’s ANSI palette and user font preference are unchanged. Switching to another theme removes the treatment.
 
 ## Code map
 

@@ -76,7 +76,10 @@ work, Thinking expands reasoning and Verbose also expands tool output.
    muted icons and no empty-state label. Only populated groups have
    accent-colored folder icons. In Wrapper Chat, discovered shortcuts are
    labeled **Terminal only** and are skipped by keyboard selection; a separately
-   verified configuration can be chosen before Start. With a new Claude
+   verified configuration can be chosen before Start. A launcher such as
+   `claude-work.cmd` that only sets `CLAUDE_CONFIG_DIR` to a folder in the home
+   directory and runs `claude %*` is offered as a selectable configuration
+   instead; add any other command to it and it returns to **Terminal only**. With a new Claude
    terminal and no transcript, **Show Chat** opens a waiting tab without
    sending or stopping anything. Return to the same terminal, send a first
    message, and request the chat again.
@@ -132,17 +135,49 @@ prompt text or chat titles should appear in these alerts.
 
 ## Wrapper controls
 
-12. Inspect Model Context Protocol (MCP) servers supplied to the current
-    session. Distinguish unknown configuration from an empty list. A name
+Open **Sessions from other apps** in **New Agent Task** or the docked
+**Agent sessions** picker. Search by provider, Desktop or CLI, title, or
+recorded folder. Check that older search matches can appear even when the
+recent list fills up, and that Codex editor sessions with an unspecified
+origin carry no Desktop label. Import a local Claude Code or Codex session
+and confirm its transcript appears in chat. Sessions are grouped by the
+folder they ran in, the open project first.
+
+Only the default places are read (the account's `CLAUDE_CONFIG_DIR` or
+`~/.claude`, named chat profiles, `CODEX_HOME` or `~/.codex`). To read another
+Claude Code or Codex folder, use **Add folder…** under the list, pick the
+folder and choose Claude Code or Codex. Check that a folder without
+`projects` (Claude Code) or `sessions` (Codex) shows an error and is not saved,
+that **Remove** drops a folder and refreshes the list, and that a folder
+deleted later is flagged rather than scanned. Importing from a store folder
+(an added one or a terminal pane's profile) runs the chat under that folder.
+
+With Antigravity installed, check that both the default App and CLI stores
+appear. **Copy resume command** gets the command for a CLI session. For a
+Desktop session, use **Copy session ID** to find it in Antigravity CLI's
+**Other** tab under `/resume`, then confirm the import there.
+
+12. Use **Toggle Chat Sidebar** in the top-right editor actions to open
+    the changed-files pane and inspect Model Context Protocol (MCP) servers
+    supplied to the current session. Distinguish unknown configuration from an empty list. A name
     does not prove connection health. Agents without session MCP options
     should say so. Supported changes affect only the current session and
     may apply on resume. Check that they do not become another session's
     defaults and that a failed change is not displayed as successful.
     In **Agent global config**, check a disabled server and a name shared
-    with the session. Confirm a shared name appears once. Reopen the menu
+    with the session. Confirm a shared name appears once. Reopen the sidebar
     after a configuration change. Verify only names and disabled flags appear,
     that there is no global edit action and that an invalid configuration
     never exposes parser details or values from the file.
+    Drag the line between **Changes** and **Session MCP servers** to resize
+    them, and use each pane's chevron to collapse it to its header or expand
+    it. Collapsing the only open pane reopens the other. Reopen the sidebar and
+    check the sizes are kept. In a running Claude Code chat, the MCP pane lists
+    the servers the session loaded with their state and a switch for each.
+    Turn one off and on: the change applies at once, and Claude Code remembers
+    it for the project, as its own `/mcp` menu does. A server that fails to
+    connect shows an error and its reported state. No server's command, URL,
+    headers or environment appears.
 13. Open the context indicator. Compare used and total tokens and any
     category breakdown against the agent's report. Repeat with partial data:
     an unavailable value is not a measured zero. With a 1M model ceiling and
