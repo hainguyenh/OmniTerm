@@ -60,6 +60,7 @@ import { isImeKey } from "@/platform/ime";
 import { openDiff, withChain, type DiffData } from "@/features/vcs/diffInput";
 import { ContextMeter } from "./ContextMeter";
 import { SessionMcp } from "./SessionMcp";
+import { SidebarSplit } from "./SidebarSplit";
 import { quotaWindows } from "./quotaWindows";
 import { compactCommand, pauseAction, quotaColor } from "./wrapperUsage";
 import { activeChildren, canStopChild } from "./childProcess";
@@ -92,6 +93,8 @@ import {
 } from "./permission";
 import { Markdown } from "./Markdown";
 import { ChatFolderActions } from "./ChatFolderActions";
+import { ChatSidebarToggle } from "./ChatSidebar";
+import sidebarStyles from "./ChatSidebar.module.css";
 import { TranscriptNavigation } from "./TranscriptNavigation";
 import { useAgentErrorText } from "./loginHint";
 import {
@@ -152,6 +155,8 @@ function TaskSession({ id, docked }: { id: string; docked: boolean }) {
     project?.workspace ? (task?.projectRoot ?? project.root) : null,
   );
   const [changesOpen, setChangesOpen] = useChangesOpen(id, changes ?? null, docked);
+  const sidebarId = useId();
+  const sidebarButton = useRef<HTMLButtonElement>(null);
   // The subagent conversation shown, with the subagents that lead to it (empty: the task's own).
   const [path, setPath] = useState<string[]>([]);
   const view = path.at(-1) ?? null;
@@ -197,7 +202,7 @@ function TaskSession({ id, docked }: { id: string; docked: boolean }) {
   );
   const controls = useTurnControls(task);
   if (!task) return <EmptyState title="This agent task no longer exists" />;
-  return (
+  const body = (
     <div
       className={clsx(styles.session, docked && styles.docked, fullWidth && styles.fullWidth)}
       onFocusCapture={() => setFocusedSession(session)}
@@ -250,21 +255,47 @@ function TaskSession({ id, docked }: { id: string; docked: boolean }) {
               controls={controls}
               changes={changes ?? null}
               changesOpen={changesOpen}
-              onToggleChanges={() => setChangesOpen(!changesOpen)}
+              onToggleChanges={() => {
+                if (docked) sidebarButton.current?.focus();
+                setChangesOpen(!changesOpen);
+              }}
               onOpenSubagent={openSubagent}
             />
           </>
         )}
       </div>
-      {changesOpen && (
-        <ChangesPane
-          task={task}
-          changes={changes ?? null}
-          head={head}
-          docked={docked}
-          onHide={() => setChangesOpen(false)}
-        />
-      )}
+      <aside id={sidebarId} className={styles.changes} aria-label={tx("Chat sidebar")} hidden={!changesOpen}>
+        {changesOpen && (
+          <>
+            {!docked && <ChangesDivider />}
+            <SidebarSplit
+              storageKey={SIDEBAR_SPLIT_KEY}
+              top={{
+                id: "changes",
+                label: tx("Changes"),
+                render: (toggle) => <ChangesPane task={task} changes={changes ?? null} head={head} toggle={toggle} />,
+              }}
+              bottom={{
+                id: "mcp",
+                label: tx("Session MCP servers"),
+                render: (toggle) => <SessionMcp task={task} toggle={toggle} />,
+              }}
+            />
+          </>
+        )}
+      </aside>
+    </div>
+  );
+  return (
+    <div className={sidebarStyles.chat}>
+      <ChatSidebarToggle
+        id={sidebarId}
+        open={changesOpen}
+        buttonRef={sidebarButton}
+        onToggle={() => setChangesOpen(!changesOpen)}
+        actions={<ChatFolderActions target={{ kind: "task", task }} />}
+      />
+      {body}
     </div>
   );
 }
@@ -324,7 +355,6 @@ function SessionHeader({
         showContextMenu(e, taskMenu([task]));
       }}
     >
-      <ChatFolderActions target={{ kind: "task", task }} />
       <Icon name={providerIcon(task.provider)} size={13} className={styles.providerIcon} />
       <span className={styles.statusText} title={task.cwd}>
         {providerName(task.provider)}
@@ -2793,12 +2823,7 @@ function SessionComposer({
         onConfig={setOption}
         onSubmit={send}
         disabled={blocked}
-        toolbar={
-          <>
-            <ConfigPickers provider={task.provider} config={task.config} onChange={setOption} />
-            <SessionMcp task={task} />
-          </>
-        }
+        toolbar={<ConfigPickers provider={task.provider} config={task.config} onChange={setOption} />}
         meters={<Meters task={task} entries={entries} />}
         actions={
           <>
@@ -2918,6 +2943,8 @@ const KIND_COLOR: Partial<Record<AgentChange["kind"], string>> = {
 };
 
 const CHANGES_OPEN_KEY = "omniterm.agents.changesOpen.v1";
+/** Heights of the chat sidebar's Changes and MCP panes, and which is collapsed. */
+const SIDEBAR_SPLIT_KEY = "omniterm.agents.sidebarSplit.v1";
 
 function loadChangesOpen(): Record<string, boolean> {
   try {
@@ -2963,14 +2990,13 @@ function ChangesPane({
   task,
   changes,
   head,
-  docked,
-  onHide,
+  toggle,
 }: {
   task: AgentTask;
   changes: AgentChange[] | null;
   head: string | null;
-  docked: boolean;
-  onHide: () => void;
+  /** Collapses or expands this pane. */
+  toggle: ReactNode;
 }) {
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const added = changes?.reduce((n, c) => n + c.added, 0) ?? 0;
@@ -3013,10 +3039,9 @@ function ChangesPane({
     }
   };
   return (
-    <aside className={styles.changes} aria-label={tx("Changes")}>
-      {!docked && <ChangesDivider />}
+    <>
       <div className={styles.changesHeader}>
-        {docked && <IconButton icon="arrow-left" title="Back to conversation" onClick={onHide} />}
+        {toggle}
         <span className={styles.changesTitle}>
           <T>Changes</T>
         </span>
@@ -3033,7 +3058,6 @@ function ChangesPane({
           onClick={() => void rollback()}
         />
         <IconButton icon="refresh" title="Refresh" onClick={() => void refreshChanges(task.id)} />
-        {!docked && <IconButton icon="chevron-right" title={tx("Hide changes")} size="small" onClick={onHide} />}
       </div>
       {(head ?? task.base) && (
         <div className={styles.changesSummary}>
@@ -3080,7 +3104,7 @@ function ChangesPane({
           />
         )}
       </div>
-    </aside>
+    </>
   );
 }
 

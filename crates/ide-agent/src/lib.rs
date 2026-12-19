@@ -15,16 +15,18 @@ mod external;
 pub mod mcp;
 mod model;
 mod native;
+mod profile_sessions;
 mod provider;
 pub mod registry;
 mod skills;
 mod timeline;
 mod worktree;
 
-pub use external::ExternalSession;
+pub use external::{ExternalSession, ExternalSessionSource, SessionFolderStatus, validate_session_folder};
 pub use model::*;
 
 use conversation::{Conversation, SavedSubagent, Session};
+use ide_core::settings::SessionStoreKind;
 use ide_core::{IdeError, IdeResult, IpcPath};
 #[cfg(test)]
 use ide_jsonrpc::Framing;
@@ -117,6 +119,9 @@ type Connector = Arc<
 /// Returns the configured MCP servers (User and Workspace) for this project.
 pub type McpServersFn = dyn Fn() -> Vec<McpServer> + Send + Sync;
 
+/// Returns the session folders the user added in settings.
+pub type SessionFoldersFn = dyn Fn() -> Vec<ide_core::settings::SessionFolder> + Send + Sync;
+
 struct Shared {
     paths: AgentPaths,
     runtime: tokio::runtime::Handle,
@@ -131,6 +136,7 @@ struct Shared {
     /// [`IDLE_RELEASE`], in milliseconds (shorter in tests).
     idle_release_ms: AtomicU64,
     mcp_servers_hook: RwLock<Option<Arc<McpServersFn>>>,
+    session_folders_hook: RwLock<Option<Arc<SessionFoldersFn>>>,
 }
 
 /// What an agent offered in its last session, for the New Task page.
@@ -502,6 +508,7 @@ impl AgentManager {
             command_fetches: Mutex::new(HashMap::new()),
             idle_release_ms: AtomicU64::new(IDLE_RELEASE.as_millis() as u64),
             mcp_servers_hook: RwLock::new(None),
+            session_folders_hook: RwLock::new(None),
         });
         let mut tasks = HashMap::new();
         for file in std::fs::read_dir(&shared.paths.store_dir).into_iter().flatten().flatten() {
@@ -597,6 +604,11 @@ impl AgentManager {
         *self.shared.mcp_servers_hook.write() = Some(Arc::from(hook));
     }
 
+    /// Provides the extra session folders the user added in settings.
+    pub fn set_session_folders_hook(&self, hook: Box<SessionFoldersFn>) {
+        *self.shared.session_folders_hook.write() = Some(Arc::from(hook));
+    }
+
     /// The slash commands to complete for `provider`, in `task`'s directory or (without one)
     /// in the project: what the agent offered last time there, unadvertised builtins,
     /// and, for Claude Code, skills and custom commands on disk it has not listed.
@@ -641,8 +653,8 @@ impl AgentManager {
         self.tasks.read().get(id).cloned().ok_or_else(|| IdeError::not_found(format!("no agent task {id}")))
     }
 
-    /// Map the selected task directory to its original project for the host's
-    /// membership check. A worktree must still belong to this project's store.
+    /// Map the selected task directory to its original project. Fails unless the
+    /// task still runs in `selected`; a worktree must belong to this project's store.
     pub fn reference_project(&self, id: &str, selected: &Path) -> IdeResult<PathBuf> {
         let task = self.task(id)?;
         let (cwd, original, isolation) = {
@@ -680,30 +692,79 @@ impl AgentManager {
         self.tasks.read().values().filter_map(|t| t.state.lock().session_id.clone()).collect()
     }
 
-    /// Sessions on this machine that no task holds yet, newest first (#312).
-    pub fn external_sessions(&self) -> Vec<ExternalSession> {
-        let mut out = Vec::new();
-        if let Some(spec) = self.shared.spec("claude")
-            && let Some(dir) = native::claude::cli::config_dir(&spec.env)
-        {
-            out.extend(external::claude_sessions(&dir));
-        }
+    fn codex_session_home(&self) -> Option<PathBuf> {
+        self.shared
+            .spec("codex")
+            .and_then(|spec| {
+                spec.env.iter().find(|(key, _)| key == "CODEX_HOME").map(|(_, value)| PathBuf::from(value))
+            })
+            .or_else(|| ide_core::process::host_var_os("CODEX_HOME").map(PathBuf::from))
+            .or_else(|| self.shared.paths.home_dir.clone().or_else(home_dir).map(|home| home.join(".codex")))
+    }
+
+    /// The folders the user added, each checked again now: one that no longer qualifies is
+    /// reported with its problem and is not scanned.
+    pub fn session_folders(&self) -> Vec<SessionFolderStatus> {
+        let hook = self.shared.session_folders_hook.read().clone();
+        hook.map(|hook| hook())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|folder| {
+                let error = validate_session_folder(folder.kind, &folder.path).err();
+                SessionFolderStatus { kind: folder.kind, path: folder.path, error }
+            })
+            .collect()
+    }
+
+    fn added_session_dirs(&self, kind: SessionStoreKind) -> Vec<PathBuf> {
+        self.session_folders()
+            .into_iter()
+            .filter(|folder| folder.kind == kind && folder.error.is_none())
+            .map(|folder| PathBuf::from(folder.path.trim()))
+            .collect()
+    }
+
+    /// Every Claude configuration directory with session history, each once: the default
+    /// places (this agent's env, the process, `~/.claude`, each named chat profile), then the
+    /// folders the user added.
+    fn claude_session_dirs(&self) -> Vec<PathBuf> {
+        let Some(spec) = self.shared.spec("claude") else { return Vec::new() };
         let home = self.shared.paths.home_dir.clone().or_else(home_dir);
-        if let Some(home) = home {
-            out.extend(external::codex_sessions(&home.join(".codex")));
+        let own = native::claude::cli::config_dir(&spec.env);
+        let process = ide_core::process::host_var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from);
+        let default = home.as_ref().map(|home| home.join(".claude"));
+        let profiles = chat_profiles::directories(&spec, home.as_deref());
+        let added = self.added_session_dirs(SessionStoreKind::Claude);
+        external::claude_config_dirs(own.into_iter().chain(process).chain(default).chain(profiles).chain(added))
+    }
+
+    /// Every Codex home with sessions: `CODEX_HOME` or `~/.codex`, then the folders added.
+    fn codex_session_dirs(&self) -> Vec<PathBuf> {
+        let added = self.added_session_dirs(SessionStoreKind::Codex);
+        external::codex_homes(self.codex_session_home().into_iter().chain(added))
+    }
+
+    /// Sessions on this machine that no task holds yet, newest first (#312). Only the newest
+    /// files of each store are read, more of them when `query` searches.
+    pub fn external_sessions(&self, query: Option<&str>) -> Vec<ExternalSession> {
+        let mut out = external::claude_sessions_in(&self.claude_session_dirs(), query);
+        out.extend(external::codex_sessions_in(&self.codex_session_dirs(), query));
+        if let Some(home) = self.shared.paths.home_dir.clone().or_else(home_dir)
+            && self.shared.spec("agy").is_some()
+        {
+            out.extend(external::antigravity_sessions(&home.join(".gemini")));
         }
         let known = self.imported_session_ids();
         out.retain(|s| !known.contains(&s.session_id));
-        out.sort_by(|a, b| b.updated_ms.total_cmp(&a.updated_ms));
-        out.truncate(50);
-        out
+        external::browse(out, query)
     }
 
     /// Imports an external session as a task, loading and replaying its history (#312).
     ///
-    /// With `config_dir` (Claude Code only) the session is looked up in that Claude
-    /// configuration directory and every launch of the task runs with
-    /// `CLAUDE_CONFIG_DIR` set to it, so it stays under the account that started it.
+    /// With `config_dir` the session is looked up in that store folder and every launch of
+    /// the task runs with `CLAUDE_CONFIG_DIR` (Claude Code) or `CODEX_HOME` (Codex) set to it,
+    /// so it stays under the account that started it (a terminal pane's profile folder, or a
+    /// folder the user added). It must be an absolute existing store folder that holds the session.
     pub fn import_session(&self, provider: &str, session_id: &str, config_dir: Option<&Path>) -> IdeResult<AgentTask> {
         if !matches!(provider, "claude" | "codex") {
             return Err(IdeError::invalid(format!("cannot import {provider} sessions")));
@@ -711,20 +772,21 @@ impl AgentManager {
         let spec = self.shared.spec(provider).ok_or_else(|| IdeError::invalid(format!("unknown agent {provider}")))?;
         let mut env = BTreeMap::new();
         if let Some(dir) = config_dir {
-            if provider != "claude" {
-                return Err(IdeError::invalid("only Claude Code sessions take a configuration directory"));
-            }
-            // A bare UUID: Claude Code names transcripts by it, and nothing else may reach a path.
-            if uuid::Uuid::try_parse(session_id).is_err() {
-                return Err(IdeError::invalid(format!("not a Claude Code session id: {session_id}")));
+            if provider == "claude" {
+                // A bare UUID: Claude Code names transcripts by it, and nothing else may reach a path.
+                if uuid::Uuid::try_parse(session_id).is_err() {
+                    return Err(IdeError::invalid(format!("not a Claude Code session id: {session_id}")));
+                }
             }
             if !dir.is_absolute() || !dir.is_dir() {
-                return Err(IdeError::invalid(format!(
-                    "the Claude configuration directory {} does not exist",
-                    dir.display()
-                )));
+                return Err(IdeError::invalid(format!("the session folder {} does not exist", dir.display())));
             }
-            env.insert("CLAUDE_CONFIG_DIR".to_owned(), dir.to_string_lossy().into_owned());
+            // A store has its own subfolder, and the session must be found inside it (below).
+            if !dir.join(if provider == "claude" { "projects" } else { "sessions" }).is_dir() {
+                return Err(IdeError::invalid(format!("{} is not a {provider} session folder", dir.display())));
+            }
+            let key = if provider == "claude" { "CLAUDE_CONFIG_DIR" } else { "CODEX_HOME" };
+            env.insert(key.to_owned(), dir.to_string_lossy().into_owned());
         }
         if config_dir.is_some() {
             // A pane hands the same session over again (its earlier link was lost, or a new pane
@@ -754,9 +816,12 @@ impl AgentManager {
         if self.imported_session_ids().contains(session_id) {
             return Err(IdeError::invalid("that session is already a task"));
         }
-        let sessions = match config_dir {
-            Some(dir) => external::claude_sessions(dir),
-            None => self.external_sessions(),
+        let sessions: Vec<ExternalSession> = if provider == "claude" {
+            let dirs = config_dir.map_or_else(|| self.claude_session_dirs(), |dir| vec![dir.to_path_buf()]);
+            dirs.iter().flat_map(|dir| external::claude_sessions_matching(dir, session_id)).collect()
+        } else {
+            let dirs = config_dir.map_or_else(|| self.codex_session_dirs(), |dir| vec![dir.to_path_buf()]);
+            dirs.iter().flat_map(|dir| external::codex_sessions_matching(dir, session_id)).collect()
         };
         let found = sessions
             .into_iter()
@@ -801,7 +866,13 @@ impl AgentManager {
             task: task.clone(),
             session_id: Some(session_id.to_owned()),
             entries: Vec::new(),
-            wanted: Vec::new(),
+            wanted: {
+                let mut wanted = Vec::new();
+                if spec.driver == provider::Driver::Claude {
+                    native::claude::default_to_auto_mode(&mut wanted);
+                }
+                wanted
+            },
             before: BTreeMap::new(),
             saved: None,
             subagents: Vec::new(),
@@ -952,7 +1023,13 @@ impl AgentManager {
             task: task.clone(),
             session_id: None,
             entries: Vec::new(),
-            wanted: req.config,
+            wanted: {
+                let mut wanted = req.config;
+                if spec.driver == provider::Driver::Claude {
+                    native::claude::default_to_auto_mode(&mut wanted);
+                }
+                wanted
+            },
             before,
             saved,
             subagents: Vec::new(),
@@ -3212,6 +3289,7 @@ fn capabilities_of(init: &acp::Negotiated) -> (AgentCapabilities, bool) {
         rollback: meta("/omniterm/rollback"),
         steer: meta("/omniterm/steer"),
         background_tasks: meta("/omniterm/backgroundTasks"),
+        live_mcp: meta("/omniterm/liveMcp"),
     };
     (capabilities, init.prompt("embeddedContext"))
 }

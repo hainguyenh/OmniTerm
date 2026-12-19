@@ -1,0 +1,11 @@
+.notes {
+  display: grid;
+  gap: 6px;
+  max-width: 280px;
+  padding: 8px 10px;
+  overflow-wrap: anywhere;
+}
+
+.notes p {
+  margin: 0;
+}

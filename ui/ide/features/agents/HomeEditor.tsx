@@ -1,13 +1,13 @@
 /** New Task page: one prompt box with the agent and its settings; where it works under it. */
 import clsx from "clsx";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { AgentProbe, AgentProvider, AgentTask, Branch } from "@/bindings";
 import { executeAction } from "@/platform/actions";
 import { call, commands, isTauri } from "@/platform/ipc";
 import { useRemote } from "@/platform/remote";
 import { useTx, useTxTemplate } from "@/platform/i18n";
 import { basename, useProject } from "@/platform/project";
-import { Select, T, Toggle, type SelectOption } from "@/ui";
+import { Icon, Select, T, Toggle, type SelectOption } from "@/ui";
 import type { EditorInput } from "@/workbench/contributions";
 import { confirm } from "@/workbench/messages";
 import { Composer } from "./Composer";
@@ -20,6 +20,8 @@ import { matchesNamedProfile, sameDraftProfile, verifiedDefaultProfile, type Cha
 import { DraftConfigPickers } from "./DraftConfigPickers";
 import { draftFolder, providerIcon } from "./model";
 import { ChatFolderActions } from "./ChatFolderActions";
+import { ChatSidebarToggle, DraftChatSidebar } from "./ChatSidebar";
+import sidebarStyles from "./ChatSidebar.module.css";
 import { ADD_AGENT, providerOptions as agentOptions } from "./providerOptions";
 import {
   HOME,
@@ -35,11 +37,17 @@ import {
 import { useAgentSettings } from "./agentSettings";
 import { DraftQuota } from "./DraftQuota";
 import { historyFolderKey, SessionHistory } from "./SessionHistory";
+import { ExternalSessionHistory } from "./ExternalSessionHistory";
+import { pickWelcomeMessage } from "./welcomeMessages";
 import styles from "./Home.module.css";
 
 export function HomeEditor({ docked = false }: { docked?: boolean; input?: EditorInput }) {
   const tx = useTx();
   const txTemplate = useTxTemplate();
+  const sidebarId = useId();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [welcome] = useState(() => pickWelcomeMessage());
+  const [externalHistoryOpen, setExternalHistoryOpen] = useState(false);
   const draft = useAgents((s) => s.draft);
   const providers = useAgents((s) => s.providers);
   const providerListReady = useAgents((s) => s.loaded);
@@ -221,17 +229,16 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
       setDraftOption(id, value, configProvider);
   };
 
-  return (
-    <div className={clsx(styles.home, docked && styles.docked)}>
+  const home = (
+    <div className={clsx(styles.home, docked && styles.docked)} hidden={docked && sidebarOpen}>
       <div className={styles.inner}>
         {!docked && (
           <h1 className={styles.heading}>
-            <T>What should the agent do?</T>
+            <T>{welcome}</T>
           </h1>
         )}
         {/* Above the box, like the running session's state line. */}
         <div className={styles.where}>
-          <ChatFolderActions target={{ kind: "draft", folder: root }} />
           {members.length > 1 ? (
             <Select
               variant="ghost"
@@ -340,6 +347,9 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
                 key={JSON.stringify([root, draft.provider, draft.profileId, profileBindingKey])}
                 config={config}
                 onChange={selectConfig}
+                agentName={provider?.name ?? draft.provider}
+                // Claude wrapper chats start in Auto mode unless another mode is chosen.
+                started={draft.provider === "claude" ? { mode: "auto" } : undefined}
               />
             </>
           }
@@ -373,12 +383,37 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
           </p>
         )}
         {project?.trusted && (
-          <SessionHistory
-            key={JSON.stringify([root, draft.provider, draft.profileId, profileBindingKey])}
-            profileBindingKey={profileBindingKey}
-            root={root}
-            members={members}
-          />
+          <>
+            <SessionHistory
+              key={JSON.stringify([root, draft.provider, draft.profileId, profileBindingKey])}
+              profileBindingKey={profileBindingKey}
+              root={root}
+              members={members}
+            />
+            <details className={styles.external} onToggle={(event) => setExternalHistoryOpen(event.currentTarget.open)}>
+              <summary>
+                <Icon name="chevron-right" size={12} className={styles.externalChevron} />
+                <T>Sessions from other apps</T>
+              </summary>
+              {externalHistoryOpen && <ExternalSessionHistory key={project.root} />}
+            </details>
+          </>
+        )}
+      </div>
+    </div>
+  );
+  return (
+    <div className={clsx(sidebarStyles.chat, docked && sidebarStyles.dockedDraft)}>
+      <ChatSidebarToggle
+        id={sidebarId}
+        open={sidebarOpen}
+        onToggle={() => setSidebarOpen((open) => !open)}
+        actions={<ChatFolderActions target={{ kind: "draft", folder: root }} />}
+      />
+      <div className={sidebarStyles.draftBody}>
+        {home}
+        {sidebarOpen && (
+          <DraftChatSidebar key={project?.root} id={sidebarId} provider={draft.provider} trusted={project?.trusted === true} />
         )}
       </div>
     </div>

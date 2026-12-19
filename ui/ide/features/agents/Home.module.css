@@ -1,5 +1,6 @@
 .home {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow: auto;
   display: flex;
@@ -8,6 +9,9 @@
   padding: 24px 24px 12vh;
   background: var(--bg-editor);
   color: var(--fg);
+}
+.home[hidden] {
+  display: none;
 }
 .inner {
   /* The same width as a running session's composer and conversation. */
@@ -107,4 +111,25 @@
 .status > p {
   flex: 1 1 12rem;
   min-width: 0;
+}
+
+.external > summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  list-style: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.external > summary::-webkit-details-marker {
+  display: none;
+}
+.externalChevron {
+  flex: none;
+  color: var(--fg-muted);
+  transition: transform 0.12s ease;
+}
+.external[open] > summary .externalChevron {
+  transform: rotate(90deg);
 }

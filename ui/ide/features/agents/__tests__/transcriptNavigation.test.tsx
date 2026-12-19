@@ -108,10 +108,10 @@ it("keeps prose punctuation and text selection intact, and uses the host’s can
   await waitFor(() => expect(openFile).toHaveBeenCalledWith("/repo/real/a.ts", { focus: true, preview: false }));
 });
 
-it("preserves ordinary web links and never treats forged targets, fences or foreign paths as commands", () => {
+it("preserves ordinary web links and never treats forged targets, fences or network paths as commands", () => {
   render(chat([
-    '[web](https://example.com/docs/a.ts) [share](//host/share) [escape](../outside.ts)',
-    '`/etc/passwd` `../other/file.mp4` <span data-chat-path="/etc/passwd">fake</span>',
+    '[web](https://example.com/docs/a.ts) [share](//host/share) [escape](../../outside.ts)',
+    '<span data-chat-path="/etc/passwd">fake</span>',
     "```text\nsrc/file.ts\n```",
   ].join("\n\n")));
   expect(screen.getAllByRole("link")).toHaveLength(1);
@@ -157,4 +157,14 @@ it("keeps filenames with explicit line links and rejects a file substituted for 
   fireEvent.click(screen.getByText("docs/folder/"));
   await waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
   expect(openFile).toHaveBeenCalledTimes(1);
+});
+
+it("opens files outside the chat's folder through the host", async () => {
+  render(chat("`/etc/hosts` and [notes](../other/notes.md:3)"));
+  resolve.mockResolvedValueOnce(["/etc/hosts", "file"]).mockResolvedValueOnce(["/other/notes.md", "file"]);
+  fireEvent.click(screen.getByText("/etc/hosts"));
+  await waitFor(() => expect(openFile).toHaveBeenCalledWith("/etc/hosts", { focus: true, preview: false }));
+  fireEvent.click(screen.getByText("notes"));
+  await waitFor(() => expect(openFile).toHaveBeenCalledTimes(2));
+  expect(resolve).toHaveBeenLastCalledWith("t1", "/repo", "/repo/../other/notes.md");
 });

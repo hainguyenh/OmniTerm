@@ -17,15 +17,16 @@ pub async fn resolve_agent_path(
     let project = host.project(window)?;
     project.require_trust()?;
     host.blocking(move || {
-        let original = if task.is_empty() {
+        if task.is_empty() {
             if path != cwd {
                 return Err(ide_core::IdeError::invalid("A chat draft can only resolve its project folder"));
             }
-            cwd.clone()
+            super::agent::validate_reference_root(&project.root, &cwd)?;
         } else {
-            project.agents.reference_project(&task, &cwd)?
-        };
-        super::agent::validate_reference_root(&project.root, &original)?;
+            // The task must exist and still run in `cwd`. A path it names may be any
+            // local file the user can read, inside this workspace or not.
+            project.agents.reference_project(&task, &cwd)?;
+        }
         project.require_trust()?;
         let result = agent_path::resolve(&cwd, &path);
         project.require_trust()?;

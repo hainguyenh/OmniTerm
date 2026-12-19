@@ -1,11 +1,11 @@
 //! IPC commands of `ide_host::ops::agent` (the shared implementation).
 
 use crate::state::AppState;
-use ide_agent::mcp::GlobalMcpServer;
+use ide_agent::mcp::{GlobalMcpServer, LiveMcpServer};
 use ide_agent::registry::AgentRegistry;
 use ide_agent::{
     AgentChange, AgentChatProfile, AgentCommand, AgentEntry, AgentEvent, AgentProbe, AgentPrompt, AgentProvider,
-    AgentQueued, AgentTask, ExternalSession, McpServer, McpServerInput, NewAgentTask,
+    AgentQueued, AgentTask, ExternalSession, McpServer, McpServerInput, NewAgentTask, SessionFolderStatus,
 };
 use ide_core::{IdeResult, IpcPath, RequestId};
 use ide_host::ops::agent;
@@ -114,6 +114,30 @@ pub async fn agent_global_mcp(
     agent::global_mcp(&state.host, window.label(), task).await
 }
 
+/// Lists the MCP servers a task's running agent loaded, as it reports them.
+#[tauri::command]
+#[specta::specta]
+pub async fn agent_live_mcp(
+    window: Window,
+    state: State<'_, AppState>,
+    task: String,
+) -> IdeResult<Option<Vec<LiveMcpServer>>> {
+    agent::live_mcp(&state.host, window.label(), task).await
+}
+
+/// Turns one MCP server of a task's running agent on or off and returns the servers after.
+#[tauri::command]
+#[specta::specta]
+pub async fn agent_set_live_mcp(
+    window: Window,
+    state: State<'_, AppState>,
+    task: String,
+    name: String,
+    enabled: bool,
+) -> IdeResult<Vec<LiveMcpServer>> {
+    agent::set_live_mcp(&state.host, window.label(), task, name, enabled).await
+}
+
 /// Creates or updates a User or Workspace MCP server and returns the updated list.
 #[tauri::command]
 #[specta::specta]
@@ -216,12 +240,24 @@ pub async fn agent_create(
 /// Sessions on this machine that no task holds yet, newest first (#312).
 #[tauri::command]
 #[specta::specta]
-pub fn agent_external_sessions(window: Window, state: State<'_, AppState>) -> IdeResult<Vec<ExternalSession>> {
-    agent::external_sessions(&state.host, window.label())
+pub async fn agent_external_sessions(
+    window: Window,
+    state: State<'_, AppState>,
+    query: Option<String>,
+) -> IdeResult<Vec<ExternalSession>> {
+    agent::external_sessions(&state.host, window.label(), query).await
+}
+
+/// The folders the user added to read sessions from, each with its problem if it no longer
+/// qualifies (Settings › Agents).
+#[tauri::command]
+#[specta::specta]
+pub fn agent_session_folders(window: Window, state: State<'_, AppState>) -> IdeResult<Vec<SessionFolderStatus>> {
+    agent::session_folders(&state.host, window.label())
 }
 
 /// Imports an external session as a task: its first turn loads and replays it (#312).
-/// With `config_dir` (a Claude configuration directory) the task runs under that account.
+/// With `config_dir` (a Claude or Codex store folder that holds the session) the task runs under that account.
 #[tauri::command]
 #[specta::specta]
 pub fn agent_import_session(
@@ -232,6 +268,48 @@ pub fn agent_import_session(
     config_dir: Option<String>,
 ) -> IdeResult<AgentTask> {
     agent::import_session(&state.host, window.label(), provider, session_id, config_dir)
+}
+
+/// Sessions in one chat profile's own folder that no task holds yet (its history).
+#[tauri::command]
+#[specta::specta]
+pub async fn agent_profile_sessions(
+    window: Window,
+    state: State<'_, AppState>,
+    provider: String,
+    profile_id: Option<String>,
+    profile_binding_key: Option<String>,
+    query: Option<String>,
+) -> IdeResult<Vec<ExternalSession>> {
+    agent::profile_sessions(&state.host, window.label(), provider, profile_id, profile_binding_key, query).await
+}
+
+/// Permanently deletes a terminal session's transcript from a chat profile's folder.
+#[tauri::command]
+#[specta::specta]
+pub fn agent_delete_profile_session(
+    window: Window,
+    state: State<'_, AppState>,
+    provider: String,
+    session_id: String,
+    profile_id: Option<String>,
+    profile_binding_key: Option<String>,
+) -> IdeResult<()> {
+    agent::delete_profile_session(&state.host, window.label(), provider, session_id, profile_id, profile_binding_key)
+}
+
+/// Imports a session from a chat profile's folder as a task bound to that profile.
+#[tauri::command]
+#[specta::specta]
+pub fn agent_import_profile_session(
+    window: Window,
+    state: State<'_, AppState>,
+    provider: String,
+    session_id: String,
+    profile_id: Option<String>,
+    profile_binding_key: Option<String>,
+) -> IdeResult<AgentTask> {
+    agent::import_profile_session(&state.host, window.label(), provider, session_id, profile_id, profile_binding_key)
 }
 
 /// Sends a message; while the agent works, steer if requested and supported, else queue.

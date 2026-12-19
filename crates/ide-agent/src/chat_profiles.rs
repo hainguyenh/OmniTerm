@@ -3,7 +3,10 @@
 mod create;
 use crate::{AgentChatProfile, AgentSource, provider::ProviderSpec};
 use ide_core::{IdeError, IdeResult, process::host_var_os};
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 const CLAUDE_CONFIG_DIR: &str = "CLAUDE_CONFIG_DIR";
 type Identity = Option<Option<String>>;
@@ -202,11 +205,17 @@ pub(crate) fn named(spec: &ProviderSpec, home: Option<&Path>, overridden: bool) 
                     display_name: profile.profile_name.clone(),
                     profile_binding_key: binding_key(&profile.profile_name, &directory)?,
                     profile_id: profile.profile_name,
+                    launcher: profile.launcher.is_some(),
                 },
                 directory,
             })
         })
         .collect()
+}
+
+/// The configuration directories of the named Claude profiles, to read their session history.
+pub(crate) fn directories(spec: &ProviderSpec, home: Option<&Path>) -> Vec<PathBuf> {
+    named(spec, home, false).into_iter().map(|candidate| PathBuf::from(candidate.directory)).collect()
 }
 
 pub(crate) fn bind(
@@ -305,6 +314,31 @@ mod tests {
                 {"agent": "claude", "profileId": "claude-work", "displayName": "claude-work"},
             ])
         );
+    }
+
+    #[test]
+    fn a_launcher_that_only_selects_a_directory_is_a_chat_profile() {
+        let root = tempfile::tempdir().unwrap();
+        let home = dunce::canonicalize(root.path()).unwrap();
+        let dir = home.join(".quotashift/claude-profiles/five");
+        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir_all(home.join(".local/bin")).unwrap();
+        let (file, body) = if cfg!(windows) {
+            ("claude-5.cmd", format!("@echo off\r\nset \"CLAUDE_CONFIG_DIR={}\"\r\ncall claude %*\r\n", dir.display()))
+        } else {
+            ("claude-5", format!("#!/bin/sh\nexport CLAUDE_CONFIG_DIR={}\nexec claude \"$@\"\n", dir.display()))
+        };
+        fs::write(home.join(".local/bin").join(file), body).unwrap();
+        let spec = builtin_spec("claude").unwrap();
+        let profiles: Vec<_> = named(&spec, Some(&home), false).into_iter().map(|c| c.public).collect();
+        assert_eq!(profiles.len(), 1, "{profiles:?}");
+        assert_eq!((profiles[0].profile_id.as_str(), profiles[0].launcher), ("claude-5", true));
+        let wire = serde_json::to_value(&profiles[0]).unwrap();
+        assert_eq!(wire["launcher"], json!(true));
+        assert!(!wire.to_string().contains("quotashift"));
+        let (_, _, env) =
+            bind(&spec, Some(&home), Some("claude-5"), Some(&profiles[0].profile_binding_key), false).unwrap();
+        assert_eq!(Path::new(&env[CLAUDE_CONFIG_DIR]), dir);
     }
 
     #[test]

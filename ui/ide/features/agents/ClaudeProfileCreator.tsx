@@ -4,7 +4,7 @@ import { writeClipboardText } from "@/platform/clipboard";
 import { useTx } from "@/platform/i18n";
 import { call, commands, IpcError } from "@/platform/ipc";
 import { usePlatform } from "@/platform/platformInfo";
-import { Dialog, Input, Select } from "@/ui";
+import { Dialog, Icon, Input, Select } from "@/ui";
 import { refreshChatProfiles } from "./chatProfiles";
 import { isBoundProfile, sameDraftProfile, type ChatProfileSelection } from "./profileIdentity";
 import styles from "./ClaudeProfileCreator.module.css";
@@ -88,13 +88,13 @@ export function ClaudeProfileCreator({ profiles, onClose, onUse }: Props) {
       <div className={styles.form}>
         {created ? (
           <>
-            <strong role="status">{created.displayName}</strong>
+            <strong role="status" className={styles.label}><Icon name="review-default-avatar" size={14} />{created.displayName}</strong>
             <span>{windows ? tx("Sign in separately in PowerShell:") : tx("Sign in separately in a terminal:")}</span>
             <code className={styles.command}>{command}</code>
             <button type="button" className={styles.copy} onClick={() => {
               void writeClipboardText(command).then(() => { setCopied(true); setError(""); })
                 .catch(() => setError(tx("Select and copy the command manually.")));
-            }}>{copied ? tx("Copied") : tx("Copy sign-in command")}</button>
+            }}><Icon name={copied ? "check" : "copy"} size={14} />{copied ? tx("Copied") : tx("Copy sign-in command")}</button>
             <span className={styles.note}>
               {listed ? tx("Use profile selects it for this draft. No prompt will be sent.")
                 : tx("Waiting for this profile to appear in the local list. Refocus the window to refresh.")}
@@ -102,22 +102,24 @@ export function ClaudeProfileCreator({ profiles, onClose, onUse }: Props) {
           </>
         ) : (
           <>
-            <label className={styles.field}>
-              {tx("Profile name")}
-              <Input aria-label="Profile name" placeholder="work" value={name} disabled={busy} invalid={!!name && (!valid || duplicate)}
-                onChange={(e) => { setName(e.target.value); setError(""); }} />
-            </label>
-            <div className={styles.note}>{valid ? <code>~/.claude-{suffix}</code>
-              : tx("1–40 letters, digits or underscores. Start with a letter or digit.")}</div>
             <div className={styles.field}>
-              {tx("Settings")}
+              <label className={styles.field}>
+                <span className={styles.label}><Icon name="review-default-avatar" size={14} />{tx("Profile name")}</span>
+                <Input aria-label="Profile name" placeholder="work" value={name} disabled={busy} invalid={!!name && (!valid || duplicate)}
+                  onChange={(e) => { setName(e.target.value); setError(""); }} />
+              </label>
+              <div className={styles.note}>{valid ? <code>~/.claude-{suffix}</code>
+                : tx("1–40 letters, digits or underscores. Start with a letter or digit.")}</div>
+            </div>
+            <div className={styles.field}>
+              <span className={styles.label}><Icon name="settings" size={14} />{tx("Settings")}</span>
               <Select aria-label="Settings source" value={template} disabled={busy}
-                options={[{ label: "Start empty", value: "" }, ...options.map(({ value, label }) => ({
-                  value, label: tx("Copy preferences from") + " " + label, verbatim: true,
+                options={[{ label: "Start empty", value: "", icon: "file" }, ...options.map(({ value, label }) => ({
+                  value, label: tx("Copy preferences from") + " " + label, verbatim: true, icon: "copy",
                 }))]}
                 onChange={(value) => { setTemplate(value); setError(""); }} />
+              <div className={styles.note}>{tx("Only safe display and model preferences can be copied. Sign-in, history, permissions and hooks stay separate.")}</div>
             </div>
-            <div className={styles.note}>{tx("Only safe display and model preferences can be copied. Sign-in, history, permissions and hooks stay separate.")}</div>
           </>
         )}
         {(error || (!created && issue)) && <span role="alert" className={styles.error}>{error || issue}</span>}

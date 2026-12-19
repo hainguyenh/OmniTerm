@@ -4,10 +4,7 @@ import { useRemote } from "@/platform/remote";
 import { useProject } from "@/platform/project";
 import { IconButton } from "@/ui";
 import { notifications } from "@/workbench/contributions";
-import { isToolWindowVisible, useToolWindowLayout } from "@/workbench/toolwindows/store";
-import { omnitermActionId } from "../../../platform/omnitermActions";
 import { openTerminalHere } from "../../../platform/terminalFolder";
-import { SESSIONS_TOOL_WINDOW } from "../../../platform/toggleSessionsToolWindow";
 import { canOpenChatTerminal, resolveChatTerminalFolder, type ChatTerminalTarget } from "./chatTerminalFolder";
 
 /** The draft's selected project or the running chat's own checkout, never the globally active tab. */
@@ -45,26 +42,17 @@ export function ChatFolderActions({ target }: { target: ChatTerminalTarget }) {
       userInitiated: true,
     });
   };
-  const shown = useToolWindowLayout(() => isToolWindowVisible(SESSIONS_TOOL_WINDOW));
   return (
-    <>
-      <IconButton
-        icon="sidebar"
-        title="Toggle Sessions Sidebar"
-        action={omnitermActionId("toggleSidebar")}
-        pressed={shown}
-        data-tooltip-focus=""
-      />
-      <IconButton
-        icon="terminal"
-        aria-label="Open Terminal Here"
-        title={allowed ? `Open Terminal Here · ${folder}` : "This chat has no trusted local folder"}
-        disabled={!allowed}
-        aria-busy={checking || undefined}
-        aria-disabled={checking || undefined}
-        data-tooltip-focus=""
-        onClick={() => void open()}
-      />
-    </>
+    <IconButton
+      icon="terminal"
+      size="small"
+      aria-label="Open Terminal Here"
+      title={allowed ? `Open Terminal Here · ${folder}` : "This chat has no trusted local folder"}
+      disabled={!allowed}
+      aria-busy={checking || undefined}
+      aria-disabled={checking || undefined}
+      data-tooltip-focus=""
+      onClick={() => void open()}
+    />
   );
 }

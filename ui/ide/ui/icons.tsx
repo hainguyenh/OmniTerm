@@ -252,6 +252,7 @@ const ICONS = {
   quote: "omniterm/general/quote",
   settings: "general/settings",
   help: "omniterm/general/help",
+  "info-outline": "omniterm/general/infoOutline",
   "page-first": "omniterm/general/pageFirst",
   "page-last": "omniterm/general/pageLast",
   sliders: "omniterm/general/sliders",

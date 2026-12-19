@@ -181,6 +181,9 @@
   border-radius: var(--radius-small);
   background-color: var(--bg-editor, var(--bg-island, var(--bg-app)));
 }
+.editorActionSlot {
+  display: contents;
+}
 .pin {
   color: var(--fg-muted);
   margin-left: -2px;

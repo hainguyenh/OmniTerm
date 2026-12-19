@@ -115,6 +115,30 @@ pub struct AgentSettings {
     #[serde(deserialize_with = "or_default")]
     #[specta(type = BTreeMap<String, AgentMcpServer>)]
     pub mcp_servers: BTreeMap<String, AgentMcpServer>,
+    /// Extra folders to read other apps' sessions from, beside the default places
+    /// (Claude Code `projects/` and Codex `sessions/` folders), each added by the user.
+    #[serde(deserialize_with = "or_default")]
+    #[specta(type = Vec<SessionFolder>)]
+    pub session_folders: Vec<SessionFolder>,
+}
+
+/// Which app's session store a [`SessionFolder`] is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SessionStoreKind {
+    /// A Claude Code configuration folder (holds `projects/`).
+    Claude,
+    /// A Codex home (holds `sessions/`).
+    Codex,
+}
+
+/// A folder the user added to read sessions from (Settings › Agents).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionFolder {
+    pub kind: SessionStoreKind,
+    /// An absolute path; checked when saved and again when used.
+    pub path: String,
 }
 
 impl Default for AgentSettings {
@@ -135,6 +159,7 @@ impl Default for AgentSettings {
             while_running: WhileRunning::Queue,
             defaults: BTreeMap::new(),
             mcp_servers: BTreeMap::new(),
+            session_folders: Vec::new(),
         }
     }
 }
@@ -626,7 +651,7 @@ pub struct NotificationSettings {
 
 impl Default for NotificationSettings {
     fn default() -> Self {
-        Self { balloons: true, sound: false, groups: BTreeMap::new() }
+        Self { balloons: true, sound: true, groups: BTreeMap::new() }
     }
 }
 
@@ -1066,10 +1091,7 @@ pub struct MarkdownSettings {
 
 impl Default for MarkdownSettings {
     fn default() -> Self {
-        Self {
-            preview_font_size: None,
-            explorer_preview: true,
-        }
+        Self { preview_font_size: None, explorer_preview: true }
     }
 }
 
@@ -1585,7 +1607,6 @@ mod tests {
         assert_eq!(serde_json::to_value(classic).expect("round-trip")["explorerPreview"], false);
     }
 
-
     #[test]
     fn index_and_server_idle_settings_default_and_parse() {
         let settings: Settings = serde_json::from_str("{}").unwrap();
@@ -1755,11 +1776,24 @@ mod tests {
     }
 
     #[test]
+    fn session_folders_round_trip_and_a_bad_list_reads_as_empty() {
+        let text = r#"{"agents":{"sessionFolders":[{"kind":"claude","path":"/a"},{"kind":"codex","path":"/b"}]}}"#;
+        let settings: Settings = serde_json::from_str(text).unwrap();
+        let kinds: Vec<_> = settings.agents.session_folders.iter().map(|f| (f.kind, f.path.as_str())).collect();
+        assert_eq!(kinds, [(SessionStoreKind::Claude, "/a"), (SessionStoreKind::Codex, "/b")]);
+        let back: Settings = serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
+        assert_eq!(back.agents.session_folders, settings.agents.session_folders);
+        let bad: Settings = serde_json::from_str(r#"{"agents":{"sessionFolders":[{"kind":"vim"}]}}"#).unwrap();
+        assert!(bad.agents.session_folders.is_empty());
+    }
+
+    #[test]
     fn agent_meters_default_and_round_trip() {
         let old: Settings = serde_json::from_str(r#"{"agents":{"showCost":true}}"#).unwrap();
         assert!(old.agents.show_cost);
         assert!(old.agents.show_context_usage && old.agents.show_work_time && old.agents.show_usage_limits);
         assert!(!Settings::default().agents.show_cost);
+        assert!(Settings::default().agents.session_folders.is_empty());
         let mut settings = Settings::default();
         settings.agents.show_usage_limits = false;
         let json = serde_json::to_value(&settings).unwrap();

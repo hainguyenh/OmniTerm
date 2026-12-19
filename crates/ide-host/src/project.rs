@@ -637,10 +637,12 @@ impl Host {
             },
             self.runtime.clone(),
         ));
-        let settings = settings.clone();
+        let mcp_settings = settings.clone();
         agents.set_mcp_servers_hook(Box::new(move || {
-            ide_agent::mcp::servers_from_settings(&Default::default(), &settings.effective().agents.mcp_servers)
+            ide_agent::mcp::servers_from_settings(&Default::default(), &mcp_settings.effective().agents.mcp_servers)
         }));
+        let settings = settings.clone();
+        agents.set_session_folders_hook(Box::new(move || settings.effective().agents.session_folders));
         (db, http_history, agents)
     }
 }

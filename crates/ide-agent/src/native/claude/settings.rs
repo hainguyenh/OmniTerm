@@ -1,6 +1,7 @@
 //! A session's settings as ACP config options: model, permission mode and effort, from
 //! what Claude Code reports in its `initialize` and `get_settings` responses.
 
+use crate::AgentConfigChoice;
 use serde_json::{Value, json};
 
 #[derive(Clone, Debug, Default)]
@@ -41,6 +42,14 @@ pub(super) fn cli_at_least(init: &Value, minimum: (u32, u32, u32)) -> bool {
         let parsed = next().zip(next()).zip(next());
         parsed.is_some_and(|((a, b), c)| (a, b, c) >= minimum) && parts.next().is_none()
     })
+}
+
+/// The mode a wrapper chat starts in unless the user chose one. It is sent only when the session
+/// offers it (the running model supports Auto), and again once a model that does runs.
+pub(crate) fn default_to_auto_mode(wanted: &mut Vec<AgentConfigChoice>) {
+    if !wanted.iter().any(|choice| choice.id == MODE) {
+        wanted.push(AgentConfigChoice { id: MODE.to_owned(), value: "auto".to_owned() });
+    }
 }
 
 const MODES: [(&str, &str, &str); 5] = [
@@ -261,6 +270,17 @@ fn capitalize(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wrapper_chats_default_to_auto_mode_but_keep_a_chosen_mode() {
+        let mut unset = vec![AgentConfigChoice { id: "model".into(), value: "opus".into() }];
+        default_to_auto_mode(&mut unset);
+        assert!(unset.iter().any(|c| c.id == MODE && c.value == "auto"));
+        let mut chosen = vec![AgentConfigChoice { id: MODE.into(), value: "plan".into() }];
+        default_to_auto_mode(&mut chosen);
+        assert_eq!(chosen.len(), 1);
+        assert_eq!(chosen[0].value, "plan");
+    }
 
     fn init() -> Value {
         json!({

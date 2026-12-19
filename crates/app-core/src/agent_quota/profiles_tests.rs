@@ -208,3 +208,70 @@ fn keeps_the_first_profile_folder_and_skips_missing_or_misnamed_ones() {
         )]
     );
 }
+
+#[test]
+fn wrapper_profiles_include_launchers_that_only_select_a_directory() {
+    let root = tempfile::tempdir().expect("temp home");
+    let home = dunce::canonicalize(root.path()).expect("canonical temp home");
+    let bin = home.join("bin");
+    let shared = home.join("shared");
+    for dir in [
+        &bin,
+        &shared,
+        &home.join(".claude"),
+        &home.join(".claude-work"),
+    ] {
+        std::fs::create_dir_all(dir).expect("create test directory");
+    }
+    let profile_dir = home
+        .join(".quotashift")
+        .join("claude-profiles")
+        .join("five");
+    std::fs::create_dir_all(&profile_dir).expect("create launcher profile");
+    let (ext, set, run) = if cfg!(windows) {
+        (
+            ".cmd",
+            "set \"CLAUDE_CONFIG_DIR={}\"\r\nset \"ANTHROPIC_API_KEY=\"\r\n",
+            "call claude %*\r\n",
+        )
+    } else {
+        (
+            "",
+            "export CLAUDE_CONFIG_DIR={}\nunset ANTHROPIC_API_KEY\n",
+            "exec claude \"$@\"\n",
+        )
+    };
+    let launcher = |name: &str, body: String| {
+        std::fs::write(bin.join(format!("{name}{ext}")), body).expect("write launcher");
+    };
+    let selects = |dir: &Path| set.replace("{}", dir.to_str().expect("utf-8 test path"));
+    launcher("claude-5", selects(&profile_dir) + run);
+    // A launcher whose name matches a profile folder selects its own directory instead.
+    launcher("claude-work", selects(&shared) + run);
+    // Not a plain directory selection, a missing directory, the default profile and a directory
+    // outside home are skipped.
+    launcher("claude-extra", selects(&shared) + "echo hi\n" + run);
+    launcher("claude-gone", selects(&home.join("missing")) + run);
+    launcher("claude-default", selects(&home.join(".claude")) + run);
+    let outside = tempfile::tempdir().expect("directory outside home");
+    launcher("claude-outside", selects(outside.path()) + run);
+
+    let found = wrapper_profiles_in(&home, &[bin]);
+    let names: Vec<_> = found
+        .iter()
+        .map(|p| {
+            (
+                p.profile_name.as_str(),
+                p.profile_dir.clone(),
+                p.launcher.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        names,
+        vec![
+            ("claude-5", Some(profile_dir), Some("claude-5")),
+            ("claude-work", Some(shared), Some("claude-work")),
+        ]
+    );
+}

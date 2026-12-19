@@ -53,7 +53,7 @@ function localPath(text: string, cwd: string, explicit: boolean): PathLink | nul
   const raw = position ? text.slice(0, position.index) : text;
   const value = win ? raw.replaceAll("\\", "/") : raw;
   const absolute = value.startsWith("/") || DRIVE.test(value);
-  // Never accept device/UNC paths, URI schemes, NTFS streams or foreign absolute paths.
+  // Never accept device/UNC paths, URI schemes or NTFS streams.
   if (!value || value.startsWith("//") || value.includes("\\") || value.slice(DRIVE.test(value) ? 2 : 0).includes(":"))
     return null;
   if (!explicit) {
@@ -62,22 +62,31 @@ function localPath(text: string, cwd: string, explicit: boolean): PathLink | nul
         !/^(?:Dockerfile|Makefile|README|LICENSE|Cargo.lock)$/.test(value)) return null;
   }
   const prefix = root + "/";
+  let base = prefix;
   let rel = value;
+  // A relative path may climb out of the chat's folder, but never above the root.
+  let depth = root.split("/").filter((segment) => segment && !/^[a-z]:$/i.test(segment)).length;
   if (absolute) {
     const normalized = win ? value.toLowerCase() : value;
-    const base = win ? prefix.toLowerCase() : prefix;
-    if (normalized === base.slice(0, -1)) rel = "";
-    else if (normalized.startsWith(base)) rel = value.slice(prefix.length);
-    else return null;
+    const inside = win ? prefix.toLowerCase() : prefix;
+    if (normalized === inside.slice(0, -1)) rel = "";
+    else if (normalized.startsWith(inside)) rel = value.slice(prefix.length);
+    else {
+      // Any local file may open; the host resolves and checks it on activation.
+      // A path in the other platform's style cannot be one of this machine's.
+      if (win !== DRIVE.test(value)) return null;
+      base = win ? value.slice(0, 3) : "/";
+      rel = value.slice(base.length);
+      depth = 0;
+    }
   }
-  let depth = 0;
   for (const segment of rel.split("/")) {
     if (!segment || segment === ".") continue;
     if (segment === "..") {
       if (--depth < 0) return null;
     } else depth++;
   }
-  const link: PathLink = { path: prefix + rel.replace(/^\.\//, "") };
+  const link: PathLink = { path: base + rel.replace(/^\.\//, "") };
   const line = position?.[1] ?? position?.[3];
   if (line) link.line = Math.max(0, Number(line) - 1);
   if (position?.[2]) link.col = Math.max(0, Number(position[2]) - 1);

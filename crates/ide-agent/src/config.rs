@@ -198,9 +198,9 @@ pub(crate) fn usage_of(update: &Value) -> Option<AgentUsage> {
         c.buffer = c.buffer.filter(|n| *n > 0 && *n <= window);
         c.deferred = c.deferred.filter(|m| m.len() <= 32 && m.keys().all(|k| valid_name(k)));
         c.details = c.details.filter(|m| {
-            m.len() <= 16 && m.iter().all(|(k, items)| {
-                valid_name(k) && items.len() <= 1024 && items.keys().all(|key| valid_name(key))
-            })
+            m.len() <= 16
+                && m.iter()
+                    .all(|(k, items)| valid_name(k) && items.len() <= 1024 && items.keys().all(|key| valid_name(key)))
         });
         Some(Box::new(c))
     });

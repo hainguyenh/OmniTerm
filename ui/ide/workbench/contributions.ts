@@ -378,6 +378,11 @@ export const EditorShownProvider = EditorShown.Provider;
 /** Whether this editor tab is the one its pane shows (a `keepAlive` tab stays mounted when it isn't). */
 export const useEditorShown = () => useContext(EditorShown);
 
+/** A pane's header action slot for controls owned by its visible editor. */
+const EditorHeaderSlot = createContext<HTMLElement | null>(null);
+export const EditorHeaderSlotProvider = EditorHeaderSlot.Provider;
+export const useEditorHeaderSlot = () => useContext(EditorHeaderSlot);
+
 const ToolWindowShown = createContext(true);
 export const ToolWindowShownProvider = ToolWindowShown.Provider;
 /** Whether this tool window is showing (one shown once stays mounted while hidden). */

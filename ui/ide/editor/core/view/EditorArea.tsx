@@ -21,6 +21,7 @@ import {
   prepareMenuGroups,
   textEditorWrapperFor,
   EditorShownProvider,
+  EditorHeaderSlotProvider,
   useContributions,
   useFileDecorations,
   useEditorDocumentRevision,
@@ -282,6 +283,7 @@ function PaneView({ paneId }: { paneId: string }) {
 
   // Dropping a tab or project files on the editor: an edge splits, the middle opens / moves here.
   const contentRef = useRef<HTMLDivElement>(null);
+  const [actionSlot, setActionSlot] = useState<HTMLElement | null>(null);
   const hasPane = !!pane;
   useEffect(() => {
     const el = contentRef.current;
@@ -402,19 +404,21 @@ function PaneView({ paneId }: { paneId: string }) {
         aria-labelledby={active ? `editor-${paneId}-tab-${active.id}` : undefined}
         ref={contentRef}
       >
-        {kept.map((tab) => (
-          <KindEditor key={tab.id} tab={tab} shown={tab === active} kept />
-        ))}
-        {!active ? (
-          multiPane ? (
-            <EmptyPane paneId={paneId} />
+        <EditorHeaderSlotProvider value={actionSlot}>
+          {kept.map((tab) => (
+            <KindEditor key={tab.id} tab={tab} shown={tab === active} kept />
+          ))}
+          {!active ? (
+            multiPane ? (
+              <EmptyPane paneId={paneId} />
+            ) : (
+              <EmptyEditor />
+            )
           ) : (
-            <EmptyEditor />
-          )
-        ) : (
-          !kept.includes(active) && <PaneContent paneId={paneId} tab={active} />
-        )}
-        {active && <FloatingEditorActions paneId={paneId} tab={active} contentRef={contentRef} />}
+            !kept.includes(active) && <PaneContent paneId={paneId} tab={active} />
+          )}
+        </EditorHeaderSlotProvider>
+        {active && <FloatingEditorActions paneId={paneId} tab={active} contentRef={contentRef} actionSlotRef={setActionSlot} />}
         {active && <FloatingZoomControls contentRef={contentRef} tabId={active.id} />}
         {dropZone && <div className={clsx(styles.dropZone, styles[`drop-${dropZone}`])} aria-hidden="true" />}
       </div>

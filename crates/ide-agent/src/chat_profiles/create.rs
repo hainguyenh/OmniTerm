@@ -161,6 +161,11 @@ fn create(
     let home = dunce::canonicalize(home).map_err(|_| IdeError::invalid(IO_ERROR))?;
     check_available(&home, name)?;
     let candidates = named(spec, Some(&home), false);
+    let alias = format!("claude-{name}");
+    // A launcher of this name already selects its own directory, so the name would not reach a new one.
+    if candidates.iter().any(|p| p.public.profile_id.eq_ignore_ascii_case(&alias)) {
+        return Err(IdeError::invalid(EXISTS));
+    }
     if app_core::agent_quota::wrapper_profiles(&home).len() >= 50 {
         return Err(IdeError::invalid("The local Claude profile list is full."));
     }
@@ -173,7 +178,6 @@ fn create(
             .ok_or_else(|| IdeError::invalid(SOURCE))?,
         _ => return Err(IdeError::invalid(SOURCE)),
     };
-    let alias = format!("claude-{name}");
     let dir = home.join(format!(".{alias}"));
     let directory = dir.to_str().ok_or_else(|| IdeError::invalid(IO_ERROR))?;
     #[cfg(unix)]

@@ -43,6 +43,10 @@ beforeEach(() => {
 it("starts empty and requires a valid, unique name before submission; cancel is harmless", async () => {
   const input = await open();
   expect(button("Settings source")).toHaveTextContent("Start empty");
+  // The chosen settings source, and each field label, shows its icon.
+  expect(button("Settings source").querySelector("svg")).not.toBeNull();
+  expect(screen.getByText("Profile name").querySelector("svg")).not.toBeNull();
+  expect(screen.getByText("Settings").querySelector("svg")).not.toBeNull();
   for (const value of ["", "../x", "x&y", "x".repeat(41), "WORK"]) {
     fireEvent.change(input, { target: { value } });
     expect(button("Create profile")).toBeDisabled();

@@ -198,6 +198,7 @@ export const DEFAULT_SETTINGS: ValidSettings = {
     whileRunning: "queue",
     defaults: {},
     mcpServers: {},
+    sessionFolders: [],
   },
   mcpServer: { enabled: false },
   ...DEFAULT_WORKFLOW,
@@ -252,6 +253,16 @@ function agentMcpServers(v: unknown): Required<AgentSettings>["mcpServers"] {
     };
   }
   return out;
+}
+
+function sessionFolders(v: unknown): Required<AgentSettings>["sessionFolders"] {
+  return (Array.isArray(v) ? v : []).flatMap((raw) => {
+    const folder = obj(raw);
+    const kind = oneOf(folder.kind, ["claude", "codex"] as const, "claude");
+    return folder.kind === kind && typeof folder.path === "string" && folder.path.trim()
+      ? [{ kind, path: folder.path.trim() }]
+      : [];
+  });
 }
 
 const oneOf = <T extends string>(v: unknown, allowed: readonly T[], d: T): T =>
@@ -367,6 +378,7 @@ export function validateSettings(raw: Settings | unknown): ValidSettings {
       whileRunning: oneOf(agents.whileRunning, ["queue", "steer"] as const, d.agents.whileRunning),
       defaults: agentDefaults(agents.defaults),
       mcpServers: agentMcpServers(agents.mcpServers),
+      sessionFolders: sessionFolders(agents.sessionFolders),
     },
     mcpServer: { enabled: bool(obj(root.mcpServer).enabled, d.mcpServer.enabled) },
     ...validateWorkflow(root),

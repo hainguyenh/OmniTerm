@@ -26,14 +26,33 @@ describe("chat transcript path candidates", () => {
 
   it.each(["foo()", "git status", "git add ./src", "1.5", "https://example.com", "file:///etc/hosts",
     "javascript:alert(1)", "//outside/share", "\\\\host\\share\\a.ts", "invalid\0name.ts", "lib.ts:ads",
-    "D:relative.ts", "../escape.ts", "/repo-other/out/", "channels/<slug>/out/", "script.sh && ./file.txt",
-  ])("ignores unsafe, non-path or out-of-scope text: %s", (input) => {
+    "D:relative.ts", "../../escape.ts", "C:/repo-other/out/", "channels/<slug>/out/", "script.sh && ./file.txt",
+  ])("ignores unsafe, non-path or foreign-platform text: %s", (input) => {
     expect(pathLink(input, "/repo")).toBeNull();
   });
 
-  it.each(["%2F%2Fother%2Fshare", "javascript%3Aalert", "javascript%3A123", "data%3Atext/plain", "%2E%2E/out", "%", "#anchor", "%23anchor", "%00"])(
+  it.each(["%2F%2Fother%2Fshare", "javascript%3Aalert", "javascript%3A123", "data%3Atext/plain", "%2E%2E/%2E%2E/out", "%", "#anchor", "%23anchor", "%00"])(
     "declines invalid or nonlocal link %s after decoding", (href) => {
       expect(fileHref(href, "/repo")).toBeNull();
     },
   );
+});
+
+describe("chat paths outside the chat's folder", () => {
+  it.each([
+    ["../escape.ts", "/repo", "/repo/../escape.ts"],
+    ["/repo-other/out/", "/repo", "/repo-other/out/"],
+    ["%2E%2E/out", "/repo", "/repo/../out"],
+    ["D:/other/notes.md:4", "C:/work/repo", "D:/other/notes.md"],
+  ])("links %s from %s for the host to check", (text, cwd, path) => {
+    const link = text.includes("%") ? fileHref(text, cwd) : pathLink(text, cwd);
+    expect(link?.path).toBe(path);
+  });
+
+  it("never climbs above the root or crosses platform styles", () => {
+    expect(pathLink("../../a.ts", "/repo")).toBeNull();
+    expect(pathLink("C:/x/a.ts", "/repo")).toBeNull();
+    expect(pathLink("/x/a.ts", "C:/repo")).toBeNull();
+    expect(pathLink("C:/../a.ts", "C:/repo")).toBeNull();
+  });
 });

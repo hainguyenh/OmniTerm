@@ -10,6 +10,7 @@
 pub(crate) mod cli;
 mod context;
 pub(crate) mod history;
+mod mcp;
 mod settings;
 mod tools;
 mod translate;
@@ -23,7 +24,7 @@ use ide_jsonrpc::{Handler, Peer, RpcError, codes};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use settings::Settings;
-pub(crate) use settings::ULTRACODE;
+pub(crate) use settings::{ULTRACODE, default_to_auto_mode};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -414,7 +415,7 @@ impl Shim {
                         "promptCapabilities": { "image": true, "embeddedContext": true },
                         "sessionCapabilities": { "fork": {} },
                         "mcpCapabilities": { "stdio": true, "http": true, "sse": true },
-                        "_meta": { "omniterm": { "rollback": true, "steer": true, "backgroundTasks": true } },
+                        "_meta": { "omniterm": { "rollback": true, "steer": true, "backgroundTasks": true, "liveMcp": true } },
                     },
                     "agentInfo": { "name": "claude", "title": "Claude Code", "version": self.version() },
                     "authMethods": [],
@@ -523,6 +524,19 @@ impl Shim {
                 let proc = session.st.lock().proc.clone().ok_or_else(|| internal("Claude Code is not running"))?;
                 rt.block_on(proc.control(json!({ "subtype": "stop_task", "task_id": task }))).map_err(internal)?;
                 Ok(json!({}))
+            }
+            "_omniterm/mcp_status" | "_omniterm/mcp_toggle" => {
+                let session = self.session(&params)?;
+                let proc = rt.block_on(session.ensure()).map_err(internal)?;
+                if method == "_omniterm/mcp_toggle" {
+                    let name = params.get("name").and_then(Value::as_str).ok_or_else(|| invalid("no name"))?;
+                    let enabled =
+                        params.get("enabled").and_then(Value::as_bool).ok_or_else(|| invalid("no enabled"))?;
+                    // Turning a server on waits for it to connect; Claude Code reports a failure.
+                    rt.block_on(proc.control(mcp::toggle(name, enabled))).map_err(internal)?;
+                }
+                let status = rt.block_on(proc.control(json!({ "subtype": "mcp_status" }))).map_err(internal)?;
+                Ok(mcp::servers(&status))
             }
             "_omniterm/rollback" => {
                 let session = self.session(&params)?;

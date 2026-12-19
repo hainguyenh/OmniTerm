@@ -155,6 +155,10 @@ export const commands = {
 	agentMcpList: () => typedError<McpServer[], IdeError>(__TAURI_INVOKE("agent_mcp_list")),
 	/**  Lists global MCP names and disabled flags for the task's verified agent profile. */
 	agentGlobalMcp: (task: string) => typedError<GlobalMcpServer[] | null, IdeError>(__TAURI_INVOKE("agent_global_mcp", { task })),
+	/**  Lists the MCP servers a task's running agent loaded, as it reports them. */
+	agentLiveMcp: (task: string) => typedError<LiveMcpServer[] | null, IdeError>(__TAURI_INVOKE("agent_live_mcp", { task })),
+	/**  Turns one MCP server of a task's running agent on or off and returns the servers after. */
+	agentSetLiveMcp: (task: string, name: string, enabled: boolean) => typedError<LiveMcpServer[], IdeError>(__TAURI_INVOKE("agent_set_live_mcp", { task, name, enabled })),
 	/**  Creates or updates a User or Workspace MCP server and returns the updated list. */
 	agentMcpSave: (input: McpServerInput) => typedError<McpServer[], IdeError>(__TAURI_INVOKE("agent_mcp_save", { input })),
 	/**  Enables or disables an MCP server and returns the updated list. */
@@ -174,12 +178,23 @@ export const commands = {
 	createClaudeProfile: (name: string, sourceId: string | null, sourceBindingKey: string | null) => typedError<AgentChatProfile, IdeError>(__TAURI_INVOKE("create_claude_profile", { name, sourceId, sourceBindingKey })),
 	agentCreate: (request: NewAgentTask, profileId: string | null, profileBindingKey: string | null) => typedError<AgentTask, IdeError>(__TAURI_INVOKE("agent_create", { request, profileId, profileBindingKey })),
 	/**  Sessions on this machine that no task holds yet, newest first (#312). */
-	agentExternalSessions: () => typedError<ExternalSession[], IdeError>(__TAURI_INVOKE("agent_external_sessions")),
+	agentExternalSessions: (query: string | null) => typedError<ExternalSession[], IdeError>(__TAURI_INVOKE("agent_external_sessions", { query })),
+	/**
+	 *  The folders the user added to read sessions from, each with its problem if it no longer
+	 *  qualifies (Settings › Agents).
+	 */
+	agentSessionFolders: () => typedError<SessionFolderStatus[], IdeError>(__TAURI_INVOKE("agent_session_folders")),
 	/**
 	 *  Imports an external session as a task: its first turn loads and replays it (#312).
-	 *  With `config_dir` (a Claude configuration directory) the task runs under that account.
+	 *  With `config_dir` (a default or user-added session folder) the task runs under that account.
 	 */
 	agentImportSession: (provider: string, sessionId: string, configDir: string | null) => typedError<AgentTask, IdeError>(__TAURI_INVOKE("agent_import_session", { provider, sessionId, configDir })),
+	/**  Sessions in one chat profile's own folder that no task holds yet (its history). */
+	agentProfileSessions: (provider: string, profileId: string | null, profileBindingKey: string | null, query: string | null) => typedError<ExternalSession[], IdeError>(__TAURI_INVOKE("agent_profile_sessions", { provider, profileId, profileBindingKey, query })),
+	/**  Imports a session from a chat profile's folder as a task bound to that profile. */
+	agentImportProfileSession: (provider: string, sessionId: string, profileId: string | null, profileBindingKey: string | null) => typedError<AgentTask, IdeError>(__TAURI_INVOKE("agent_import_profile_session", { provider, sessionId, profileId, profileBindingKey })),
+	/**  Permanently deletes a terminal session's transcript from a chat profile's folder. */
+	agentDeleteProfileSession: (provider: string, sessionId: string, profileId: string | null, profileBindingKey: string | null) => typedError<null, IdeError>(__TAURI_INVOKE("agent_delete_profile_session", { provider, sessionId, profileId, profileBindingKey })),
 	/**  Sends a message; while the agent works, steer if requested and supported, else queue. */
 	agentPrompt: (task: string, prompt: AgentPrompt, now: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("agent_prompt", { task, prompt, now })),
 	/**  Drops a queued message and returns it (to edit it). */
@@ -1621,6 +1636,8 @@ export type AgentCapabilities = {
 	steer?: boolean,
 	/**  It reports its background tasks and stops them one by one. */
 	backgroundTasks?: boolean,
+	/**  It lists the MCP servers it loaded and turns each on or off while it runs. */
+	liveMcp?: boolean,
 };
 
 /**  A file the task changed, relative to [`AgentTask::base_commit`]. */
@@ -1639,6 +1656,8 @@ export type AgentChatProfile = {
 	/**  Proof that a named profile still identifies the same registered directory. */
 	profileBindingKey: string,
 	displayName: string,
+	/**  The terminal launcher of the same name selects this configuration, read from its script. */
+	launcher?: boolean,
 };
 
 export type AgentCommand = {
@@ -1959,6 +1978,11 @@ export type AgentSettings_Deserialize = {
 	 *  keyed by server name (`[agents.mcpServers.<name>]`).
 	 */
 	mcpServers?: { [key in string]: AgentMcpServer_Deserialize },
+	/**
+	 *  Extra folders to read other apps' sessions from, beside the default places
+	 *  (Claude Code `projects/` and Codex `sessions/` folders), each added by the user.
+	 */
+	sessionFolders?: SessionFolder[],
 };
 
 /**  Settings › Agents: what the conversation shows and how messages are sent. */
@@ -1994,6 +2018,11 @@ export type AgentSettings_Serialize = {
 	 *  keyed by server name (`[agents.mcpServers.<name>]`).
 	 */
 	mcpServers: { [key in string]: AgentMcpServer_Serialize },
+	/**
+	 *  Extra folders to read other apps' sessions from, beside the default places
+	 *  (Claude Code `projects/` and Codex `sessions/` folders), each added by the user.
+	 */
+	sessionFolders: SessionFolder[],
 };
 
 /**  Where an agent comes from. */
@@ -4388,8 +4417,10 @@ export type ExternalFormatterSettings = {
 
 /**  A session on this machine that no task holds yet. */
 export type ExternalSession = {
-	/**  The [`crate::AgentProvider`] id that owns it (`claude`, `codex`). */
+	/**  The agent provider that owns the session. */
 	provider: string,
+	/**  The client that created the session, when known. */
+	source: ExternalSessionSource | null,
 	/**  The id resuming it names (`--resume`, `thread/resume`). */
 	sessionId: string,
 	title: string,
@@ -4397,7 +4428,14 @@ export type ExternalSession = {
 	cwd: string | null,
 	/**  File modification time, ms since the epoch. */
 	updatedMs: number | null,
+	/**
+	 *  The store folder that holds the transcript (a Claude configuration directory or a Codex
+	 *  home); importing passes it back so the task runs under the account that owns the session.
+	 */
+	configDir: string | null,
 };
+
+export type ExternalSessionSource = "desktop" | "cli";
 
 /**  Tools › External Tools entry. */
 export type ExternalTool = {
@@ -4878,6 +4916,15 @@ export type GitSettings = {
 export type GlobalMcpServer = {
 	name: string,
 	disabled: boolean,
+};
+
+/**  One server as the agent reports it: never its command, URL, headers or env. */
+export type LiveMcpServer = {
+	name: string,
+	/**  As the agent reports it, such as `connected`, `pending`, `failed`, `needs-auth` or `disabled`. */
+	status: string,
+	/**  Where it is configured, such as `user`, `project` or `dynamic` (passed by OmniTerm). */
+	scope?: string,
 };
 
 export type GoBuildTags = {
@@ -8318,6 +8365,27 @@ export type SendKey = "enter" | "modEnter";
 
 /**  A running language server instance. */
 export type ServerId = number;
+
+/**  A folder the user added to read sessions from (Settings › Agents). */
+export type SessionFolder = {
+	kind: SessionStoreKind,
+	/**  An absolute path; checked when saved and again when used. */
+	path: string,
+};
+
+/**  A folder the user added, with what is wrong with it now (a folder can vanish). */
+export type SessionFolderStatus = {
+	kind: SessionStoreKind,
+	path: string,
+	error: string | null,
+};
+
+/**  Which app's session store a [`SessionFolder`] is. */
+export type SessionStoreKind =
+/**  A Claude Code configuration folder (holds `projects/`). */
+"claude" |
+/**  A Codex home (holds `sessions/`). */
+"codex";
 
 export type ServerInfo = {
 	id: ServerId,

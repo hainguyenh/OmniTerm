@@ -36,6 +36,8 @@ pub struct AgentCapabilities {
     pub steer: bool,
     /// It reports its background tasks and stops them one by one.
     pub background_tasks: bool,
+    /// It lists the MCP servers it loaded and turns each on or off while it runs.
+    pub live_mcp: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -56,6 +58,10 @@ pub struct AgentChatProfile {
     /// Proof that a named profile still identifies the same registered directory.
     pub profile_binding_key: String,
     pub display_name: String,
+    /// The terminal launcher of the same name selects this configuration, read from its script.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[specta(optional)]
+    pub launcher: bool,
 }
 
 pub(crate) fn deserialize_profile_id<'de, D: serde::Deserializer<'de>>(
