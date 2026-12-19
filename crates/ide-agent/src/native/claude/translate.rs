@@ -541,10 +541,15 @@ impl Translator {
                     if task.get("task_type").and_then(Value::as_str) != Some("local_bash") {
                         continue;
                     }
-                    let call = task.get("tool_use_id").and_then(Value::as_str).map(str::to_owned)
+                    let call = task
+                        .get("tool_use_id")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
                         .or_else(|| self.shell_calls.get(task.get("task_id")?.as_str()?).cloned());
                     if let Some(call) = call {
-                        if let Some(command) = self.tools.get(&call).and_then(|t| t.input.get("command")).and_then(Value::as_str) {
+                        if let Some(command) =
+                            self.tools.get(&call).and_then(|t| t.input.get("command")).and_then(Value::as_str)
+                        {
                             task["command"] = json!(command);
                         }
                         task["tool_use_id"] = json!(call);

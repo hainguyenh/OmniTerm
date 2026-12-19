@@ -4,6 +4,7 @@ import type { AgentChatProfile } from "@/bindings";
 import { useTx } from "@/platform/i18n";
 import { Select, type SelectOption } from "@/ui";
 import type { ClaudeProfileChoice } from "../../../utils/sessionQuickStart";
+import { providerIcon } from "./model";
 import { sameDraftProfile, type ChatProfileSelection } from "./profileIdentity";
 import { wrapperProfileChoices } from "./wrapperProfileChoices";
 
@@ -33,17 +34,18 @@ export function ChatProfilePicker({ provider, profiles, terminals = [], profileI
     && sameDraftProfile(choice.selection, { profileId, profileBindingKey }));
   // Values are stable across a refresh, and only verified native bindings are selectable.
   const options: SelectOption[] = [
-    { value: DEFAULT, label: "Default profile" },
-    ...(allowCreation ? [{ value: CREATE, label: "Create Claude profile…" }] : []),
+    { value: DEFAULT, label: "Default profile", icon: providerIcon(provider) },
+    ...(allowCreation ? [{ value: CREATE, label: "Create Claude profile…", icon: "plus" }] : []),
     ...choices.map((choice) => ({
       value: choice.key,
       label: choice.label,
       verbatim: true,
+      icon: choice.kind === "terminal-only" ? "terminal" : "review-default-avatar",
       disabled: choice.kind === "terminal-only",
     })),
   ];
   if (profileId != null && !selected) {
-    options.push({ value: UNAVAILABLE, label: "Unavailable profile", disabled: true });
+    options.push({ value: UNAVAILABLE, label: "Unavailable profile", icon: "warning", disabled: true });
   }
   return (
     <>

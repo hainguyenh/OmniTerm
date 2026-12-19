@@ -25,6 +25,7 @@ mod deps;
 mod fake_deps;
 mod iso_time;
 mod launcher;
+mod launcher_config;
 #[cfg(test)]
 mod no_network_tests;
 mod ordered_doc;

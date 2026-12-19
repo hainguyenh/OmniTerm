@@ -12,6 +12,7 @@ const { openInput, confirm, create, profiles, agentProbe, agentProviders } = vi.
   openInput: vi.fn(), confirm: vi.fn(), create: vi.fn(), profiles: vi.fn(), agentProbe: vi.fn(), agentProviders: vi.fn(),
 }));
 const creator = vi.hoisted(() => ({ desktop: false, make: vi.fn(), refresh: vi.fn() }));
+const listMcp = vi.hoisted(() => vi.fn());
 vi.mock("../chatProfiles", () => ({ useChatProfiles: profiles, refreshChatProfiles: creator.refresh }));
 vi.mock("@/workbench/contributions", async (original) => ({
   ...(await original<typeof import("@/workbench/contributions")>()),
@@ -30,11 +31,13 @@ vi.mock("@/platform/ipc", async (original) => ({
   commands: {
     agentProviders,
     agentProbe,
+    agentMcpList: listMcp,
     listAgentChatProfiles: () => [],
     vcsBranchInfo: (root: string) => ({ head: root === "/a/app" ? "main" : "dev" }),
     vcsBranches: () => ["main", "feature", "dev"].map((name) => ({ name, remote: false })),
     agentCreate: create,
     agentCommands: async () => [],
+    agentProfileSessions: () => [],
     createClaudeProfile: creator.make,
     fsResolveAgentPath: (_id: string, cwd: string) => [cwd, "dir"],
   },
@@ -77,16 +80,22 @@ beforeEach(() => {
   });
 });
 
+/** Session buttons, without folder headers or delete buttons. */
+const sessionRows = () => within(screen.getByRole("tabpanel")).getAllByRole("button")
+  .filter((button) => !button.hasAttribute("aria-expanded") && !/^Delete /.test(button.getAttribute("aria-label") ?? ""));
+
 it("scopes history to the current folder and profile, groups All by full path and reopens the exact session", async () => {
   render(<HomeEditor />);
   const current = await screen.findByRole("tab", { name: "Current folder", selected: true });
-  const titles = () => within(screen.getByRole("tabpanel")).getAllByRole("button")
-    .map((button) => button.getAttribute("title"));
+  const titles = () => sessionRows().map((button) => button.getAttribute("title"));
   expect(titles()).toEqual(["Alpha", "Zebra", "Beta"]);
   fireEvent.click(screen.getByRole("button", { name: "Name" }));
   expect(titles()).toEqual(["Alpha", "Beta", "Zebra"]);
   fireEvent.keyDown(current, { key: "ArrowRight" });
   expect(screen.getByRole("tab", { name: "All" })).toHaveAttribute("aria-selected", "true");
+  // Only the first folder starts open.
+  expect(titles()).toEqual(["Alpha", "Beta", "Zebra"]);
+  fireEvent.click(screen.getByRole("button", { name: /^app\/b\/app/, expanded: false }));
   expect(titles()).toEqual(["Alpha", "Beta", "Zebra", "Other agent", "Zebra"]);
   const search = screen.getByRole("searchbox", { name: "Search sessions" });
   fireEvent.change(search, { target: { value: "ZEBRA /b/" } });
@@ -98,6 +107,29 @@ it("scopes history to the current folder and profile, groups All by full path an
   expect(useAgents.getState().composers.get(HOME)?.text).toBe("Draft");
   expect(create).not.toHaveBeenCalled();
   expect(useAgents.getState().lastOpened.get("other")).toBeGreaterThan(300);
+});
+
+it("opens the draft sidebar with the selected agent's configured MCP servers", async () => {
+  listMcp.mockResolvedValueOnce([
+    { id: "one", name: "Shared MCP", enabled: true },
+    { id: "two", name: "Claude MCP", enabled: false, agents: ["claude"] },
+    { id: "three", name: "Codex MCP", enabled: true, agents: ["codex"] },
+  ]);
+  render(<HomeEditor />);
+  const toggle = screen.getByRole("button", { name: "Toggle Chat Sidebar" });
+  expect(screen.queryByRole("button", { name: "Toggle Sessions Sidebar" })).not.toBeInTheDocument();
+  expect(listMcp).not.toHaveBeenCalled();
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(toggle);
+  const sidebar = within(screen.getByRole("complementary", { name: "Chat sidebar" }));
+  expect(sidebar.getByText("Start a task to see its changed files.")).toBeVisible();
+  expect(await sidebar.findByText("Shared MCP")).toBeVisible();
+  expect(sidebar.getByText("Claude MCP").closest("li")).toHaveTextContent("Disabled");
+  expect(sidebar.queryByText("Codex MCP")).not.toBeInTheDocument();
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("complementary", { name: "Chat sidebar" })).not.toBeInTheDocument();
+  expect(useAgents.getState().composers.get(HOME)?.text).toBe("Draft");
 });
 
 it("does not reveal sessions from another account or an unverified import", async () => {
@@ -114,9 +146,9 @@ it("does not reveal sessions from another account or an unverified import", asyn
 
 it("sorts recently reopened sessions before more recently edited ones without persisting titles or prompts", async () => {
   render(<HomeEditor />);
-  const panel = await screen.findByRole("tabpanel");
+  await screen.findByRole("tabpanel");
   fireEvent.click(screen.getByTitle("Beta"));
-  expect(within(panel).getAllByRole("button")[0]).toHaveAttribute("title", "Beta");
+  expect(sessionRows()[0]).toHaveAttribute("title", "Beta");
   const visits = JSON.parse(localStorage.getItem("omniterm.agents.lastOpened.v1") ?? "[]");
   expect(visits).toEqual([["old", expect.any(Number)]]);
 });
@@ -291,8 +323,7 @@ it("sorts previous sessions with icon-only buttons that keep names and tooltips"
   fireEvent.click(name);
   expect(name).toHaveAttribute("aria-pressed", "true");
   expect(recent).toHaveAttribute("aria-pressed", "false");
-  expect(within(screen.getByRole("tabpanel")).getAllByRole("button")
-    .map((button) => button.getAttribute("title"))).toEqual(["Alpha", "Beta", "Zebra"]);
+  expect(sessionRows().map((button) => button.getAttribute("title"))).toEqual(["Alpha", "Beta", "Zebra"]);
 });
 
 it("lists confirmed missing agents separately without disabling More agents", () => {
@@ -323,6 +354,44 @@ const codexDraftOption = (id: string, name: string, value: string, label: string
   values: [{ value, name: label, description: null }],
 });
 
+it("selects Claude's own Auto mode for a new wrapper chat, and names the unset row after the agent", async () => {
+  const mode = codexDraftOption("mode", "Mode", "plan", "Plan");
+  agentProbe.mockImplementation((provider: string) => provider === "claude" ? {
+    provider, name: "Claude Code", version: "fixture", protocol: "native", error: null,
+    draftConfig: [{ ...mode, values: [...mode.values, { value: "auto", name: "Auto", description: null }] }],
+  } : null);
+  useAgents.setState((s) => ({
+    draft: { ...s.draft, provider: "claude" },
+    composers: new Map([[HOME, { text: "", files: [], images: [] }]]),
+  }));
+  render(<HomeEditor />);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Mode" })).toHaveTextContent(/^Auto$/));
+  // Give the virtual list a measured viewport; jsdom has no layout.
+  const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(144);
+  try {
+    fireEvent.click(screen.getByRole("button", { name: "Mode" }));
+    const list = await screen.findByRole("listbox", { name: "Mode" });
+    // One Auto: the agent's own choice, with no separate unset row beside it.
+    expect(within(list).getAllByRole("option").map((option) => option.textContent)).toEqual(["Plan", "Auto"]);
+  } finally {
+    height.mockRestore();
+  }
+});
+
+it("names the unset row after the agent when Auto isn't offered", async () => {
+  agentProbe.mockImplementation((provider: string) => provider === "claude" ? {
+    provider, name: "Claude Code", version: "fixture", protocol: "native", error: null,
+    draftConfig: [codexDraftOption("mode", "Mode", "plan", "Plan")],
+  } : null);
+  useAgents.setState((s) => ({
+    draft: { ...s.draft, provider: "claude" },
+    composers: new Map([[HOME, { text: "", files: [], images: [] }]]),
+  }));
+  render(<HomeEditor />);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Mode" })).toHaveTextContent(/default$/));
+  expect(screen.getByRole("button", { name: "Mode" })).not.toHaveTextContent("Provider Default");
+});
+
 it("shows model and mode from a no-session probe and submits only explicitly opted-in settings", async () => {
   agentProbe.mockImplementation((provider: string) => provider === "codex" ? {
     provider, name: "Codex", version: "fixture", protocol: "native", error: null,
@@ -336,8 +405,8 @@ it("shows model and mode from a no-session probe and submits only explicitly opt
   render(<HomeEditor />);
   await waitFor(() => expect(screen.getByRole("button", { name: "Model" })).toBeEnabled());
   const model = screen.getByRole("button", { name: "Model" });
-  expect(model).toHaveTextContent("Provider Default");
-  expect(screen.getByRole("button", { name: "Mode" })).toHaveTextContent("Provider Default");
+  expect(model).toHaveTextContent("Codex default");
+  expect(screen.getByRole("button", { name: "Mode" })).toHaveTextContent("Codex default");
   expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
   expect(agentProbe).toHaveBeenCalledWith("codex", false);
   expect(create).not.toHaveBeenCalled();
@@ -362,7 +431,7 @@ it("never shows a late default-probe model for a replacement profile", async () 
   act(() => useAgents.setState((s) => ({ draft: { ...s.draft, profileId: "work", profileBindingKey: "work-1" } })));
   await act(async () => settle({ provider: "claude", draftConfig: [codexDraftOption("model", "Model", "old-default", "Default model")] }));
   const model = screen.getByRole("button", { name: "Model" });
-  expect(model).toHaveTextContent("Provider Default");
+  expect(model).toHaveTextContent(/^Claude.* default$/);
   expect(model).toBeDisabled();
   expect(create).not.toHaveBeenCalled();
 });
@@ -417,7 +486,7 @@ it("does not borrow the window root's model catalog for a different workspace me
   await screen.findByRole("tab", { name: "Current folder" });
   const model = screen.getByRole("button", { name: "Model" });
   expect(model).toBeDisabled();
-  expect(model).toHaveTextContent("Provider Default");
+  expect(model).toHaveTextContent("Codex default");
   expect(agentProbe).not.toHaveBeenCalled();
   expect(create).not.toHaveBeenCalled();
 });

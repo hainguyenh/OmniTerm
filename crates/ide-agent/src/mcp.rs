@@ -4,7 +4,9 @@
 //! `.vscode/mcp.json`.
 
 mod global;
+mod live;
 pub use global::GlobalMcpServer;
+pub use live::LiveMcpServer;
 
 use crate::acp::Negotiated;
 use crate::{AgentMcpServer, McpKeyValue, McpScope, McpServer, McpServerInput, McpTransport};

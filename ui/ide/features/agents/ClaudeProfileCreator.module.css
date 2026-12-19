@@ -1,19 +1,33 @@
 .form, .field {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
 }
 
+/* The dialog body has no padding of its own. */
 .form {
-  gap: 12px;
+  gap: 18px;
+  padding: 16px 20px 8px;
   line-height: 1.5;
   overflow-wrap: anywhere;
+}
+
+.label,
+.copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.label {
+  font-weight: 600;
 }
 
 .note {
   color: var(--fg-muted);
   font-size: var(--fs-small);
+  line-height: 1.4;
 }
 
 .command {

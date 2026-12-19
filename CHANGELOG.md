@@ -10,8 +10,12 @@
 - **New Task**: Search previous sessions by folder, sort by recent activity or name with icon controls, and choose a local branch. **Use worktree** is off by default; choosing a different branch offers an isolated worktree instead of switching the current checkout.
 - **Context and session controls**: Click the context indicator for the reported breakdown and effective context budget, including a supported Claude auto-compact window. The composer offers **Compact** above 80% usage when the agent supports it. Compare category shares, cache reuse, free space and transcript counts where available. The MCP panel shows the selected agent’s read-only global server list alongside session controls. Names do not indicate connection health.
 - **Claude Ultracode**: Request workflows from the next turn in a supported Claude chat without changing the effort level or saving a global preference.
-- **Agent notifications**: Choose completion and input alerts separately for chat and AI terminals. Terminal alerts are off by default.
-- **Chat files**: Type `@` to find files or browse folders even before indexing. Follow a file path in a reply to open an editor tab, or select a folder path to reveal it in Explorer.
+- **Agent notifications**: Choose completion and input alerts separately for chat and AI terminals. Both are on by default, with sound.
+- **Chat files**: Type `@` to find files or browse folders even before indexing. Follow a file path in a reply to open an editor tab, or select a folder path to reveal it in Explorer. Any local file OmniTerm can read opens, including ones outside the chat's folder and the open workspace; network shares stay blocked.
+- **Claude launcher profiles**: A launcher script that only selects a Claude configuration folder (`CLAUDE_CONFIG_DIR`), such as `claude-work`, is now a chat profile you can select instead of **Terminal only**.
+- **Previous sessions**: A profile's history lists the sessions it ran in a terminal, tagged **Terminal**, and opens one as a chat under the same account. **All** includes any folder, search reaches older sessions, and each folder group collapses, with the first open. Delete a session or a whole folder after confirming; deleting a terminal session removes its transcript from the agent's history. Add extra session folders to read under **Sessions from other apps**.
+- **Chat sidebar**: Resize the Changes and Session MCP servers panes, or collapse either one to its header. In a Claude chat, the MCP pane lists the servers the session loaded, with their state and a switch to turn each on or off. Claude Code remembers the choice for the project. Notes sit behind an info button, and the list text can be selected and copied.
+- **Vietnamese**: Choose Tiếng Việt as the interface language.
 - **Run and child-agent inspection**: Resize the changes sidebar, open a run for its reported command and output, and read formatted child-agent transcripts. Live native Codex children support opt-in messaging; supported live Claude and Codex children can be stopped without stopping the parent.
 
 ### Changed
@@ -24,6 +28,9 @@
 - **Windows installer**: The NSIS setup and uninstall executables now use the OmniTerm app icon. On the interactive finish screen, **Create desktop shortcut** is unchecked by default.
 - **Git projects**: In a multi-repository workspace, the Commit panel lists every Git project, including clean ones with a count of zero. Only projects with changes are selectable in that list.
 - **Private workspace storage**: OmniTerm saves private workspace metadata in its app database instead of creating project-local `.omniterm` metadata or editing the project's ignore file. Legacy metadata remains readable and untouched.
+- **Claude Auto mode**: New and reopened Claude wrapper chats start in Auto when the model supports it. The mode picker preselects **Auto**, and an unset choice is named after its agent, such as **Codex default**.
+- **Claude theme**: The built-in Claude theme uses a sans-serif interface font (Inter, falling back to Segoe UI) instead of Cormorant Garamond, which was hard to read at small sizes.
+- **Chat profile menu**: Profiles, **Create Claude profile…** and terminal shortcuts have icons, and the Create Claude profile dialog has roomier spacing.
 - **Chat quota and suspension**: Active chats use their own quota and context readings. Supported Claude sessions can recover missing plan windows after a successful turn. OmniTerm's quota bridges no longer add their own status text to terminal output. A reported exhaustion can hold new chat turns; manual suspension pauses owned local processes without canceling the turn. Detached and remote services are outside that boundary. **Send now** steers a supported running turn without stopping subagents; unsupported or rejected sends stay queued.
 
 ### Fixed
@@ -32,6 +39,8 @@
 - Keep unsent New Task drafts and their options when reopening chat for the same agent, profile and folder. Block launches that would redirect a draft. Ask before moving a populated draft to a different profile.
 - Ignore stale terminal interrupt confirmations after reconnecting and avoid sending a second Ctrl+C if a native interrupt fails.
 - Retry brief workspace database locks. A storage I/O error reading the saved index scope no longer expands indexing to all projects.
+- Hide Claude Code `/usage` probe transcripts from other tools, which flooded **Sessions from other apps** and left it empty, and show a loading spinner while sessions load.
+- Clicking a link in a file’s Markdown preview no longer reloads OmniTerm. File links open in an editor tab, web links open in the browser and heading links scroll the preview.
 - Show project folder names instead of internal workspace IDs, remove the duplicate terminal button, and recover missing child rows from supported Claude and Codex activity reports.
 
 ## [v0.2.0] — 2026-12-10

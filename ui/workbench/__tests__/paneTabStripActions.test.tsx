@@ -16,6 +16,7 @@ import { resetSessionBridge, useSessionBridge, type SessionInfo } from '../sessi
 import { sessionInput } from '../sessions/sessionInput'
 import { registerAction } from '../../ide/platform/actions'
 import { EditorAreaView } from '../../ide/editor/core/view/EditorArea'
+import { ChatSidebarToggle } from '../../ide/features/agents/ChatSidebar'
 import { registerEditorKind } from '../../ide/workbench/contributions'
 import { omnitermActionId } from '../../platform/omnitermActions'
 import type { SessionsPanelProps } from '../../components/SessionsPanel'
@@ -113,6 +114,32 @@ describe('pane actions', () => {
     await act(() => controller.closeEverything())
     expect(screen.queryByRole('button', { name: 'Split Right' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Tab Actions' })).toBeNull()
+  })
+
+  it('places a chat action in the active editor toolbar and removes it when the chat is hidden', async () => {
+    const toggle = vi.fn()
+    disposers.push(registerEditorKind({
+      kind: 'test-chat',
+      title: () => 'Chat',
+      component: () => (
+        <ChatSidebarToggle
+          id="chat-sidebar"
+          open={false}
+          onToggle={toggle}
+          actions={<button type="button">Open Terminal Here</button>}
+        />
+      ),
+      keepAlive: true,
+    }))
+    await act(() => controller.openInput({ kind: 'test-chat', key: 'chat:1' }))
+    render(<EditorAreaView />)
+    const button = screen.getByRole('button', { name: 'Toggle Chat Sidebar' })
+    expect(button.closest('[role="toolbar"]')).toBe(screen.getByRole('toolbar', { name: 'Editor actions' }))
+    expect(screen.getByRole('button', { name: 'Open Terminal Here' }).nextElementSibling).toBe(button)
+    fireEvent.click(button)
+    expect(toggle).toHaveBeenCalledOnce()
+    await act(() => controller.openInput({ kind: 'test-doc', key: 'test-doc:1' }))
+    expect(screen.queryByRole('button', { name: 'Toggle Chat Sidebar' })).toBeNull()
   })
 
   it('make their own pane the active one when pressed, and an empty pane starts a session in itself', async () => {

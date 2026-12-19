@@ -66,7 +66,7 @@ function useCornerSlot(contentRef: RefObject<HTMLElement | null>, key: string): 
   return slot;
 }
 
-function Actions({ paneId, tab }: { paneId: string; tab: Tab }) {
+function Actions({ paneId, tab, actionSlotRef }: { paneId: string; tab: Tab; actionSlotRef: (node: HTMLElement | null) => void }) {
   const ctrl = editorController();
   const wrappers = useTextEditorWrappers((s) => s.wrappers);
   const LayoutActions =
@@ -86,6 +86,7 @@ function Actions({ paneId, tab }: { paneId: string; tab: Tab }) {
           ctrl.split(paneId, "row");
         }}
       />
+      <span className={styles.editorActionSlot} ref={actionSlotRef} />
     </>
   );
 }
@@ -95,10 +96,12 @@ export function FloatingEditorActions({
   paneId,
   tab,
   contentRef,
+  actionSlotRef,
 }: {
   paneId: string;
   tab: Tab;
   contentRef: RefObject<HTMLElement | null>;
+  actionSlotRef: (node: HTMLElement | null) => void;
 }) {
   const slot = useCornerSlot(contentRef, tab.id);
   const body: ReactNode = (
@@ -107,7 +110,7 @@ export function FloatingEditorActions({
       // Pressing an action makes its pane the active one first, so the action runs for this pane.
       onPointerDownCapture={() => activatePane(paneId)}
     >
-      <Actions paneId={paneId} tab={tab} />
+      <Actions paneId={paneId} tab={tab} actionSlotRef={actionSlotRef} />
     </div>
   );
   if (slot) return createPortal(body, slot);

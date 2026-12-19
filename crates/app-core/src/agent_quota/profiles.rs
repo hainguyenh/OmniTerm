@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use super::deps::{env_var, Platform, ProviderDeps};
 use super::launcher::{is_launcher_name, is_profile_suffix};
+use super::launcher_config::{launcher_config_dir, MAX_LAUNCHER_BYTES};
 use super::types::{AgentKind, DiscoveredProfile};
 
 /// Claude only for now: codex profiles are not offered until their quota reading is supported.
@@ -173,11 +174,106 @@ fn collect_profile_dirs(
     }
 }
 
-/// Directory-backed named Claude profiles for the native chat driver. Unlike the quota
-/// dashboard, this never looks up launchers or probes the CLI. The driver starts Claude
-/// directly, so a launcher by itself cannot identify its account.
+/// The extensions the OS tries for a bare command name, in `PATHEXT`'s default order.
+const WINDOWS_RUN_ORDER: [&str; 4] = [".com", ".exe", ".bat", ".cmd"];
+
+/// The script a bare launcher name runs: the first match in `dirs`, as the shell resolves it.
+/// A launcher found first as a program (`.exe`) has no readable text, so it selects nothing here.
+fn resolve_script(dirs: &[PathBuf], name: &str, platform: Platform) -> Option<PathBuf> {
+    for dir in dirs {
+        if platform == Platform::Unix {
+            let file = dir.join(name);
+            if file.is_file() {
+                return Some(file);
+            }
+            continue;
+        }
+        for ext in WINDOWS_RUN_ORDER {
+            let file = dir.join(format!("{name}{ext}"));
+            if file.is_file() {
+                return matches!(ext, ".bat" | ".cmd").then_some(file);
+            }
+        }
+    }
+    None
+}
+
+fn read_launcher(file: &Path) -> Option<String> {
+    let size = std::fs::metadata(file).ok()?.len();
+    if size > MAX_LAUNCHER_BYTES {
+        return None;
+    }
+    std::fs::read_to_string(file).ok()
+}
+
+/// Launchers in `dirs` whose text only selects a configuration directory inside `home` (see
+/// `launcher_config`), named by the launcher. The launcher's own directory wins over a same-named
+/// profile folder, because the name is what the user runs.
+fn launcher_dirs(
+    home: &Path,
+    dirs: &[PathBuf],
+    platform: Platform,
+    profiles: &mut BTreeMap<String, DiscoveredProfile>,
+) {
+    let names: BTreeMap<String, String> = dirs
+        .iter()
+        .flat_map(|dir| {
+            std::fs::read_dir(dir)
+                .into_iter()
+                .flatten()
+                .filter_map(Result::ok)
+        })
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter_map(|file| launcher_base(&file, platform))
+        .filter(|base| is_launcher_name(base, AgentKind::Claude))
+        .map(|base| (key(&base, platform), base))
+        .collect();
+    // Like every other profile folder, a launcher's must be inside this home.
+    let Ok(root) = dunce::canonicalize(home) else {
+        return;
+    };
+    for (id, name) in names {
+        let Some(dir) = resolve_script(dirs, &name, platform)
+            .and_then(|file| read_launcher(&file))
+            .and_then(|text| launcher_config_dir(&text, platform, home))
+            .and_then(|dir| dunce::canonicalize(dir).ok())
+            .filter(|dir| dir.starts_with(&root))
+        else {
+            continue;
+        };
+        profiles.insert(
+            id,
+            DiscoveredProfile {
+                agent: AgentKind::Claude,
+                profile_name: name.clone(),
+                profile_dir: Some(dir),
+                launcher: Some(name),
+            },
+        );
+    }
+}
+
+/// `~/.local/bin`, then each `PATH` entry once: where the dashboard finds launchers.
+fn host_search_dirs(home: &Path, platform: Platform) -> Vec<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let mut seen = HashSet::new();
+    std::iter::once(home.join(".local").join("bin"))
+        .chain(std::env::split_paths(&path))
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .filter(|dir| seen.insert(key(&dir.to_string_lossy(), platform)))
+        .collect()
+}
+
+/// Directory-backed named Claude profiles for the native chat driver. The driver starts Claude
+/// directly with `CLAUDE_CONFIG_DIR`, so a launcher is listed only when its text shows that the
+/// variable is all it sets; launchers are read, never run, and the CLI is never probed.
 pub fn wrapper_profiles(home: &Path) -> Vec<DiscoveredProfile> {
+    wrapper_profiles_in(home, &host_search_dirs(home, Platform::CURRENT))
+}
+
+fn wrapper_profiles_in(home: &Path, search: &[PathBuf]) -> Vec<DiscoveredProfile> {
     let mut profiles = BTreeMap::new();
+    launcher_dirs(home, search, Platform::CURRENT, &mut profiles);
     collect_profile_dirs(
         home,
         Platform::CURRENT,

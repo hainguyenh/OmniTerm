@@ -8,12 +8,12 @@ summary: "Use the manual-build workflow and release scripts to trace the selecte
 tags: ["actions", "version", "installer"]
 source_paths: [".github/workflows/build-release.yml", ".github/workflows/manual-build.yml", ".github/workflows/test-gate.yml", "Cargo.lock", "assets/OmniTerm-Logo-Original.png", "crates/app-core/Cargo.toml", "crates/app-protocol/Cargo.toml", "crates/ide-agent/Cargo.toml", "crates/ide-app/src/commands/app.rs", "crates/ide-app/src/commands/window.rs", "crates/ide-core/Cargo.toml", "package.json", "scripts/ReleasePackaging.ps1", "scripts/__tests__/app-assets.test.mjs", "scripts/__tests__/manual-build-workflow.test.mjs", "scripts/__tests__/nsis-finish.test.mjs", "scripts/__tests__/release-gate.test.mjs", "scripts/generate-app-assets.mjs", "scripts/release-gate.mjs", "scripts/sync-tauri-version.mjs", "src-tauri/Cargo.toml", "src-tauri/tauri.conf.json", "src-tauri/windows/installer-hooks.nsh"]
 related_specs: ["feature.workbench-controls"]
-last_doc_update_at: "2026-12-16T20:14:27+00:00"
-last_verified_at: "2026-12-16T20:14:27+00:00"
-last_verified_code_commit: "dee8a2d993f940ded7283c708fa4bba4cdd7cee6"
-last_source_change_commit: "fddf984a47ada4c5c0fffa0c392e270220c3d1e7"
-last_source_change_at: "2026-12-16T13:09:41+07:00"
-source_fingerprint: "sha256:73f3cacef494303f6d28590e8e79eb06eaef818fc6b17f05a097ce1c556fec5e"
+last_doc_update_at: "2026-12-20T00:00:00Z"
+last_verified_at: "2026-12-20T00:00:00Z"
+last_verified_code_commit: "2239953"
+last_source_change_commit: "223995326391f93a0cba1768ba8b98c0609ffab9"
+last_source_change_at: "2026-12-17T12:16:50+07:00"
+source_fingerprint: "sha256:31b1f25340e0480acc197796f0f1c652537c8a47404f47ef1f5338bc2eb38be0"
 ---
 
 # Manual desktop packages and version checks
@@ -24,7 +24,7 @@ Use **Manual Build & Package** to build artifacts from one selected ref without 
 
 ## Observable behavior
 
-1. **Manual Build & Package** defaults to Windows, the NSIS installer and portable ZIP. EXE only, Linux, AppImage, Debian and macOS start unchecked.
+1. **Manual Build & Package** defaults to Windows, the NSIS installer and portable ZIP. Portable EXE, Linux, AppImage, Debian and macOS start unchecked.
 2. Resolve the requested ref once. The planning job checks five app version declarations and selects a matrix at that commit. No platform or a Windows/Linux platform without a format is an error. Children of a disabled platform do not select it.
 3. Compile once per enabled platform. Request NSIS only when selected; portable-only Windows builds skip bundling. The ZIP supplies the executable and required resources. A standalone EXE needs an existing resource layout. Linux supports AppImage and DEB separately or together. macOS produces an Apple Silicon DMG.
 4. Generate the icon from the app logo before building. Both NSIS setup and uninstall use `icons/icon.ico`. About and app information display the host package version, not the embedded IDE version.
@@ -47,7 +47,7 @@ App versions belong to `package.json`, the Tauri config and manifest, and the ap
 - `.github/workflows/test-gate.yml`: checks out the event commit for all five jobs or the pinned commit supplied by the release call.
 
 - `.github/workflows/manual-build.yml`: defines the dispatch defaults, target plan, matrix and artifact upload conditions.
-- `scripts/ReleasePackaging.ps1`: assembles the portable layout in `New-PortablePackage`.
+- `scripts/ReleasePackaging.ps1`: assembles the portable layout in `New-PortablePackage`; `-SkipExecutable` omits only the separate EXE.
 - `scripts/sync-tauri-version.mjs`: defines the version inputs in `VERSION_FILES`.
 - `scripts/generate-app-assets.mjs`: produces the ICO used by `src-tauri/tauri.conf.json`.
 - `src-tauri/windows/installer-hooks.nsh`: sets only the desktop shortcut checkbox’s initial state.

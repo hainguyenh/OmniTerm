@@ -36,8 +36,9 @@ Open **Sessions > +**, choose a project and use **AI Session** to start an
 agent in a terminal or a separate chat. A new task does not stop a running
 CLI. To prefer chat, enable **Open new AI agent sessions in chat by default**
 under **AI Agents**. Wrapper Chat lists verified local Claude configurations
-separately from shortcuts marked **Terminal only**. Use **Terminal CLI** for
-those shortcuts. A fresh Claude draft lets you choose **Default profile** or
+separately from shortcuts marked **Terminal only**. A shortcut whose script
+only sets `CLAUDE_CONFIG_DIR` to a folder in your home before running `claude`
+is listed as a configuration. Use **Terminal CLI** for the other shortcuts. A fresh Claude draft lets you choose **Default profile** or
 a verified configuration before starting; the account stays bound after Start.
 
 In a multi-project workspace, **+** in a pane opens the project search.
@@ -54,27 +55,34 @@ message before switching the conversation, or explicitly choose a profile
 for a separate draft when the launch folder is an open, trusted project.
 
 In **New Task**, search previous sessions in **Current folder** or **All**
-workspace folders. Choose a local branch and enable **Use worktree** to
+workspace folders. Folder groups collapse, with the first one open. Hover a
+session or folder to delete it after confirming. Choose a local branch and enable **Use worktree** to
 isolate work. The switch starts off. Selecting a different branch offers a
 worktree instead of changing your current checkout.
 
 With **Show usage limits** on, supported agents show 5H and 7D usage at
 the bottom right of a new task. A dash means no current reading. Open the
 context indicator to compare context usage, free space and cache reuse.
-Open **MCP** to compare the session’s server list with the selected agent’s
-read-only global configuration. A server name does not confirm a connection.
+The chat sidebar stacks **Changes** and **Session MCP servers**. Drag the
+divider to resize them, or collapse either one to its header. In a Claude
+chat the MCP pane lists the servers the session loaded, with their state and
+a switch to turn each off or on; Claude Code remembers the choice for the
+project. For other agents it compares the session’s server list with the
+selected agent’s read-only global configuration, where a server name does
+not confirm a connection.
 
 **Send now** steers a supported turn without stopping subagents. Use the
 header’s **Suspend** and **Resume** for the session’s local processes.
 This does not freeze remote services or detached processes.
 
 Type `@` in a prompt to find a file. Use **Tab** on a folder to explore it,
-or **Enter** to attach the selection. In a reply, follow a path inside the
-session’s checkout to open a file in an editor or reveal a folder in Explorer.
+or **Enter** to attach the selection. In a reply, follow a path to open a file
+in an editor or reveal a folder in Explorer. Any local file OmniTerm can read
+opens, inside or outside the workspace; network shares are never followed.
 
 In **Settings > Appearance & Behavior > Notifications > AI agents**, choose
 **Agent finished** and **Needs your input** separately for chat and AI
-terminals. Terminal alerts are off by default.
+terminals. All four are on by default, with sound.
 
 See [Agent session checks](ui/workbench/AGENT_SESSIONS.md) and the
 [v0.2.1 implementation map](docs/specs/INDEX.md).
@@ -118,7 +126,8 @@ views share the same renderer, with a reading column and **On this page**
 outline. Headings jump within the current document. Turn off **Use Markdown
 Explorer preview** under **Settings > Languages & Frameworks > Markdown**,
 or disable **Markdown Explorer** in **Settings > Plugins**, to use the
-standard preview. Existing links, offline Mermaid and local images already
+standard preview. In either reader, file links open in an editor tab and web
+links open in your browser. Offline Mermaid and local images already
 handled by the IDE reader still work. The workbench reader shows image
 descriptions without fetching their URLs.
 

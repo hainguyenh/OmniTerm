@@ -55,7 +55,7 @@ export function notificationPrefs(group: string): NotificationPrefs {
   const n = useProject.getState().settings?.notifications;
   const g = n?.groups?.[group];
   const display = g?.display === "sticky" || g?.display === "none" ? g.display : "balloon";
-  return { balloons: n?.balloons !== false, sound: n?.sound === true, display, log: g?.log !== false };
+  return { balloons: n?.balloons !== false, sound: n?.sound !== false, display, log: g?.log !== false };
 }
 
 /** Errors always show; other notifications offer "Don't Show Again" for their group. */

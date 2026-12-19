@@ -20,9 +20,13 @@ export function wrapperProfileChoices(
   const aliases = provider === "claude"
     ? [...new Set(terminals.map(({ command }) => command).filter((name) => name.trim() === name && TERMINAL_NAME.test(name)))]
     : [];
-  const aliasNames = new Set(aliases.map((alias) => alias.toLowerCase()));
+  const bound = profiles.filter((profile) => profile.agent === provider && isBoundProfile(profile));
+  // The backend read these launchers and found they only select this configuration.
+  const launched = new Set(bound.filter((profile) => profile.launcher).map((profile) => profile.profileId.toLowerCase()));
+  const shortcuts = aliases.filter((alias) => !launched.has(alias.toLowerCase()));
+  const aliasNames = new Set(shortcuts.map((alias) => alias.toLowerCase()));
   return [
-    ...profiles.filter((profile) => profile.agent === provider && isBoundProfile(profile)).map(
+    ...bound.map(
       ({ profileId, profileBindingKey, displayName }): WrapperProfileChoice => ({
         kind: "profile",
         key: JSON.stringify([profileId, profileBindingKey]),
@@ -33,7 +37,7 @@ export function wrapperProfileChoices(
       }),
     ),
     // Informational only: these rows have no command or account binding to pass to a wrapper.
-    ...aliases.map((name): WrapperProfileChoice => ({
+    ...shortcuts.map((name): WrapperProfileChoice => ({
       kind: "terminal-only",
       key: `terminal-only:${name}`,
       label: translate`${name} · Terminal only`,

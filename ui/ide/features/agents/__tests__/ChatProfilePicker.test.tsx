@@ -55,6 +55,8 @@ it("shows launcher names as disabled and skips them when choosing with the keybo
     fireEvent.click(picker);
     const marker = screen.getByRole("option", { name: "claude-extra · Terminal only" });
     expect(marker).toHaveAttribute("aria-disabled", "true");
+    // Every row carries an icon: the provider for the default, plus for create, a person or a terminal.
+    for (const option of screen.getAllByRole("option")) expect(option.querySelector("svg")).not.toBeNull();
     expect(screen.getByRole("option", { name: "claude-work · Terminal only" })).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(marker);
     expect(onChange).not.toHaveBeenCalled();

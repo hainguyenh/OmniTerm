@@ -3,7 +3,7 @@
 use super::{Channel, Emit};
 use crate::Host;
 use crate::rpc::Dispatcher;
-use ide_agent::mcp::GlobalMcpServer;
+use ide_agent::mcp::{GlobalMcpServer, LiveMcpServer};
 use ide_agent::registry::{AgentRegistry, RegistryPaths};
 use ide_agent::{
     AgentChange, AgentChatProfile, AgentCommand, AgentEntry, AgentEvent, AgentProbe, AgentPrompt, AgentProvider,
@@ -183,8 +183,97 @@ pub fn entries(host: &Host, window: &str, task: String, subagent: Option<String>
 }
 
 /// Sessions on this machine that no task holds yet, newest first (#312).
-pub fn external_sessions(host: &Host, window: &str) -> IdeResult<Vec<ExternalSession>> {
-    Ok(host.project(window)?.agents.external_sessions())
+pub async fn external_sessions(host: &Host, window: &str, query: Option<String>) -> IdeResult<Vec<ExternalSession>> {
+    host.require_trust(window)?;
+    let project = host.project(window)?;
+    host.blocking(move || Ok(project.agents.external_sessions(query.as_deref()))).await
+}
+
+/// Sessions in one chat profile's own folder that no task holds yet (its history).
+pub async fn profile_sessions(
+    host: &Host,
+    window: &str,
+    provider: String,
+    profile_id: Option<String>,
+    profile_binding_key: Option<String>,
+    query: Option<String>,
+) -> IdeResult<Vec<ExternalSession>> {
+    host.require_trust(window)?;
+    let project = host.project(window)?;
+    host.blocking(move || {
+        project.agents.profile_sessions(
+            &provider,
+            profile_id.as_deref(),
+            profile_binding_key.as_deref(),
+            query.as_deref(),
+        )
+    })
+    .await
+}
+
+/// Permanently deletes a terminal session's transcript from a chat profile's folder.
+pub fn delete_profile_session(
+    host: &Host,
+    window: &str,
+    provider: String,
+    session_id: String,
+    profile_id: Option<String>,
+    profile_binding_key: Option<String>,
+) -> IdeResult<()> {
+    host.require_trust(window)?;
+    host.project(window)?.agents.delete_profile_session(
+        &provider,
+        &session_id,
+        profile_id.as_deref(),
+        profile_binding_key.as_deref(),
+    )
+}
+
+/// Imports a session from a chat profile's folder as a task bound to that profile.
+pub fn import_profile_session(
+    host: &Host,
+    window: &str,
+    provider: String,
+    session_id: String,
+    profile_id: Option<String>,
+    profile_binding_key: Option<String>,
+) -> IdeResult<AgentTask> {
+    host.require_trust(window)?;
+    host.project(window)?.agents.import_profile_session(
+        &provider,
+        &session_id,
+        profile_id.as_deref(),
+        profile_binding_key.as_deref(),
+    )
+}
+
+/// The session folders the user added, each with its problem if it no longer qualifies.
+pub fn session_folders(host: &Host, window: &str) -> IdeResult<Vec<ide_agent::SessionFolderStatus>> {
+    host.require_trust(window)?;
+    Ok(host.project(window)?.agents.session_folders())
+}
+
+/// Refuses a settings write that would save an invalid session folder (`agents.sessionFolders`,
+/// or a whole `agents` table holding it): only an absolute path to an existing Claude Code or
+/// Codex store is kept. Existence only; nothing in the folder is read. An entry already saved
+/// stays (the list shows what is wrong with it and lets the user remove it).
+pub fn check_session_folders(
+    key: &str,
+    value: &serde_json::Value,
+    saved: &[ide_core::settings::SessionFolder],
+) -> IdeResult<()> {
+    let list = match key {
+        "agents.sessionFolders" => Some(value),
+        "agents" => value.get("sessionFolders"),
+        _ => None,
+    };
+    let Some(list) = list.filter(|v| !v.is_null()) else { return Ok(()) };
+    let folders: Vec<ide_core::settings::SessionFolder> =
+        serde_json::from_value(list.clone()).map_err(|e| IdeError::invalid(format!("invalid session folders: {e}")))?;
+    for folder in folders.iter().filter(|folder| !saved.contains(folder)) {
+        ide_agent::validate_session_folder(folder.kind, &folder.path).map_err(IdeError::invalid)?;
+    }
+    Ok(())
 }
 
 /// Imports an external session as a task: its first turn loads and replays it (#312).
@@ -412,6 +501,24 @@ pub async fn global_mcp(host: &Host, window: &str, task: String) -> IdeResult<Op
     host.blocking(move || project.agents.global_mcp(&task)).await
 }
 
+/// The MCP servers a task's running agent loaded, as it reports them.
+pub async fn live_mcp(host: &Host, window: &str, task: String) -> IdeResult<Option<Vec<LiveMcpServer>>> {
+    host.require_trust(window)?;
+    host.project(window)?.agents.live_mcp(&task).await
+}
+
+/// Turns one MCP server of a task's running agent on or off.
+pub async fn set_live_mcp(
+    host: &Host,
+    window: &str,
+    task: String,
+    name: String,
+    enabled: bool,
+) -> IdeResult<Vec<LiveMcpServer>> {
+    host.require_trust(window)?;
+    host.project(window)?.agents.set_live_mcp(&task, &name, enabled).await
+}
+
 /// Creates or updates a User or Workspace MCP server and returns the updated list.
 pub fn mcp_save(host: &Host, window: &str, input: McpServerInput) -> IdeResult<Vec<McpServer>> {
     update_mcp_maps(host, window, |user, workspace, project_root| {
@@ -453,6 +560,10 @@ pub(crate) fn register(d: &mut Dispatcher) {
     d.add("agent_registry_remove", |c| async move { registry_remove(&c.host, &c.window, c.arg("id")?).await });
     d.add("agent_mcp_list", |c| async move { mcp_list(&c.host, &c.window) });
     d.add("agent_global_mcp", |c| async move { global_mcp(&c.host, &c.window, c.arg("task")?).await });
+    d.add("agent_live_mcp", |c| async move { live_mcp(&c.host, &c.window, c.arg("task")?).await });
+    d.add("agent_set_live_mcp", |c| async move {
+        set_live_mcp(&c.host, &c.window, c.arg("task")?, c.arg("name")?, c.arg("enabled")?).await
+    });
     d.add("agent_mcp_save", |c| async move { mcp_save(&c.host, &c.window, c.arg("input")?) });
     d.add(
         "agent_mcp_set_enabled",
@@ -466,7 +577,39 @@ pub(crate) fn register(d: &mut Dispatcher) {
     d.add("agent_create", |c| async move {
         create(&c.host, &c.window, c.arg("request")?, c.arg("profileId")?, c.arg("profileBindingKey")?).await
     });
-    d.add("agent_external_sessions", |c| async move { external_sessions(&c.host, &c.window) });
+    d.add("agent_external_sessions", |c| async move { external_sessions(&c.host, &c.window, c.arg("query")?).await });
+    d.add("agent_session_folders", |c| async move { session_folders(&c.host, &c.window) });
+    d.add("agent_profile_sessions", |c| async move {
+        profile_sessions(
+            &c.host,
+            &c.window,
+            c.arg("provider")?,
+            c.arg("profileId")?,
+            c.arg("profileBindingKey")?,
+            c.arg("query")?,
+        )
+        .await
+    });
+    d.add("agent_delete_profile_session", |c| async move {
+        delete_profile_session(
+            &c.host,
+            &c.window,
+            c.arg("provider")?,
+            c.arg("sessionId")?,
+            c.arg("profileId")?,
+            c.arg("profileBindingKey")?,
+        )
+    });
+    d.add("agent_import_profile_session", |c| async move {
+        import_profile_session(
+            &c.host,
+            &c.window,
+            c.arg("provider")?,
+            c.arg("sessionId")?,
+            c.arg("profileId")?,
+            c.arg("profileBindingKey")?,
+        )
+    });
     d.add("agent_import_session", |c| async move {
         import_session(&c.host, &c.window, c.arg("provider")?, c.arg("sessionId")?, c.arg("configDir")?)
     });
@@ -546,6 +689,44 @@ fn validate_project_root(root: &std::path::Path, requested: Option<&std::path::P
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn session_folders_are_validated_when_saved_and_survive_a_round_trip() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = tmp.path().join("claude-work");
+        std::fs::create_dir_all(store.join("projects")).unwrap();
+        let path = store.to_string_lossy().into_owned();
+        let good = json!([{"kind": "claude", "path": path}]);
+        assert!(check_session_folders("agents.sessionFolders", &good, &[]).is_ok());
+        assert!(check_session_folders("agents", &json!({"sessionFolders": good}), &[]).is_ok());
+        // Other keys, and clearing the list, are not this check's business.
+        assert!(check_session_folders("editor.fontSize", &json!(12), &[]).is_ok());
+        assert!(check_session_folders("agents.sessionFolders", &json!(null), &[]).is_ok());
+        // A Codex entry needs `sessions/`; a missing, relative or malformed one is refused.
+        for bad in [
+            json!([{"kind": "codex", "path": path}]),
+            json!([{"kind": "claude", "path": tmp.path().join("nope").to_string_lossy()}]),
+            json!([{"kind": "claude", "path": "relative"}]),
+            json!([{"kind": "vim", "path": path}]),
+            json!("not a list"),
+        ] {
+            assert!(check_session_folders("agents.sessionFolders", &bad, &[]).is_err(), "{bad}");
+        }
+        // A folder saved earlier that has since vanished does not block other changes.
+        let gone = ide_core::settings::SessionFolder {
+            kind: ide_core::settings::SessionStoreKind::Claude,
+            path: tmp.path().join("nope").to_string_lossy().into_owned(),
+        };
+        let kept = json!([{"kind": "claude", "path": gone.path}]);
+        assert!(check_session_folders("agents.sessionFolders", &kept, std::slice::from_ref(&gone)).is_ok());
+        // The saved list reads back from the settings file.
+        let settings = ide_workspace::SettingsStore::load(&tmp.path().join("config"), None);
+        let saved = settings.set(ide_workspace::SettingsScope::Global, "agents.sessionFolders", good).unwrap();
+        assert_eq!(saved.agents.session_folders.len(), 1);
+        assert_eq!(saved.agents.session_folders[0].path, path);
+        assert_eq!(settings.effective().agents.session_folders, saved.agents.session_folders);
+    }
 
     #[test]
     fn an_agent_installs_once_at_a_time() {

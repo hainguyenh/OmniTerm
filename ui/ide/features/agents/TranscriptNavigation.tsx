@@ -47,7 +47,7 @@ export function TranscriptNavigation({ task, children }: {
       if (current()) notifications().notify({
         level: "warning",
         title: tx("Cannot open this chat path"),
-        body: tx("Check that the file or folder exists inside this session’s project."),
+        body: tx("Check that the file or folder exists and that OmniTerm can read it."),
         userInitiated: true,
       });
     }

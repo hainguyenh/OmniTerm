@@ -8,12 +8,12 @@ summary: "Find repository selection, clean rows and commit targeting in the IDE 
 tags: ["git", "commit", "workspace"]
 source_paths: ["ui/ide/features/vcs/CommitProjectPicker.tsx", "ui/ide/features/vcs/CommitView.module.css", "ui/ide/features/vcs/CommitView.tsx", "ui/ide/features/vcs/ProjectRadioList.tsx", "ui/ide/features/vcs/__tests__/changeProjects.test.ts", "ui/ide/features/vcs/__tests__/commitProjectPicker.test.tsx", "ui/ide/features/vcs/changelists.ts", "ui/ide/features/vcs/changes.ts", "ui/ide/features/vcs/commitStore.ts"]
 related_specs: ["workflow.agent-start", "feature.indexing"]
-last_doc_update_at: "2026-12-16T06:52:42+00:00"
-last_verified_at: "2026-12-16T06:52:42+00:00"
-last_verified_code_commit: "fddf984a47ada4c5c0fffa0c392e270220c3d1e7"
-last_source_change_commit: "ee7ba9aeb9133172b76f79e7d57c59875ff987fc"
-last_source_change_at: "2026-12-16T12:17:20+07:00"
-source_fingerprint: "sha256:fed271cf15cf2b1453b2b9232df29ff1de244b0729f212316c4282a051c42c55"
+last_doc_update_at: "2026-12-20T00:00:00Z"
+last_verified_at: "2026-12-20T00:00:00Z"
+last_verified_code_commit: "2239953"
+last_source_change_commit: "223995326391f93a0cba1768ba8b98c0609ffab9"
+last_source_change_at: "2026-12-17T12:16:50+07:00"
+source_fingerprint: "sha256:34d8bfb77444e98734fb40428ab330f433890b546d2d3fcc834076135a367dd5"
 ---
 
 # Git projects in the Commit panel
@@ -26,12 +26,13 @@ Show all Git roots in a multi-repository workspace, not just roots with changes.
 
 Build the list in repository order and count visible changed files for each root. Include the branch and worktree indicator where available. A clean repository stays visible with a zero count and a disabled selector.
 
-When the selected project becomes clean, remove it as a commit target. Do not carry selected files into a different repository. If every root is clean, leave the list visible with no target. A workspace switch replaces stale rows. A single repository needs no project selector; non-Git folders are not candidates.
+When the selected project becomes clean, remove it as a commit target. Changing the target clears the selected files, so none carry into a different repository. If every root is clean, leave the list visible with no target. A workspace switch replaces stale rows. A single repository needs no project selector; non-Git folders are not candidates.
 
 ## Code map
 
 - `ui/ide/features/vcs/CommitProjectPicker.tsx`: builds choices in `projectChoices`.
 - `ui/ide/features/vcs/ProjectRadioList.tsx`: renders the selectable and disabled rows.
+- `ui/ide/features/vcs/CommitView.tsx`: clears the file selection when the target changes.
 - `ui/ide/features/vcs/changes.ts`: resolves the active target in `commitTarget`.
 
 ## Verification

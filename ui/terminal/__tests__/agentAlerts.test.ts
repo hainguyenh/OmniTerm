@@ -105,9 +105,10 @@ it('reports each live working-to-ready edge once, expires answered prompts and n
   expect(notify).toHaveBeenCalledTimes(3)
 })
 
-it('does not sample unconfigured, ordinary or remote shells; forgets work on restart or dispose', () => {
+it('does not sample turned-off, ordinary or remote shells; forgets work on restart or dispose', () => {
   const a = observer()
-  useProject.setState({ settings: {} })
+  const off = { display: 'none', log: false }
+  useProject.setState({ settings: { notifications: { groups: { 'agent-terminal-input': off, 'agent-terminal-finished': off } } } })
   a.draw(options)
   useProject.setState({ settings: { notifications: { groups: prefs } } })
   setPanePresence({})
@@ -163,4 +164,12 @@ it('samples parsed live local output, but not connection history or a closed pan
   fire.closed?.()
   expect(expire).toHaveBeenCalledOnce()
   stream.dispose()
+})
+
+it('samples an AI terminal when its alerts were never configured, since they are on by default', () => {
+  const a = observer()
+  useProject.setState({ settings: {} })
+  a.draw(options)
+  expect(getLine).toHaveBeenCalled()
+  a.dispose()
 })

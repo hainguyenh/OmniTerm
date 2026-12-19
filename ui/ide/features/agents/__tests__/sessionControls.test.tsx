@@ -2,10 +2,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { AgentConfigOption, AgentLimit, AgentTask, ProjectInfo } from "@/bindings";
-import { registerToolWindow } from "@/workbench/contributions";
-import { useToolWindowLayout } from "@/workbench/toolwindows/store";
-import { SESSIONS_TOOL_WINDOW, toggleSessionsToolWindow } from "../../../../platform/toggleSessionsToolWindow";
-import { installOmniTermActions } from "../../../../platform/omnitermActions";
 import { useRemote } from "@/platform/remote";
 import { useProject } from "@/platform/project";
 import { TOOLTIP_DELAY, TooltipHost } from "@/ui";
@@ -14,6 +10,9 @@ import { useAgents } from "../store";
 
 const { confirmStop, setPaused, sendNow, resolveFolder } = vi.hoisted(() => ({ confirmStop: vi.fn(), setPaused: vi.fn(), sendNow: vi.fn(), resolveFolder: vi.fn() }));
 const setConfig = vi.hoisted(() => vi.fn());
+const listGlobalMcp = vi.hoisted(() => vi.fn(async () => []));
+// The agent can't list its servers here, so the sidebar falls back to the configured names.
+const listLiveMcp = vi.hoisted(() => vi.fn(async () => null));
 vi.mock("@/platform/confirmProcessStop", () => ({ confirmProcessStop: confirmStop }));
 vi.mock("@/platform/ipc", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/platform/ipc")>();
@@ -21,7 +20,7 @@ vi.mock("@/platform/ipc", async (importOriginal) => {
     ...actual,
     isTauri: () => false,
     call: async (result: unknown) => result,
-    commands: { ...actual.commands, agentSetPaused: setPaused, agentSendQueuedNow: sendNow, agentSetConfig: setConfig, fsResolveAgentPath: resolveFolder },
+    commands: { ...actual.commands, agentSetPaused: setPaused, agentSendQueuedNow: sendNow, agentSetConfig: setConfig, fsResolveAgentPath: resolveFolder, agentGlobalMcp: listGlobalMcp, agentLiveMcp: listLiveMcp },
   };
 });
 
@@ -52,6 +51,7 @@ afterEach(() => {
   useAgents.setState(initialAgents, true);
   useProject.setState(initialProject, true);
   useRemote.setState({ session: null });
+  localStorage.removeItem("omniterm.agents.changesOpen.v1");
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -195,34 +195,51 @@ it("only offers active-turn steering for providers that support the queued conte
   expect(send()).toBeEnabled();
 });
 
-it("has distinct SVG actions for the Sessions sidebar and the chat's own working folder", async () => {
+it("toggles file changes and MCP together without dispatching the Sessions sidebar action", async () => {
+  setTask({ sessionMcpServers: ["workspace-mcp"] });
+  act(() => useAgents.setState({
+    changes: new Map([[task.id, [{ path: "/repo/README.md", relPath: "README.md", kind: "modified", added: 1, removed: 0 }]]]),
+  }));
+  const globalToggle = vi.fn();
+  window.addEventListener("omniterm:toggle-sidebar", globalToggle);
+  try {
+    render(<SessionEditor input={input} docked />);
+    const toggle = screen.getByRole("button", { name: "Toggle Chat Sidebar" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(listGlobalMcp).not.toHaveBeenCalled();
+    fireEvent.click(toggle);
+    const sidebar = screen.getByRole("complementary", { name: "Chat sidebar" });
+    expect(toggle).toHaveAttribute("aria-controls", sidebar.id);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(within(sidebar).getByRole("tree", { name: "Changed files" })).toBeVisible();
+    expect(within(sidebar).getByText("1 file")).toBeVisible();
+    expect(await within(sidebar).findByText("workspace-mcp")).toBeVisible();
+    // A Claude chat is asked for its loaded servers first; it connects without a prompt to answer.
+    expect(listLiveMcp).toHaveBeenCalledWith(task.id);
+    await waitFor(() => expect(within(sidebar).getByText("None configured.")).toBeVisible());
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("complementary", { name: "Chat sidebar" })).not.toBeInTheDocument();
+    expect(globalToggle).not.toHaveBeenCalled();
+  } finally {
+    window.removeEventListener("omniterm:toggle-sidebar", globalToggle);
+  }
+});
+
+it("opens a terminal in the chat's own working folder", async () => {
   act(() => useProject.setState({ project: { root: "/repo", trusted: true } as ProjectInfo }));
   setTask({ cwd: "/worktrees/topic" });
   resolveFolder.mockResolvedValueOnce(["/worktrees/topic", "dir"]);
-  const dispose = installOmniTermActions({});
   const start = vi.fn();
-  const layout = useToolWindowLayout.getState();
-  const unregister = registerToolWindow({
-    id: SESSIONS_TOOL_WINDOW, title: "Sessions", icon: "terminal", anchor: "left", component: () => null,
-  });
-  const toggle = vi.fn(toggleSessionsToolWindow);
   window.addEventListener("omniterm:new-session", start);
-  window.addEventListener("omniterm:toggle-sidebar", toggle);
   try {
     render(<SessionEditor input={input} />);
-    const header = within(screen.getByRole("group", { name: "Session controls" }));
-    const sidebar = header.getByRole("button", { name: "Toggle Sessions Sidebar" });
-    const terminal = header.getByRole("button", { name: "Open Terminal Here" });
-    expect(sidebar.querySelector("svg")).not.toBeNull();
+    const terminal = screen.getByRole("button", { name: "Open Terminal Here" });
+    // It sits with the chat's header actions, just before the sidebar toggle, not in the status line.
+    expect(screen.getByRole("group", { name: "Session controls" })).not.toContainElement(terminal);
+    expect(terminal.nextElementSibling).toBe(screen.getByRole("button", { name: "Toggle Chat Sidebar" }));
     expect(terminal.querySelector("svg")).not.toBeNull();
-    expect(sidebar.querySelector("svg")?.innerHTML).not.toBe(terminal.querySelector("svg")?.innerHTML);
     expect(terminal).toHaveAttribute("data-tooltip", expect.stringContaining("/worktrees/topic"));
-    expect(sidebar).toHaveAttribute("aria-pressed", "false");
-    fireEvent.click(sidebar);
-    expect(toggle).toHaveBeenCalledOnce();
-    expect(sidebar).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(sidebar);
-    expect(sidebar).toHaveAttribute("aria-pressed", "false");
     expect(resolveFolder).not.toHaveBeenCalled();
     act(() => useRemote.setState({ session: { os: "linux" } as never }));
     expect(terminal).toBeDisabled();
@@ -239,10 +256,6 @@ it("has distinct SVG actions for the Sessions sidebar and the chat's own working
     expect(start).toHaveBeenCalledOnce();
   } finally {
     window.removeEventListener("omniterm:new-session", start);
-    window.removeEventListener("omniterm:toggle-sidebar", toggle);
-    dispose();
-    unregister();
-    act(() => useToolWindowLayout.setState(layout, true));
   }
 });
 

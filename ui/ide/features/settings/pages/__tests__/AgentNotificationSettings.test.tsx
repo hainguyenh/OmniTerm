@@ -19,13 +19,15 @@ it("stages four independent preferences and preserves unrelated notification gro
   expect(screen.getAllByRole("checkbox")).toHaveLength(4);
   expect(box("Chat wrapper: Agent finished")).toBeChecked();
   expect(box("Chat wrapper: Needs your input")).toBeChecked();
-  expect(box("AI terminal: Agent finished")).not.toBeChecked();
-  expect(box("AI terminal: Needs your input")).not.toBeChecked();
+  expect(box("AI terminal: Agent finished")).toBeChecked();
+  expect(box("AI terminal: Needs your input")).toBeChecked();
   fireEvent.click(box("Chat wrapper: Agent finished"));
+  fireEvent.click(box("AI terminal: Agent finished"));
   fireEvent.click(box("AI terminal: Needs your input"));
   const groups = useSettingsDialog.getState().staged["global|notifications.groups"]?.value;
   expect(groups).toEqual({
-    tools, "agent-chat-finished": { display: "none", log: false }, "agent-terminal-input": { display: "balloon", log: true },
+    tools, "agent-chat-finished": { display: "none", log: false }, "agent-terminal-finished": { display: "none", log: false },
+    "agent-terminal-input": { display: "none", log: false },
   });
   page.unmount();
   useSettingsDialog.setState({ globalBase: validateSettings({ notifications: { groups } }), staged: {} });
@@ -33,7 +35,7 @@ it("stages four independent preferences and preserves unrelated notification gro
   expect(box("Chat wrapper: Agent finished")).not.toBeChecked();
   expect(box("Chat wrapper: Needs your input")).toBeChecked();
   expect(box("AI terminal: Agent finished")).not.toBeChecked();
-  expect(box("AI terminal: Needs your input")).toBeChecked();
+  expect(box("AI terminal: Needs your input")).not.toBeChecked();
 });
 
 it("does not opt legacy users back into disabled External Tools balloons", () => {

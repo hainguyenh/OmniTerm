@@ -12,7 +12,6 @@ import type {
   AgentLimit,
   AgentProvider,
   AgentTask,
-  ExternalSession,
   Isolation,
 } from "@/bindings";
 import { useProject } from "@/platform/project";
@@ -87,9 +86,6 @@ interface AgentsState {
   /** Local activity, keyed by opaque task id. Never used to discover or authorize sessions. */
   lastOpened: Map<string, number>;
   /** Sessions on this machine that no task holds yet (#312). */
-  external: ExternalSession[];
-  /** Why the external sessions could not be listed. */
-  externalError: string | null;
   /** The composer asked to take focus (`seq` tells repeated requests apart). */
   focus: { key: string; seq: number } | null;
   /** Task shown inside the Agents tool window instead of an editor tab. */
@@ -155,8 +151,6 @@ export const useAgents = create<AgentsState>(() => ({
   lastComposer: HOME,
   history: load<string[]>(HISTORY_KEY, []),
   lastOpened: loadVisits(),
-  external: [],
-  externalError: null,
   focus: null,
   docked: null,
   sessionLocation: load<unknown>(SESSION_LOCATION_KEY, null) === "toolWindow" ? "toolWindow" : "editor",
@@ -794,19 +788,9 @@ export async function startTask(
   if ((await editorService().closeInput?.(HOME_KEY)) !== false) openTask(task.id);
 }
 
-/** Sessions on this machine that no task holds yet (a terminal, another editor: #312). */
-export async function refreshExternalSessions() {
-  try {
-    const external = await call(commands.agentExternalSessions());
-    useAgents.setState({ external, externalError: null });
-  } catch (e) {
-    useAgents.setState({ externalError: e instanceof Error ? e.message : String(e) });
-  }
-}
-
 /** Imports an external session as a task and opens it: its first turn loads it (#312). */
-export async function importExternalSession(provider: string, sessionId: string) {
-  const task = await importSessionTask(provider, sessionId, null);
+export async function importExternalSession(provider: string, sessionId: string, configDir: string | null = null) {
+  const task = await importSessionTask(provider, sessionId, configDir);
   openTask(task.id);
 }
 
@@ -822,10 +806,28 @@ export async function importSessionTask(
   const task = await call(commands.agentImportSession(provider, sessionId, configDir));
   useAgents.setState((s) => ({
     tasks: s.tasks.has(task.id) ? s.tasks : new Map(s.tasks).set(task.id, task),
-    external: s.external.filter((e) => !(e.provider === provider && e.sessionId === sessionId)),
   }));
   return task;
 }
+
+/**
+ * Imports a session from the selected profile's own folder as a task of that profile and opens
+ * it. A null profile is the default configuration.
+ */
+export async function importProfileSession(
+  provider: string,
+  sessionId: string,
+  profileId: string | null,
+  profileBindingKey: string | null,
+) {
+  const task = await call(commands.agentImportProfileSession(provider, sessionId, profileId, profileBindingKey));
+  useAgents.setState((s) => ({ tasks: new Map(s.tasks).set(task.id, task) }));
+  openTask(task.id);
+}
+
+/** Permanently deletes a terminal session's transcript from the profile's folder. */
+export const deleteProfileSession = (provider: string, sessionId: string, profileId: string | null, profileBindingKey: string | null) =>
+  call(commands.agentDeleteProfileSession(provider, sessionId, profileId, profileBindingKey));
 
 /** Opens the task as an editor tab in the active pane, wherever conversations usually open. */
 export function openTaskTab(task: string) {

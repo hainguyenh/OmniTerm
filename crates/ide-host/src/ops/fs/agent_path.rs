@@ -1,26 +1,19 @@
 use ide_core::IpcPath;
 use ide_vfs::EntryKind;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf, Prefix};
 
-/// A transcript is untrusted. Reject lexical escapes before touching a candidate,
-/// then use the plugin sandbox's device/stream and canonical containment checks.
-/// Return the canonical target, never the possibly symlinked input, to the UI.
+/// A transcript is untrusted, but a path it names may be any local file or folder
+/// the user can read. Refuse network shares, device names and NTFS streams, and
+/// any link that would make Windows contact another host. Return the canonical
+/// target, never the possibly symlinked input, to the UI.
 pub(super) fn resolve(cwd: &Path, path: &Path) -> Option<(IpcPath, EntryKind)> {
     if !cwd.is_absolute() || !path.is_absolute() {
         return None;
     }
-    let mut depth = 0;
-    for segment in path.strip_prefix(cwd).ok()?.components() {
-        match segment {
-            Component::Normal(_) => depth += 1,
-            Component::ParentDir if depth > 0 => depth -= 1,
-            Component::CurDir => {}
-            _ => return None,
-        }
-    }
+    let path = local_path(path)?;
     #[cfg(windows)]
-    reject_redirects(cwd, path)?;
-    let real = ide_plugin::resolve_in_root(cwd, path.to_str()?).ok()?;
+    reject_redirects(&path, 8)?;
+    let real = dunce::canonicalize(&path).ok()?;
     // Never redirect a click via a lossy UTF-8 replacement in the IPC path.
     real.to_str()?;
     let meta = std::fs::symlink_metadata(&real).ok()?;
@@ -34,25 +27,56 @@ pub(super) fn resolve(cwd: &Path, path: &Path) -> Option<(IpcPath, EntryKind)> {
     Some((real.into(), kind))
 }
 
-/// Windows may contact a remote host while canonicalizing a junction. Inspect
-/// each component without following reparse points, even when the text is local.
+/// `path` with `.` and `..` applied, on a local drive or the Unix root. Rejects
+/// UNC and device namespaces, and `..` above the root.
+fn local_path(path: &Path) -> Option<PathBuf> {
+    let mut out = PathBuf::new();
+    let mut depth = 0usize;
+    for part in path.components() {
+        match part {
+            Component::Prefix(prefix) => match prefix.kind() {
+                Prefix::Disk(_) | Prefix::VerbatimDisk(_) => out.push(part),
+                _ => return None,
+            },
+            Component::RootDir => out.push(part),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                depth = depth.checked_sub(1)?;
+                out.pop();
+            }
+            Component::Normal(name) => {
+                depth += 1;
+                out.push(name);
+            }
+        }
+    }
+    Some(out)
+}
+
+/// Windows may contact a remote host while following a symlink or junction.
+/// Inspect each component without following it, and follow a link's target
+/// (at most `hops` deep) only while it stays on a local drive. Other reparse
+/// points, such as cloud-file placeholders, do not redirect and are allowed.
 #[cfg(windows)]
-fn reject_redirects(cwd: &Path, path: &Path) -> Option<()> {
+fn reject_redirects(path: &Path, hops: u8) -> Option<()> {
     use std::os::windows::fs::MetadataExt;
     use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
 
-    let mut current = cwd.to_owned();
-    for part in path.strip_prefix(cwd).ok()?.components() {
+    let mut current = PathBuf::new();
+    for part in path.components() {
         current.push(part);
-        if let Component::Normal(name) = part {
-            let name = name.to_str()?;
-            if name.contains(':') || ide_plugin::is_windows_device_name(name) {
-                return None;
-            }
-            let meta = std::fs::symlink_metadata(&current).ok()?;
-            if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-                return None;
-            }
+        let Component::Normal(name) = part else { continue };
+        let name = name.to_str()?;
+        if name.contains(':') || ide_plugin::is_windows_device_name(name) {
+            return None;
+        }
+        let meta = std::fs::symlink_metadata(&current).ok()?;
+        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+            continue;
+        }
+        if let Ok(target) = std::fs::read_link(&current) {
+            let target = if target.is_absolute() { target } else { current.parent()?.join(target) };
+            reject_redirects(&local_path(&target)?, hops.checked_sub(1)?)?;
         }
     }
     Some(())
@@ -78,27 +102,35 @@ mod tests {
     }
 
     #[test]
-    fn rejects_missing_outside_and_leave_then_reenter_paths() {
+    fn opens_any_local_path_but_not_missing_relative_or_above_the_root() {
         let temp = tempfile::tempdir().unwrap();
         let root = dunce::canonicalize(temp.path()).unwrap();
         let cwd = root.join("repo");
         fs::create_dir(&cwd).unwrap();
         fs::create_dir(root.join("repo-other")).unwrap();
-        for path in [cwd.join("missing"), root.join("repo-other"), cwd.join("../repo"), "relative".into()] {
-            assert!(resolve(&cwd, &path).is_none());
+        fs::write(root.join("repo-other/notes.md"), b"").unwrap();
+        let (path, kind) = resolve(&cwd, &root.join("repo-other/notes.md")).unwrap();
+        assert!(matches!(kind, EntryKind::File));
+        assert_eq!(path.0, root.join("repo-other/notes.md"));
+        assert!(matches!(resolve(&cwd, &cwd.join("../repo-other")), Some((_, EntryKind::Dir))));
+        assert!(matches!(resolve(&cwd, &cwd.join("../repo")), Some((_, EntryKind::Dir))));
+        let above = cwd.ancestors().last().unwrap().join("..");
+        for path in [cwd.join("missing"), "relative".into(), above] {
+            assert!(resolve(&cwd, &path).is_none(), "{path:?}");
         }
     }
 
     #[cfg(unix)]
     #[test]
-    fn symlinks_cannot_escape_or_open_special_files() {
+    fn follows_symlinks_to_real_paths_but_never_opens_special_files() {
         use std::os::unix::fs::symlink;
         let temp = tempfile::tempdir().unwrap();
         let root = dunce::canonicalize(temp.path()).unwrap();
         let cwd = root.join("repo");
         fs::create_dir(&cwd).unwrap();
-        symlink(&root, cwd.join("escape")).unwrap();
-        assert!(resolve(&cwd, &cwd.join("escape")).is_none());
+        symlink(&root, cwd.join("up")).unwrap();
+        let (path, _) = resolve(&cwd, &cwd.join("up")).unwrap();
+        assert_eq!(path.0, root);
         assert!(resolve(Path::new("/dev"), Path::new("/dev/null")).is_none());
     }
 

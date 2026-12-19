@@ -1,27 +1,37 @@
-.menu {
-  position: relative;
+.pane {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
 }
 
-.menu > summary {
-  cursor: pointer;
-  list-style: none;
-  padding: 2px 6px;
+.header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 6px 0 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+}
+
+.pane .panel {
+  flex: 1;
+  min-height: 0;
+  align-content: start;
 }
 
 .panel {
-  background: var(--bg-popup);
-  border: 1px solid var(--border-button);
-  border-radius: 6px;
-  bottom: calc(100% + 6px);
   display: grid;
   gap: 8px;
-  max-height: min(360px, 55vh);
   overflow: auto;
   padding: 10px;
-  position: absolute;
-  inset-inline-end: 0;
-  width: min(300px, calc(100vw - 36px));
-  z-index: 5;
+  overflow-wrap: anywhere;
 }
 
 .panel p {
@@ -56,4 +66,9 @@
 .panel small {
   color: var(--fg-muted);
   text-align: end;
+}
+
+.panel li > span {
+  flex: 1;
+  min-width: 0;
 }

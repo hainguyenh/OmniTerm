@@ -70,6 +70,25 @@ describe('Claude wrapper menu', () => {
     }
   })
 
+  it('offers a launcher the backend read as a profile in place of its Terminal only row', () => {
+    const launch = vi.spyOn(launcher, 'launchAgent').mockImplementation(() => {})
+    try {
+      const read = [{ agent: 'claude', profileId: 'claude-work', profileBindingKey: 'proof', displayName: 'claude-work', launcher: true }]
+      const items = agentChatMenuItems(project, vi.fn(), false, read, terminal)
+      const chat = items.find(item => 'label' in item && item.label === 'Claude chat')
+      const choices = chat && 'submenu' in chat ? chat.submenu : undefined
+      expect(choices?.map(item => 'label' in item && item.label)).toEqual([
+        'Claude (default)', 'claude-work', 'claude-cli · Terminal only',
+      ])
+      const work = choices?.[1]
+      expect(work).not.toHaveProperty('disabled')
+      if (work && 'run' in work) work.run?.()
+      expect(launch).toHaveBeenCalledExactlyOnceWith(project, 'claude', expect.any(Function), 'chat', { profileId: 'claude-work', profileBindingKey: 'proof' })
+    } finally {
+      launch.mockRestore()
+    }
+  })
+
   it('opens the wrapper submenu for launcher-only Claude, without treating a path or the launcher as a profile', () => {
     const launch = vi.spyOn(launcher, 'launchAgent').mockImplementation(() => {})
     try {

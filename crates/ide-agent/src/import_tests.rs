@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::tests::FakeAgent;
+use ide_core::settings::SessionFolder;
 use tokio::io::duplex;
 
 const SESSION: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
@@ -42,7 +43,7 @@ fn manager(dir: &Path, recorder: Arc<LoadRecorder>, launches: Launches) -> Agent
         recorder.agent.servers.lock().push(server);
         Ok(Peer::connect_framed(ar, aw, client, Framing::Lines))
     });
-    AgentManager::with_connector(
+    let mgr = AgentManager::with_connector(
         AgentPaths {
             project_root: dir.to_path_buf(),
             store_dir: dir.join("store"),
@@ -53,7 +54,13 @@ fn manager(dir: &Path, recorder: Arc<LoadRecorder>, launches: Launches) -> Agent
         },
         tokio::runtime::Handle::current(),
         connector,
-    )
+    );
+    // The account folder of [`config_dir_with_session`] is a folder the user added.
+    let profile = dir.join("profile").to_string_lossy().into_owned();
+    mgr.set_session_folders_hook(Box::new(move || {
+        vec![SessionFolder { kind: SessionStoreKind::Claude, path: profile.clone() }]
+    }));
+    mgr
 }
 
 /// A Claude config dir holding one transcript for [`SESSION`].
@@ -164,11 +171,59 @@ async fn import_rejects_a_non_uuid_session_id() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn import_rejects_a_config_dir_for_other_agents() {
+async fn import_takes_any_valid_store_folder_that_holds_the_session() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = config_dir_with_session(tmp.path());
     let mgr = manager(tmp.path(), recorder(), Arc::default());
+    // A Claude folder is not a Codex home.
     assert!(mgr.import_session("codex", SESSION, Some(&dir)).is_err());
+    // A store folder that does not hold the session, or is no store at all, is refused.
+    let other = tmp.path().join("other");
+    std::fs::create_dir_all(other.join("projects")).unwrap();
+    assert!(mgr.import_session("claude", SESSION, Some(&other)).is_err());
+    assert!(mgr.import_session("claude", SESSION, Some(tmp.path())).is_err());
+    assert!(mgr.tasks.read().is_empty());
+    // A terminal pane's profile folder, listed nowhere, imports because the session is in it.
+    let pane = tmp.path().join("pane-profile");
+    let projects = pane.join("projects").join("-work-app");
+    std::fs::create_dir_all(&projects).unwrap();
+    let line = json!({"type": "user", "uuid": "u1", "parentUuid": null,
+        "message": {"role": "user", "content": "from the pane"}, "cwd": tmp.path().to_string_lossy()});
+    std::fs::write(projects.join(format!("{SESSION}.jsonl")), format!("{line}\n")).unwrap();
+    let task = mgr.import_session("claude", SESSION, Some(&pane)).unwrap();
+    let env = mgr.task(&task.id).unwrap().state.lock().env.clone();
+    assert_eq!(env.get("CLAUDE_CONFIG_DIR").map(String::as_str), Some(pane.to_string_lossy().as_ref()));
+    mgr.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn added_folders_are_scanned_flagged_when_invalid_and_imported_with_their_codex_home() {
+    let tmp = tempfile::tempdir().unwrap();
+    let codex = tmp.path().join("work-codex");
+    let rollout = codex.join(format!("sessions/2026/01/02/rollout-2026-01-02T00-{SESSION}.jsonl"));
+    std::fs::create_dir_all(rollout.parent().unwrap()).unwrap();
+    let meta = json!({"type": "session_meta", "payload": {"id": SESSION, "cwd": tmp.path().to_string_lossy(),
+        "source": "exec", "originator": "codex_exec"}});
+    std::fs::write(&rollout, format!("{meta}\n")).unwrap();
+    let mgr = manager(tmp.path(), recorder(), Arc::default());
+    let folders = vec![
+        SessionFolder { kind: SessionStoreKind::Codex, path: codex.to_string_lossy().into_owned() },
+        SessionFolder { kind: SessionStoreKind::Claude, path: tmp.path().join("gone").to_string_lossy().into_owned() },
+        SessionFolder { kind: SessionStoreKind::Codex, path: "relative".into() },
+    ];
+    mgr.set_session_folders_hook(Box::new(move || folders.clone()));
+    let status = mgr.session_folders();
+    assert!(status[0].error.is_none());
+    assert!(status[1].error.as_deref().is_some_and(|e| e.contains("does not exist")));
+    assert!(status[2].error.is_some());
+    let rows = mgr.external_sessions(None);
+    let row = rows.iter().find(|r| r.session_id == SESSION).expect("the added Codex folder is scanned");
+    assert_eq!(row.config_dir.as_deref(), Some(codex.to_string_lossy().as_ref()));
+    assert_eq!(row.source, Some(ExternalSessionSource::Cli));
+    // Importing it runs the task with that folder as its CODEX_HOME.
+    let task = mgr.import_session("codex", SESSION, Some(&codex)).unwrap();
+    let env = mgr.task(&task.id).unwrap().state.lock().env.clone();
+    assert_eq!(env.get("CODEX_HOME").map(String::as_str), Some(codex.to_string_lossy().as_ref()));
     mgr.shutdown();
 }
 
@@ -244,4 +299,64 @@ async fn importing_a_held_session_again_reloads_its_history() {
     assert!(text.contains("replayed history"), "{text}");
     assert!(!text.contains("second turn"), "the old chat stayed: {text}");
     mgr.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn external_sessions_include_the_default_claude_dir_with_its_owner() {
+    let tmp = tempfile::tempdir().unwrap();
+    // The manager's home is the temp dir: `<home>/.claude` is read whatever the process sets.
+    let default = tmp.path().join(".claude");
+    let projects = default.join("projects").join("-work-app");
+    std::fs::create_dir_all(&projects).unwrap();
+    let line = json!({"type": "user", "uuid": "u1", "parentUuid": null, "entrypoint": "claude-desktop",
+        "message": {"role": "user", "content": "fix the login bug"}, "cwd": tmp.path().to_string_lossy()});
+    std::fs::write(projects.join(format!("{SESSION}.jsonl")), format!("{line}\n")).unwrap();
+    let mgr = manager(tmp.path(), recorder(), Arc::default());
+    let rows = mgr.external_sessions(None);
+    let row = rows.iter().find(|r| r.session_id == SESSION).expect("the default directory is scanned");
+    assert_eq!(row.config_dir.as_deref(), Some(default.to_string_lossy().as_ref()));
+    assert_eq!(row.source, Some(ExternalSessionSource::Desktop));
+    // Importing with the listed directory runs the task under it, and drops it from the list.
+    let task = mgr.import_session("claude", SESSION, Some(&default)).unwrap();
+    assert_eq!(task.provider, "claude");
+    assert!(mgr.external_sessions(None).iter().all(|r| r.session_id != SESSION));
+    mgr.shutdown();
+}
+
+/// Times one real `external_sessions` call against this machine's home (prints counts only).
+/// Run: `cargo test -p ide-agent real_machine_scan_time -- --ignored --nocapture`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "reads the real home directory"]
+async fn real_machine_scan_time() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from);
+    let real = AgentManager::with_connector(
+        AgentPaths {
+            project_root: dir.to_path_buf(),
+            store_dir: dir.join("store"),
+            worktrees_dir: dir.join("worktrees"),
+            models_file: dir.join("models.json"),
+            custom_agents_dir: None,
+            home_dir: home,
+        },
+        tokio::runtime::Handle::current(),
+        Arc::new(|_, _, _, _, _| Err(std::io::Error::other("not launched"))),
+    );
+    for query in [None, Some("login")] {
+        let start = std::time::Instant::now();
+        let rows = real.external_sessions(query);
+        let mut counts = std::collections::HashMap::new();
+        for row in &rows {
+            *counts.entry(format!("{}/{:?}", row.provider, row.source)).or_insert(0) += 1;
+        }
+        println!(
+            "query {query:?}: {} rows in {:?}; with cwd {}; owners {}; by client {counts:?}",
+            rows.len(),
+            start.elapsed(),
+            rows.iter().filter(|r| r.cwd.is_some()).count(),
+            rows.iter().filter_map(|r| r.config_dir.as_ref()).collect::<std::collections::HashSet<_>>().len(),
+        );
+    }
+    real.shutdown();
 }

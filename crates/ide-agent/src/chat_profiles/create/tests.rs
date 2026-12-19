@@ -60,6 +60,25 @@ fn rejects_untrusted_names_routes_and_duplicate_spellings_without_overwriting() 
 }
 
 #[test]
+fn a_launcher_name_cannot_be_reused_for_a_new_folder() {
+    let root = tempfile::tempdir().unwrap();
+    let home = dunce::canonicalize(root.path()).unwrap();
+    let dir = home.join("profiles").join("five");
+    fs::create_dir_all(&dir).unwrap();
+    fs::create_dir_all(home.join(".local/bin")).unwrap();
+    let (file, body) = if cfg!(windows) {
+        ("claude-5.cmd", format!("set \"CLAUDE_CONFIG_DIR={}\"\r\ncall claude %*\r\n", dir.display()))
+    } else {
+        ("claude-5", format!("export CLAUDE_CONFIG_DIR={}\nexec claude \"$@\"\n", dir.display()))
+    };
+    fs::write(home.join(".local/bin").join(file), body).unwrap();
+    // The launcher selects its own folder, so a new `~/.claude-5` would never be chosen by name.
+    let refused = create(&builtin_spec("claude").unwrap(), &home, "5", None, None);
+    assert!(refused.is_err());
+    assert!(!home.join(".claude-5").exists());
+}
+
+#[test]
 fn preference_import_is_bound_bounded_and_typed() {
     let root = tempfile::tempdir().unwrap();
     let home = root.path();

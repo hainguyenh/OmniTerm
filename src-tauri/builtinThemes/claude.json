@@ -54,7 +54,7 @@
   },
   "ui": {
     "dark": {
-      "fontFamily": "Cormorant Garamond, EB Garamond, Georgia, serif",
+      "fontFamily": "\"Inter Variable\", Inter, \"Segoe UI\", system-ui, -apple-system, sans-serif",
       "fontFamilyMono": "\"JetBrains Mono\", \"Fira Code\", \"Cascadia Code\", monospace",
       "borderRadiusSm": "0.375rem",
       "borderRadiusMd": "0.5rem",
@@ -76,7 +76,7 @@
       "cardBg": "#181816"
     },
     "light": {
-      "fontFamily": "Cormorant Garamond, EB Garamond, Georgia, serif",
+      "fontFamily": "\"Inter Variable\", Inter, \"Segoe UI\", system-ui, -apple-system, sans-serif",
       "fontFamilyMono": "\"JetBrains Mono\", \"Fira Code\", \"Cascadia Code\", monospace",
       "borderRadiusSm": "0.375rem",
       "borderRadiusMd": "0.5rem",

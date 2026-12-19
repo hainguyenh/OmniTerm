@@ -152,6 +152,7 @@ pub fn set_settings(
 ) -> IdeResult<SettingsApplied> {
     let value: serde_json::Value =
         serde_json::from_str(value).map_err(|e| ide_core::IdeError::invalid(e.to_string()))?;
+    super::agent::check_session_folders(key, &value, &host.global_settings.effective().agents.session_folders)?;
     let current = host.project(window).ok();
     // A LightEdit window has no project layer: its values are global.
     let project_scope = matches!(scope, SettingsScope::Project) && current.as_ref().is_some_and(|p| !p.light);
