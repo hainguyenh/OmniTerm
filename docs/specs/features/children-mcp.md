@@ -9,11 +9,11 @@ tags: ["child", "mcp", "run"]
 source_paths: ["crates/ide-agent/src/conversation.rs", "crates/ide-agent/src/lib.rs", "crates/ide-agent/src/mcp.rs", "crates/ide-agent/src/mcp/global.rs", "crates/ide-agent/src/mcp/global/tests.rs", "crates/ide-agent/src/mcp/live.rs", "crates/ide-agent/src/native/claude/mcp.rs", "crates/ide-agent/src/native/claude/translate.rs", "crates/ide-agent/src/native/codex/tests.rs", "crates/ide-app/src/commands/agent.rs", "crates/ide-app/src/commands/mod.rs", "crates/ide-host/src/ops/agent.rs", "ui/ide/bindings.ts", "ui/ide/features/agents/ChildConversation.module.css", "ui/ide/features/agents/ChildConversation.tsx", "ui/ide/features/agents/McpServersPage.tsx", "ui/ide/features/agents/SessionEditor.tsx", "ui/ide/features/agents/SessionInspection.module.css", "ui/ide/features/agents/SessionInspection.tsx", "ui/ide/features/agents/SessionMcp.module.css", "ui/ide/features/agents/SessionMcp.tsx", "ui/ide/features/agents/InfoNotes.module.css", "ui/ide/features/agents/InfoNotes.tsx", "ui/ide/features/agents/SidebarSplit.module.css", "ui/ide/features/agents/SidebarSplit.tsx", "ui/ide/features/agents/__tests__/ChildConversation.test.tsx", "ui/ide/features/agents/__tests__/SidebarSplit.test.tsx", "ui/ide/features/agents/__tests__/SessionInspection.test.tsx", "ui/ide/features/agents/__tests__/childProcess.test.ts", "ui/ide/features/agents/__tests__/sessionMcp.test.tsx", "ui/ide/features/agents/childProcess.ts", "ui/ide/features/agents/replyActions.ts", "ui/workbench/StatusBarSessionWidget.tsx", "ui/workbench/SubAgentTranscriptDialog.tsx", "ui/workbench/TranscriptMessages.tsx", "ui/workbench/__tests__/StatusBarSessionWidget.test.tsx", "ui/workbench/__tests__/TranscriptMessages.test.tsx"]
 related_specs: ["workflow.process-confirmation", "feature.session-usage"]
 last_doc_update_at: "2026-12-20T00:00:00Z"
-last_verified_at: "2026-12-20T00:00:00Z"
-last_verified_code_commit: "2239953"
-last_source_change_commit: "223995326391f93a0cba1768ba8b98c0609ffab9"
-last_source_change_at: "2026-12-17T12:16:50+07:00"
-source_fingerprint: "sha256:096efafcc9452a6d617f2736762a9e4477890481c5d70cb475e3522f3a83844c"
+last_verified_at: "2026-12-22T21:28:44Z"
+last_verified_code_commit: "1a2194d"
+last_source_change_commit: "1a2194d8ff4c2767574484c9f2b07943ad50558f"
+last_source_change_at: "2026-12-20T01:49:53+07:00"
+source_fingerprint: "sha256:d9077607e7884d26c3fb1962ace66069e2fb6d6cae5a04d99caecb2b29cfdcbf"
 ---
 
 # Child conversations, run details and MCP

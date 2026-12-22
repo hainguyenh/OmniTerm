@@ -8,12 +8,12 @@ summary: "Use the manual-build workflow and release scripts to trace the selecte
 tags: ["actions", "version", "installer"]
 source_paths: [".github/workflows/build-release.yml", ".github/workflows/manual-build.yml", ".github/workflows/test-gate.yml", "Cargo.lock", "assets/OmniTerm-Logo-Original.png", "crates/app-core/Cargo.toml", "crates/app-protocol/Cargo.toml", "crates/ide-agent/Cargo.toml", "crates/ide-app/src/commands/app.rs", "crates/ide-app/src/commands/window.rs", "crates/ide-core/Cargo.toml", "package.json", "scripts/ReleasePackaging.ps1", "scripts/__tests__/app-assets.test.mjs", "scripts/__tests__/manual-build-workflow.test.mjs", "scripts/__tests__/nsis-finish.test.mjs", "scripts/__tests__/release-gate.test.mjs", "scripts/generate-app-assets.mjs", "scripts/release-gate.mjs", "scripts/sync-tauri-version.mjs", "src-tauri/Cargo.toml", "src-tauri/tauri.conf.json", "src-tauri/windows/installer-hooks.nsh"]
 related_specs: ["feature.workbench-controls"]
-last_doc_update_at: "2026-12-20T00:00:00Z"
-last_verified_at: "2026-12-20T00:00:00Z"
-last_verified_code_commit: "2239953"
-last_source_change_commit: "223995326391f93a0cba1768ba8b98c0609ffab9"
-last_source_change_at: "2026-12-17T12:16:50+07:00"
-source_fingerprint: "sha256:31b1f25340e0480acc197796f0f1c652537c8a47404f47ef1f5338bc2eb38be0"
+last_doc_update_at: "2026-12-22T21:28:44Z"
+last_verified_at: "2026-12-22T21:28:44Z"
+last_verified_code_commit: "1a2194d"
+last_source_change_commit: "1a2194d8ff4c2767574484c9f2b07943ad50558f"
+last_source_change_at: "2026-12-20T01:49:53+07:00"
+source_fingerprint: "sha256:10b530b422e9138534be2b3109562e30d5f851ed271f832724100424dfbf3425"
 ---
 
 # Manual desktop packages and version checks
@@ -56,7 +56,7 @@ App versions belong to `package.json`, the Tauri config and manifest, and the ap
 
 ## Verification
 
-Run `pnpm version:validate 0.2.1` and `pnpm test:quality`. On a Bash host, `manual-build-workflow.test.mjs` checks defaults and all 256 checkbox combinations against the planner. `app-assets.test.mjs` checks the generated asset contract, and `nsis-finish.test.mjs` verifies the checkbox configuration without rendering the installer. `release-gate.test.mjs` checks mocked run identity, reruns, failure, timeout and release workflow contracts; it does not publish anything. A rendered Windows installer, startup from a fresh ZIP and any timing improvement require actual platform builds.
+Run `pnpm version:validate 0.2.2` and `pnpm test:quality`. On a Bash host, `manual-build-workflow.test.mjs` checks defaults and all 256 checkbox combinations against the planner. `app-assets.test.mjs` checks the generated asset contract, and `nsis-finish.test.mjs` verifies the checkbox configuration without rendering the installer. `release-gate.test.mjs` checks mocked run identity, reruns, failure, timeout and release workflow contracts; it does not publish anything. A rendered Windows installer, startup from a fresh ZIP and any timing improvement require actual platform builds.
 
 ## Related documentation
 

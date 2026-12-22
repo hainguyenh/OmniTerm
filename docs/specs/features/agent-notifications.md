@@ -6,14 +6,14 @@ kind: "feature"
 status: "verified"
 summary: "Choose which chat and terminal events should get your attention."
 tags: ["notifications", "agent", "settings", "terminal"]
-source_paths: ["crates/ide-agent/src/acp/mod.rs", "crates/ide-agent/src/acp/tests.rs", "crates/ide-agent/src/lib.rs", "crates/ide-agent/src/model.rs", "crates/ide-agent/src/tests.rs", "ui/ide/bindings.ts", "ui/ide/features/agents/__tests__/agentNotifications.test.ts", "ui/ide/features/agents/store.ts", "ui/ide/features/settings/pages/AgentNotificationSettings.tsx", "ui/ide/features/settings/pages/Behavior.module.css", "ui/ide/features/settings/pages/__tests__/AgentNotificationSettings.test.tsx", "ui/ide/features/settings/model/behaviorSchema.ts", "ui/ide/features/settings/pages/behavior.tsx", "ui/ide/workbench/agentNotifications.ts", "ui/ide/workbench/notificationStore.ts", "ui/terminal/__tests__/agentAlerts.test.ts", "ui/terminal/agentAlerts.ts", "ui/utils/terminalStream.ts", "crates/ide-core/src/settings.rs"]
+source_paths: ["crates/ide-agent/src/acp/mod.rs", "crates/ide-agent/src/acp/tests.rs", "crates/ide-agent/src/lib.rs", "crates/ide-agent/src/model.rs", "crates/ide-agent/src/tests.rs", "ui/ide/bindings.ts", "ui/ide/features/agents/__tests__/agentNotifications.test.ts", "ui/ide/features/agents/store.ts", "ui/ide/features/settings/pages/AgentNotificationSettings.tsx", "ui/ide/features/settings/pages/Behavior.module.css", "ui/ide/features/settings/pages/__tests__/AgentNotificationSettings.test.tsx", "ui/ide/features/settings/model/behaviorSchema.ts", "ui/ide/features/settings/pages/behavior.tsx", "ui/ide/workbench/agentNotifications.ts", "ui/ide/workbench/notificationStore.ts", "ui/ide/workbench/osNotifications.ts", "ui/ide/workbench/__tests__/osNotifications.test.ts", "ui/terminal/__tests__/agentAlerts.test.ts", "ui/terminal/agentAlerts.ts", "ui/utils/terminalStream.ts", "crates/ide-core/src/settings.rs", "ui/ide/workbench/unreadBadge.ts", "ui/ide/workbench/__tests__/unreadBadge.test.ts", "crates/ide-app/src/commands/system_notify.rs", "ui/ide/features/settings/pages/SystemNotificationsRow.tsx", "ui/ide/features/settings/pages/__tests__/SystemNotificationsRow.test.tsx"]
 related_specs: ["workflow.agent-start", "workflow.process-confirmation"]
-last_doc_update_at: "2026-12-20T00:00:00Z"
-last_verified_at: "2026-12-20T00:00:00Z"
-last_verified_code_commit: "2239953"
-last_source_change_commit: "223995326391f93a0cba1768ba8b98c0609ffab9"
-last_source_change_at: "2026-12-17T12:16:50+07:00"
-source_fingerprint: "sha256:a39f2ec05737df04e277d08d29f736175f851eac90e51de6cf540cf494e9b535"
+last_doc_update_at: "2026-12-22T08:04:05Z"
+last_verified_at: "2026-12-22T21:28:44Z"
+last_verified_code_commit: "1a2194d"
+last_source_change_commit: "1a2194d8ff4c2767574484c9f2b07943ad50558f"
+last_source_change_at: "2026-12-20T01:49:53+07:00"
+source_fingerprint: "sha256:6c330f54193817b99c500f8881603e05687dfc501f0e95229c52b01bcc241d71"
 ---
 
 # Agent completion and input alerts
@@ -24,7 +24,8 @@ Go to **Settings > Appearance & Behavior > Notifications > AI agents**. The two 
 
 - **Chat wrapper** inherits **External Tools** preferences until you change a specific event.
 - **AI terminal** alerts are on until you turn an event off. An unset event follows the External Tools group, so turning that group off also silences it.
-- Global balloon and sound preferences still apply; sound is on by default. An enabled event can request taskbar attention while OmniTerm is in the background. These alerts use fixed labels rather than command output, transcripts or chat titles.
+- Global balloon and sound preferences still apply; sound is on by default. An enabled event can request taskbar attention while OmniTerm is in the background. These alerts use fixed labels rather than command output, transcripts or chat titles. On the desktop app, turning on **Use system notifications instead of in-app balloons** (`notifications.os`, off by default) routes would-be balloons to the operating system while still playing the app's chime once. Any non-`info` notification whose key starts with `agent:` or group starts with `agent-` is sent to the OS with fixed generic text ("AI agent stopped with an error" / "Chat wrapper") instead of its task title or error message. Windows shows notifications only for an app with a Start menu shortcut. In a portable copy the setting is therefore off and locked, with a note to install OmniTerm, and notices stay in the app. A toast the system drops for another reason, such as Do Not Disturb, is not reported. Clicking a toast does nothing.
+- The app icon carries the unread count from the **Notifications** list, up to `9+`, whichever way notices are delivered. Windows marks each window's taskbar button with that window's own count. macOS and Linux show one total for all windows, where the desktop supports it. Opening the list clears it.
 
 ## What triggers a notice
 
@@ -36,14 +37,17 @@ An AI terminal has no universal completion event. For a connected local agent, O
 
 - `ui/ide/features/settings/pages/AgentNotificationSettings.tsx`: writes the four choices to `notifications.groups`.
 - `ui/ide/workbench/agentNotifications.ts`: applies event and surface preferences, generic labels and background attention.
-- `ui/ide/workbench/notificationStore.ts`: plays the sound and shows balloons for a group's effective preference.
+- `ui/ide/workbench/notificationStore.ts`: plays the sound and shows balloons for a group's effective preference, or delegates to `osNotifications.ts` when `notifications.os` is enabled and the notice is not `userInitiated`.
+- `ui/ide/workbench/osNotifications.ts`: gates OS delivery on Tauri and `notifications.os`, replaces non-`info` agent notification text with fixed generic labels, and calls `commands.windowNotifyOs`.
 - `ui/ide/features/settings/model/behaviorSchema.ts` and `crates/ide-core/src/settings.rs`: default balloon and sound settings.
+- `ui/ide/features/settings/pages/SystemNotificationsRow.tsx`: locks the setting where `window_can_notify_os` finds no registered app.
+- `ui/ide/workbench/unreadBadge.ts` and `crates/ide-app/src/commands/system_notify.rs`: count unread notices, draw the badge and send system notifications from Rust.
 - `crates/ide-agent/src/lib.rs`, `model.rs` and `ui/ide/features/agents/store.ts`: distinguish a successful turn from a transition to idle.
 - `ui/terminal/agentAlerts.ts` and `ui/utils/terminalStream.ts`: sample the bottom of a live agent screen, not scrollback or restored text.
 
 ## Verification
 
-`AgentNotificationSettings.test.tsx`, `agentNotifications.test.ts` and `agentAlerts.test.ts` cover preferences, wrapper events and terminal transitions. Test completion, prompts and cancellation separately. Check that the defaults and any opt-out survive reopening Settings, disabling one event leaves the others intact and reopening a terminal does not replay previous alerts. Check taskbar attention on a desktop build.
+`AgentNotificationSettings.test.tsx`, `agentNotifications.test.ts`, `agentAlerts.test.ts` and `osNotifications.test.ts` cover preferences, wrapper events, terminal transitions and OS notification routing. `SystemNotificationsRow.test.tsx` covers the locked setting. `unreadBadge.test.ts` and the Rust tests in `system_notify.rs` cover the unread count and the badge. See a real notification and badge on an installed build. Test completion, prompts and cancellation separately. Check that the defaults and any opt-out survive reopening Settings, disabling one event leaves the others intact and reopening a terminal does not replay previous alerts. Check taskbar attention on a desktop build.
 
 ## Related documentation
 

@@ -8,12 +8,12 @@ summary: "Trace Yes/No decisions through terminal input, tab actions and wrapper
 tags: ["terminal", "interrupt", "confirmation"]
 source_paths: ["crates/ide-agent/src/acp/e2e.rs", "crates/ide-agent/src/chat_profiles.rs", "crates/ide-agent/src/import_tests.rs", "crates/ide-agent/src/lib.rs", "crates/ide-agent/src/mcp/global/tests.rs", "crates/ide-agent/src/model.rs", "crates/ide-agent/src/native/claude/cli.rs", "crates/ide-agent/src/native/claude/mod.rs", "crates/ide-agent/src/native/claude/tests.rs", "crates/ide-agent/src/native/codex/mod.rs", "crates/ide-agent/src/native/codex/tests.rs", "crates/ide-agent/src/replay.rs", "crates/ide-agent/src/tests.rs", "crates/ide-app/src/commands/agent.rs", "crates/ide-core/src/process.rs", "crates/ide-core/src/process/session.rs", "crates/ide-core/src/process/session_windows.rs", "crates/ide-host/src/ops/agent.rs", "crates/ide-jsonrpc/src/lib.rs", "crates/ide-jsonrpc/src/session.rs", "ui/components/CloseConfirmModal.tsx", "ui/components/CtrlCHint.tsx", "ui/components/TerminalView.tsx", "ui/components/__tests__/navigation-shell.test.tsx", "ui/components/__tests__/ui-shell.coverage.test.tsx", "ui/components/useMainLayoutSessions.tsx", "ui/ide/bindings.ts", "ui/ide/features/agents/SessionEditor.tsx", "ui/ide/features/agents/__tests__/sessionControls.test.tsx", "ui/ide/features/agents/__tests__/wrapperStop.test.ts", "ui/ide/features/agents/store.ts", "ui/ide/features/debugger/actions.ts", "ui/ide/features/run/ConfigChooser.tsx", "ui/ide/features/run/RunView.tsx", "ui/ide/features/run/index.ts", "ui/ide/features/run/services.tsx", "ui/ide/features/terminal/embedded.ts", "ui/ide/features/terminal/session.ts", "ui/ide/features/terminal/store.ts", "ui/ide/platform/confirmProcessStop.ts", "ui/terminal/__tests__/stopCommand.test.ts", "ui/terminal/__tests__/terminalKeyHandler.test.ts", "ui/terminal/__tests__/terminalStopGuard.test.ts", "ui/terminal/ctrlCGuard.ts", "ui/terminal/stopCommand.ts", "ui/terminal/terminalKeyHandler.ts", "ui/terminal/terminalStopGuard.ts", "ui/workbench/__tests__/sessionTabMenu.test.ts", "ui/workbench/sessions/sessionBridge.ts", "ui/workbench/sessions/sessionClose.ts", "ui/workbench/sessions/sessionTabMenu.ts", "ui/workbench/sessions/usePublishSessionBridge.ts", "ui/workbench/settings/TerminalCtrlCForm.tsx", "ui/workbench/settings/__tests__/settingsPluginsAndTerminal.test.tsx"]
 related_specs: ["feature.children-mcp", "feature.session-usage"]
-last_doc_update_at: "2026-12-20T00:00:00Z"
-last_verified_at: "2026-12-20T00:00:00Z"
-last_verified_code_commit: "2239953"
-last_source_change_commit: "223995326391f93a0cba1768ba8b98c0609ffab9"
-last_source_change_at: "2026-12-17T12:16:50+07:00"
-source_fingerprint: "sha256:42f351c7fa5979fbd0ef5441fd163bf65166ee910a86f8933f7c0e9567a41000"
+last_doc_update_at: "2026-12-22T08:04:05Z"
+last_verified_at: "2026-12-22T21:28:44Z"
+last_verified_code_commit: "1a2194d"
+last_source_change_commit: "1a2194d8ff4c2767574484c9f2b07943ad50558f"
+last_source_change_at: "2026-12-20T01:49:53+07:00"
+source_fingerprint: "sha256:89815c91608c9e2d1256af8cd561fdb63e8a056dc4c047028d0b96d6051b7158"
 ---
 
 # Confirming a stop or interrupt
@@ -35,7 +35,7 @@ The separate Run/Debug tab-close preference can use its own termination dialog.
 
 **Send now** is not a stop action. An idle task starts the selected prompt. During a running turn, a supported agent can accept a steer without canceling the turn or stopping children. Native Codex targets the active turn ID. Native Claude requests the next safe tool boundary and waits for a lifecycle receipt, not an immediate interrupt. An unsupported or rejected steer leaves the item queued. Unconfirmed delivery is different from rejection: inspect the transcript before explicitly sending or removing the item. Do not automatically replay it.
 
-**Suspend** acts on the local launches owned by the task. On Windows the boundary is a private job; on Unix it is the launcher’s private process group. Separate sessions, detached services and provider-side work are not covered. If a busy task cannot be safely isolated, report the failure instead of canceling it. **Resume** restores the same local work; a quota hold remains a separate restriction on dispatch. If a Windows thread could not be released, retry **Resume** before sending new work.
+**Suspend** acts on the local launches owned by the task. On Windows the boundary is a private job; on Unix it is the launcher’s private process group. Separate sessions, detached services and provider-side work are not covered. Work the agent started on its own (outside a turn OmniTerm started) counts as live work alongside turns and background tasks. If a busy task cannot be safely isolated, report the failure instead of canceling it. **Resume** restores the same local work; a quota hold remains a separate restriction on dispatch. When resuming from a non-quota hold clears a `Limited` status, the task returns to `Running` if the agent is still working on its own, or `Ready` otherwise. If a Windows thread could not be released, retry **Resume** before sending new work. In native Claude, **Stop** also interrupts work the agent started on its own without holding a stop for the next prompt.
 
 ## Code map
 
