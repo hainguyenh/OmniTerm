@@ -503,6 +503,13 @@ pub(crate) fn diff_with_worktree(r: &Repo, rev: &str) -> IdeResult<Vec<ChangedFi
     Ok(parse_name_status(&out.stdout_str()))
 }
 
+pub(crate) fn restore_worktree_from(r: &Repo, rev: &str, rel: &[String]) -> IdeResult<()> {
+    check_commits(&[rev.to_string()])?;
+    let source = format!("--source={rev}");
+    crate::cli::run_paths(r.root(), &["--literal-pathspecs", "restore", &source, "--worktree", "--"], rel)?;
+    Ok(())
+}
+
 /// Added / deleted line counts of tracked files whose working-tree content differs from `rev`
 /// (`git diff --numstat`); binary files count 0.
 pub(crate) fn numstat_with_worktree(r: &Repo, rev: &str) -> IdeResult<Vec<(String, u32, u32)>> {

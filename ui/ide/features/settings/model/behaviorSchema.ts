@@ -81,6 +81,8 @@ export interface NotificationGroupValid {
 export interface NotificationsValid {
   balloons: boolean;
   sound: boolean;
+  /** Send to the operating system instead of showing balloons. */
+  os: boolean;
   groups: Record<string, NotificationGroupValid>;
 }
 
@@ -130,7 +132,7 @@ export const DEFAULT_GENERAL_EXTRAS: GeneralExtras = {
   dateFormat: { overrideSystem: false, pattern: "dd.MM.yyyy", use24Hour: true, pretty: true },
 };
 
-export const DEFAULT_NOTIFICATIONS: NotificationsValid = { balloons: true, sound: true, groups: {} };
+export const DEFAULT_NOTIFICATIONS: NotificationsValid = { balloons: true, sound: true, os: false, groups: {} };
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
@@ -219,6 +221,7 @@ export function validateNotifications(raw: unknown): NotificationsValid {
   return {
     balloons: bool(n.balloons, DEFAULT_NOTIFICATIONS.balloons),
     sound: bool(n.sound, DEFAULT_NOTIFICATIONS.sound),
+    os: bool(n.os, DEFAULT_NOTIFICATIONS.os),
     groups,
   };
 }

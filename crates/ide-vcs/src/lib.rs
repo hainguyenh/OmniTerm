@@ -1527,6 +1527,12 @@ impl Repo {
         let _scope = crate::ExecutionScope::enter(self.execution_allowed.load(std::sync::atomic::Ordering::Acquire));
         ops::diff_with_worktree(self, rev)
     }
+    /// Writes the repo-relative files `rel` as they are in `rev` to the working tree, applying
+    /// line endings and filters. The index stays as it is.
+    pub fn restore_worktree_from(&self, rev: &str, rel: &[String]) -> IdeResult<()> {
+        let _scope = crate::ExecutionScope::enter(self.execution_allowed.load(std::sync::atomic::Ordering::Acquire));
+        ops::restore_worktree_from(self, rev, rel)
+    }
     /// `(repo-relative path, added lines, deleted lines)` of the tracked files whose
     /// working-tree content differs from `rev`.
     pub fn numstat_with_worktree(&self, rev: &str) -> IdeResult<Vec<(String, u32, u32)>> {

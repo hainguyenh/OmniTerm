@@ -31,6 +31,7 @@ import {
 import { ACCENT_PRESETS, LIMITS, type ThemeId } from "../model/schema";
 import type { PageSpec } from "./spec";
 import { AgentNotificationSettings } from "./AgentNotificationSettings";
+import { SystemNotificationsRow } from "./SystemNotificationsRow";
 import { HTTP_PROXY_PAGE } from "./httpProxy";
 import styles from "./Behavior.module.css";
 import { LOCALES, SUPPORTED_LOCALES, tx, useT } from "@/platform/i18n";
@@ -822,12 +823,17 @@ export const BEHAVIOR_PAGES: PageSpec[] = [
     title: "Notifications",
     group: APPEARANCE_GROUP,
     order: 2,
-    keywords: ["balloon", "popup", "sound", "alerts"],
+    keywords: ["balloon", "popup", "sound", "alerts", "system", "desktop", "toast"],
     sections: [
       {
         options: [
           { kind: "toggle", key: "notifications.balloons", label: "Display balloon notifications" },
           { kind: "toggle", key: "notifications.sound", label: "Play sound" },
+          {
+            kind: "custom",
+            label: "Use system notifications instead of in-app balloons",
+            component: SystemNotificationsRow,
+          },
         ],
       },
       {

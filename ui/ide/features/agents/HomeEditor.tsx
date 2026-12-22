@@ -7,7 +7,7 @@ import { call, commands, isTauri } from "@/platform/ipc";
 import { useRemote } from "@/platform/remote";
 import { useTx, useTxTemplate } from "@/platform/i18n";
 import { basename, useProject } from "@/platform/project";
-import { Icon, Select, T, Toggle, type SelectOption } from "@/ui";
+import { Icon, Select, T, Toggle, tooltipAttrs, type SelectOption } from "@/ui";
 import type { EditorInput } from "@/workbench/contributions";
 import { confirm } from "@/workbench/messages";
 import { Composer } from "./Composer";
@@ -39,12 +39,14 @@ import { DraftQuota } from "./DraftQuota";
 import { historyFolderKey, SessionHistory } from "./SessionHistory";
 import { ExternalSessionHistory } from "./ExternalSessionHistory";
 import { pickWelcomeMessage } from "./welcomeMessages";
+import { usePhoneBrowser } from "../../../web/useLayoutSize";
 import styles from "./Home.module.css";
 
 export function HomeEditor({ docked = false }: { docked?: boolean; input?: EditorInput }) {
   const tx = useTx();
   const txTemplate = useTxTemplate();
   const sidebarId = useId();
+  const phone = usePhoneBrowser();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [welcome] = useState(() => pickWelcomeMessage());
   const [externalHistoryOpen, setExternalHistoryOpen] = useState(false);
@@ -102,8 +104,10 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
   // The existing host probe runs in the window root. Never present that catalog
   // as the selected sibling's if it can have its own provider configuration.
   const atProbeRoot = !!project?.root && historyFolderKey(project.root) === historyFolderKey(root);
-  const probe = useProbe(project?.trusted && atProbeRoot && native && provider?.installed && draft.profileId == null
-    ? provider : undefined, project?.root);
+  // A named profile (Claude only) is asked itself, so its answer is never another account's.
+  const probeable = draft.profileId == null || (provider?.id === "claude" && profileReady);
+  const probe = useProbe(project?.trusted && atProbeRoot && native && provider?.installed && probeable
+    ? provider : undefined, project?.root, draft.profileId ?? null, profileBindingKey ?? null);
   // Use only the latest settings actually reported by the exact profile. The
   // provider-wide cache can contain another account's models or permissions.
   const lastMatchingTask = useAgents((s) => {
@@ -130,10 +134,12 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
       }
       : provider
     : undefined;
+  // The provider-wide cache is the default account's, in the window root.
   const agentCommands = useAgentCommands(
-    project?.trusted && provider?.installed && draft.profileId == null ? provider.id : undefined,
+    project?.trusted && provider?.installed && profileReady ? provider.id : undefined,
     null,
-    draft.profileId == null ? (provider?.commands ?? NO_COMMANDS) : NO_COMMANDS,
+    draft.profileId == null && atProbeRoot ? (provider?.commands ?? NO_COMMANDS) : NO_COMMANDS,
+    { root, profileId: draft.profileId ?? null, profileBindingKey: profileBindingKey ?? null },
   );
   const providerOptions: SelectOption[] = agentOptions(providers, tx, providerIcon);
   // Without git under the project there are no worktrees: force the local checkout.
@@ -230,7 +236,7 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
   };
 
   const home = (
-    <div className={clsx(styles.home, docked && styles.docked)} hidden={docked && sidebarOpen}>
+    <div className={clsx(styles.home, docked && styles.docked)} hidden={(docked || phone) && sidebarOpen}>
       <div className={styles.inner}>
         {!docked && (
           <h1 className={styles.heading}>
@@ -244,6 +250,7 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
               variant="ghost"
               aria-label={tx("Project")}
               className={styles.projectPicker}
+              searchable
               value={root}
               disabled={starting || choosing}
               options={members.map((path) => ({ value: path, label: basename(path), detail: path }))}
@@ -261,7 +268,7 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
               }}
             />
           ) : (
-            <span className={styles.project} title={root}>
+            <span className={styles.project} {...tooltipAttrs(root, undefined, true)}>
               {members.length ? basename(root) : project?.name}
             </span>
           )}
@@ -403,7 +410,7 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
     </div>
   );
   return (
-    <div className={clsx(sidebarStyles.chat, docked && sidebarStyles.dockedDraft)}>
+    <div className={clsx(sidebarStyles.chat, (docked || phone) && sidebarStyles.dockedDraft)}>
       <ChatSidebarToggle
         id={sidebarId}
         open={sidebarOpen}
@@ -421,7 +428,12 @@ export function HomeEditor({ docked = false }: { docked?: boolean; input?: Edito
 }
 
 /** What the agent reports about itself when it starts (no session is opened). */
-function useProbe(provider: AgentProvider | undefined, root: string | undefined): AgentProbe | null {
+function useProbe(
+  provider: AgentProvider | undefined,
+  root: string | undefined,
+  profileId: string | null,
+  profileBindingKey: string | null,
+): AgentProbe | null {
   const [result, setResult] = useState<{ owner: AgentProvider; key: string; probe: AgentProbe } | null>(null);
   const [focus, setFocus] = useState({ pending: false, revision: 0 });
   useEffect(() => {
@@ -439,12 +451,12 @@ function useProbe(provider: AgentProvider | undefined, root: string | undefined)
     window.addEventListener("focus", refresh);
     return () => { live = false; window.removeEventListener("focus", refresh); };
   }, []);
-  const key = JSON.stringify([root, focus.revision]);
+  const key = JSON.stringify([root, profileId, profileBindingKey, focus.revision]);
   useEffect(() => {
     setResult(null);
     if (!provider || focus.pending) return;
     let live = true;
-    call(commands.agentProbe(provider.id, false))
+    call(commands.agentProbe(provider.id, false, profileId, profileBindingKey))
       .then((p) => { if (live && p?.provider === provider.id) setResult({ owner: provider, key, probe: p }); })
       .catch(() => {});
     return () => { live = false; };

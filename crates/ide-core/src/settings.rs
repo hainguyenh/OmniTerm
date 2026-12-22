@@ -106,6 +106,8 @@ pub struct AgentSettings {
     #[serde(deserialize_with = "or_default")]
     #[specta(type = WhileRunning)]
     pub while_running: WhileRunning,
+    /// Claude suggests the next message after a turn; each suggestion is a request of its own.
+    pub prompt_suggestions: bool,
     /// Settings new tasks of an agent start with: agent id → option id → value.
     #[serde(deserialize_with = "agent_defaults")]
     #[specta(type = BTreeMap<String, BTreeMap<String, String>>)]
@@ -157,6 +159,7 @@ impl Default for AgentSettings {
             expand_tool_output: false,
             send_with: SendKey::Enter,
             while_running: WhileRunning::Queue,
+            prompt_suggestions: false,
             defaults: BTreeMap::new(),
             mcp_servers: BTreeMap::new(),
             session_folders: Vec::new(),
@@ -645,13 +648,15 @@ impl Default for DateFormatSettings {
 pub struct NotificationSettings {
     pub balloons: bool,
     pub sound: bool,
+    /// Send to the operating system instead of showing balloons.
+    pub os: bool,
     /// Group id → display; groups not listed use their default.
     pub groups: BTreeMap<String, NotificationGroupSettings>,
 }
 
 impl Default for NotificationSettings {
     fn default() -> Self {
-        Self { balloons: true, sound: true, groups: BTreeMap::new() }
+        Self { balloons: true, sound: true, os: false, groups: BTreeMap::new() }
     }
 }
 
@@ -1593,6 +1598,20 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn suggested_prompts_are_off_until_chosen() {
+        let read = |json: &str| serde_json::from_str::<AgentSettings>(json).expect("settings").prompt_suggestions;
+        assert!(!read("{}"));
+        assert!(read(r#"{"promptSuggestions":true}"#));
+    }
+
+    #[test]
+    fn system_notifications_are_off_until_chosen() {
+        let read = |json: &str| serde_json::from_str::<NotificationSettings>(json).expect("settings").os;
+        assert!(!read("{}"));
+        assert!(read(r#"{"os":true}"#));
+    }
 
     #[test]
     fn markdown_explorer_preference_defaults_on_and_keeps_explicit_off() {

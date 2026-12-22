@@ -1,18 +1,21 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { AgentConfigOption, AgentLimit, AgentTask, ProjectInfo } from "@/bindings";
+import type { AgentConfigOption, AgentEntry, AgentLimit, AgentTask, ProjectInfo } from "@/bindings";
 import { useRemote } from "@/platform/remote";
 import { useProject } from "@/platform/project";
 import { TOOLTIP_DELAY, TooltipHost } from "@/ui";
+import { EditorHeaderSlotProvider } from "@/workbench/contributions";
 import { SessionEditor } from "../SessionEditor";
 import { useAgents } from "../store";
 
 const { confirmStop, setPaused, sendNow, resolveFolder } = vi.hoisted(() => ({ confirmStop: vi.fn(), setPaused: vi.fn(), sendNow: vi.fn(), resolveFolder: vi.fn() }));
 const setConfig = vi.hoisted(() => vi.fn());
+const openHome = vi.hoisted(() => vi.fn());
 const listGlobalMcp = vi.hoisted(() => vi.fn(async () => []));
 // The agent can't list its servers here, so the sidebar falls back to the configured names.
 const listLiveMcp = vi.hoisted(() => vi.fn(async () => null));
+vi.mock("../store", async (importOriginal) => ({ ...(await importOriginal<typeof import("../store")>()), openHome }));
 vi.mock("@/platform/confirmProcessStop", () => ({ confirmProcessStop: confirmStop }));
 vi.mock("@/platform/ipc", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/platform/ipc")>();
@@ -211,6 +214,8 @@ it("toggles file changes and MCP together without dispatching the Sessions sideb
     const sidebar = screen.getByRole("complementary", { name: "Chat sidebar" });
     expect(toggle).toHaveAttribute("aria-controls", sidebar.id);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
+    // A docked chat hides its conversation behind the sidebar; the header with the toggle stays.
+    expect(toggle).toBeVisible();
     expect(within(sidebar).getByRole("tree", { name: "Changed files" })).toBeVisible();
     expect(within(sidebar).getByText("1 file")).toBeVisible();
     expect(await within(sidebar).findByText("workspace-mcp")).toBeVisible();
@@ -235,8 +240,8 @@ it("opens a terminal in the chat's own working folder", async () => {
   try {
     render(<SessionEditor input={input} />);
     const terminal = screen.getByRole("button", { name: "Open Terminal Here" });
-    // It sits with the chat's header actions, just before the sidebar toggle, not in the status line.
-    expect(screen.getByRole("group", { name: "Session controls" })).not.toContainElement(terminal);
+    // It sits in the chat's header row, just before the sidebar toggle.
+    expect(screen.getByRole("group", { name: "Session controls" })).toContainElement(terminal);
     expect(terminal.nextElementSibling).toBe(screen.getByRole("button", { name: "Toggle Chat Sidebar" }));
     expect(terminal.querySelector("svg")).not.toBeNull();
     expect(terminal).toHaveAttribute("data-tooltip", expect.stringContaining("/worktrees/topic"));
@@ -330,4 +335,84 @@ it("cancels an effort drag when a docked editor changes tasks with the same opti
   expect(setConfig).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "high" }));
   expect(setConfig.mock.calls).toEqual([[other.id, "effort", "high"]]);
+});
+
+it.each([
+  ["starting", {}, "working"],
+  ["running", {}, "working"],
+  ["needsInput", {}, "waiting"],
+  ["ready", {}, "idle"],
+  ["failed", {}, "idle"],
+  ["limited", {}, "idle"],
+  ["archived", {}, "idle"],
+  ["ready", { paused: true }, "suspended"],
+  ["running", { paused: true }, "suspended"],
+  ["ready", { paused: true, pauseReason: "quota" }, "idle"],
+  ["running", { paused: true, pauseReason: "quota" }, "working"],
+  ["ready", { paused: true, pauseReason: "quotaWhileSuspended" }, "suspended"],
+] as const)("marks the header of a %s task (%o) as %s", (status, overrides, activity) => {
+  setTask({ status, ...overrides });
+  render(<SessionEditor input={input} />);
+  const header = screen.getByRole("group", { name: "Session controls" });
+  expect(header).toHaveAttribute("data-activity", activity);
+  expect(header.querySelector("[data-activity-mark]")).not.toBeNull();
+});
+
+it("starts a new session with this chat's agent, project and profile, right beside suspend", () => {
+  setTask({ cwd: "/worktrees/topic", projectRoot: "/repo", profileId: "work", profileBindingKey: "proof" });
+  render(<SessionEditor input={input} />);
+  const header = screen.getByRole("group", { name: "Session controls" });
+  const create = within(header).getByRole("button", { name: "New Session" });
+  expect(within(header).getByRole("button", { name: "Suspend" }).nextElementSibling).toBe(create);
+  fireEvent.click(create);
+  expect(openHome).toHaveBeenCalledExactlyOnceWith(undefined, {
+    provider: "claude",
+    projectRoot: "/repo",
+    profileId: "work",
+    profileBindingKey: "proof",
+  });
+  // An archived chat has nothing to suspend but can still be followed up; older tasks lack a root.
+  setTask({ status: "archived", provider: "codex", profileId: null, profileBindingKey: null });
+  openHome.mockClear();
+  fireEvent.click(within(header).getByRole("button", { name: "New Session" }));
+  expect(openHome).toHaveBeenCalledExactlyOnceWith(undefined, {
+    provider: "codex",
+    projectRoot: "/repo",
+    profileId: undefined,
+    profileBindingKey: undefined,
+  });
+});
+
+it.each([false, true])("keeps the chat actions in the header row, not the editor slot (docked: %s)", (docked) => {
+  setTask({});
+  const slot = document.body.appendChild(document.createElement("span"));
+  try {
+    render(
+      <EditorHeaderSlotProvider value={slot}>
+        <SessionEditor input={input} docked={docked} />
+      </EditorHeaderSlotProvider>,
+    );
+    const header = screen.getByRole("group", { name: "Session controls" });
+    for (const name of ["Suspend", "New Session", "Open Terminal Here", "Toggle Chat Sidebar"]) {
+      expect(within(header).getByRole("button", { name })).toBeVisible();
+    }
+    expect(slot).toBeEmptyDOMElement();
+  } finally {
+    slot.remove();
+  }
+});
+
+it("keeps the folder actions and sidebar toggle in the header row of a subagent's conversation", () => {
+  setTask({});
+  const child = { type: "subagent", id: "child-1", title: "Explore", description: null, status: "completed",
+    tools: 0, startedMs: null, endedMs: null, activity: null, error: null, prompt: null, reply: null };
+  act(() => useAgents.setState({ entries: new Map([[task.id, [child as unknown as AgentEntry]]]) }));
+  render(<SessionEditor input={input} />);
+  fireEvent.click(screen.getByRole("button", { name: /Explore/ }));
+  const header = screen.getByRole("group", { name: "Session controls" });
+  expect(within(header).getByRole("navigation", { name: "Subagent" })).toBeVisible();
+  const toggle = within(header).getByRole("button", { name: "Toggle Chat Sidebar" });
+  expect(within(header).getByRole("button", { name: "Open Terminal Here" }).nextElementSibling).toBe(toggle);
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
 });

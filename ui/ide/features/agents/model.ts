@@ -97,6 +97,13 @@ export function groupTasks(tasks: Iterable<AgentTask>): TaskGroup[] {
 
 export const isBusy = (s: AgentStatus) => s === "running" || s === "starting" || s === "needsInput";
 
+/** What a chat is doing, as its header shows it. A quota hold isn't the user's suspend. */
+export function taskActivity(task: Pick<AgentTask, "status" | "paused" | "pauseReason">) {
+  if (task.paused && task.pauseReason !== "quota") return "suspended";
+  if (task.status === "needsInput") return "waiting";
+  return isBusy(task.status) ? "working" : "idle";
+}
+
 /** `entries` with `entry` at `index` (appended when `index` is the length; gaps wait for a reload). */
 export function upsertEntry(entries: AgentEntry[], index: number, entry: AgentEntry): AgentEntry[] | null {
   if (index > entries.length) return null;
@@ -148,10 +155,16 @@ export function statusLabel(s: AgentStatus): string {
 export function turnNumbers(entries: AgentEntry[]): Map<number, number> {
   const out = new Map<number, number>();
   entries.forEach((e, i) => {
-    if (e.type === "user" && !e.steered) out.set(i, out.size);
+    if (startsTurn(e)) out.set(i, out.size);
   });
   return out;
 }
+
+export const startsTurn = (entry: AgentEntry) => entry.type === "user" && !entry.steered;
+
+/** Whether the task can drop turns now, to retract or rewind to a message. */
+export const canRetract = (task: AgentTask) =>
+  !task.paused && task.status !== "archived" && !!task.capabilities?.rollback;
 
 export interface ReplyTurn {
   turn: number;

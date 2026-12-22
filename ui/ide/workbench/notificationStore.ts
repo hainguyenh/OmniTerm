@@ -6,6 +6,7 @@ import { buildToolRecovery } from "@/platform/buildToolRecovery";
 import { txTemplate } from "@/platform/i18n";
 import { useProject } from "@/platform/project";
 import type { NotificationService } from "./contributions";
+import { sendOsNotification, systemNotificationsEnabled } from "./osNotifications";
 
 export type NotificationLevel = "info" | "warning" | "error";
 
@@ -135,6 +136,7 @@ export function notify(n: Parameters<NotificationService["notify"]>[0]): number 
   const sticky = prefs.display === "sticky" || (n.sticky ?? BALLOON_TIMEOUT[n.level] === null);
   // Neither shown nor listed: dropped, as IDEA's "No popup" + no log.
   if (!balloon && !prefs.log) return id;
+  const system = balloon && n.userInitiated !== true && systemNotificationsEnabled();
   const item: IdeNotification = {
     id,
     key: n.key,
@@ -145,7 +147,7 @@ export function notify(n: Parameters<NotificationService["notify"]>[0]): number 
     verbatim: n.verbatim,
     time: Date.now(),
     read: false,
-    balloon,
+    balloon: balloon && !system,
     sticky,
     group,
     logged: prefs.log,
@@ -154,8 +156,19 @@ export function notify(n: Parameters<NotificationService["notify"]>[0]): number 
     const rest = n.key ? s.items.filter((x) => x.key !== n.key) : s.items;
     return { items: [item, ...rest].slice(0, MAX_HISTORY) };
   });
+  // Also for a system notification, which is sent silent: one sound either way.
   if (balloon && prefs.sound) playSound();
+  if (system) void deliverToSystem(item);
   return id;
+}
+
+async function deliverToSystem(item: IdeNotification) {
+  const sent = await sendOsNotification(item);
+  if (sent && item.logged) return;
+  useNotifications.setState((s) => ({
+    // Delivered and unlisted: nothing left to keep. Not delivered: the balloon after all.
+    items: s.items.flatMap((x) => (x.id !== item.id ? [x] : sent ? [] : [{ ...x, balloon: true }])),
+  }));
 }
 
 export function dismissBalloon(id: number) {

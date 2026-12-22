@@ -13,6 +13,7 @@ const { openInput, confirm, create, profiles, agentProbe, agentProviders } = vi.
 }));
 const creator = vi.hoisted(() => ({ desktop: false, make: vi.fn(), refresh: vi.fn() }));
 const listMcp = vi.hoisted(() => vi.fn());
+const agentCommands = vi.hoisted(() => vi.fn());
 vi.mock("../chatProfiles", () => ({ useChatProfiles: profiles, refreshChatProfiles: creator.refresh }));
 vi.mock("@/workbench/contributions", async (original) => ({
   ...(await original<typeof import("@/workbench/contributions")>()),
@@ -36,7 +37,7 @@ vi.mock("@/platform/ipc", async (original) => ({
     vcsBranchInfo: (root: string) => ({ head: root === "/a/app" ? "main" : "dev" }),
     vcsBranches: () => ["main", "feature", "dev"].map((name) => ({ name, remote: false })),
     agentCreate: create,
-    agentCommands: async () => [],
+    agentCommands,
     agentProfileSessions: () => [],
     createClaudeProfile: creator.make,
     fsResolveAgentPath: (_id: string, cwd: string) => [cwd, "dir"],
@@ -52,8 +53,10 @@ function task(id: string, title: string, root: string, updatedMs: number | null,
 }
 
 beforeEach(() => {
+  vi.restoreAllMocks();
   vi.clearAllMocks();
   creator.desktop = false;
+  agentCommands.mockReset().mockResolvedValue([]);
   agentProbe.mockReset().mockImplementation((provider: string) => ({ provider, defaultProfileVerified: true }));
   agentProviders.mockReset().mockReturnValue(["claude", "codex", "copilot"].map((id) => ({
     id, name: id === "claude" ? "Claude" : id === "codex" ? "Codex" : "GitHub Copilot",
@@ -83,11 +86,21 @@ beforeEach(() => {
 /** Session buttons, without folder headers or delete buttons. */
 const sessionRows = () => within(screen.getByRole("tabpanel")).getAllByRole("button")
   .filter((button) => !button.hasAttribute("aria-expanded") && !/^Delete /.test(button.getAttribute("aria-label") ?? ""));
+const queryByTooltip = (text: string) =>
+  Array.from(document.querySelectorAll<HTMLElement>("[data-tooltip]")).find(
+    (el) => el.getAttribute("data-tooltip") === text,
+  ) ?? null;
+const getByTooltip = (text: string) => {
+  const el = queryByTooltip(text);
+  if (!el) throw new Error(`No element with data-tooltip="${text}"`);
+  return el;
+};
+const findByTooltip = (text: string) => waitFor(() => getByTooltip(text));
 
 it("scopes history to the current folder and profile, groups All by full path and reopens the exact session", async () => {
   render(<HomeEditor />);
   const current = await screen.findByRole("tab", { name: "Current folder", selected: true });
-  const titles = () => sessionRows().map((button) => button.getAttribute("title"));
+  const titles = () => sessionRows().map((button) => button.getAttribute("data-tooltip"));
   expect(titles()).toEqual(["Alpha", "Zebra", "Beta"]);
   fireEvent.click(screen.getByRole("button", { name: "Name" }));
   expect(titles()).toEqual(["Alpha", "Beta", "Zebra"]);
@@ -100,7 +113,7 @@ it("scopes history to the current folder and profile, groups All by full path an
   const search = screen.getByRole("searchbox", { name: "Search sessions" });
   fireEvent.change(search, { target: { value: "ZEBRA /b/" } });
   expect(titles()).toEqual(["Zebra"]);
-  fireEvent.click(screen.getByTitle("Zebra"));
+  fireEvent.click(getByTooltip("Zebra"));
   expect(openInput).toHaveBeenCalledWith(expect.objectContaining({
     data: expect.objectContaining({ task: "other" }),
   }), { focus: true });
@@ -136,10 +149,10 @@ it("does not reveal sessions from another account or an unverified import", asyn
   render(<HomeEditor docked />);
   await screen.findByRole("tab", { name: "Current folder" });
   act(() => useAgents.setState((s) => ({ draft: { ...s.draft, profileId: "work", profileBindingKey: "work-1" } })));
-  expect(screen.getByTitle("Other profile")).toBeVisible();
-  expect(screen.queryByTitle("Alias without proof")).not.toBeInTheDocument();
-  expect(screen.queryByTitle("Alpha")).not.toBeInTheDocument();
-  expect(screen.queryByTitle("Unverified")).not.toBeInTheDocument();
+  expect(getByTooltip("Other profile")).toBeVisible();
+  expect(queryByTooltip("Alias without proof")).not.toBeInTheDocument();
+  expect(queryByTooltip("Alpha")).not.toBeInTheDocument();
+  expect(queryByTooltip("Unverified")).not.toBeInTheDocument();
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "no match" } });
   expect(screen.getByRole("status")).toHaveTextContent("No matching sessions");
 });
@@ -147,8 +160,8 @@ it("does not reveal sessions from another account or an unverified import", asyn
 it("sorts recently reopened sessions before more recently edited ones without persisting titles or prompts", async () => {
   render(<HomeEditor />);
   await screen.findByRole("tabpanel");
-  fireEvent.click(screen.getByTitle("Beta"));
-  expect(sessionRows()[0]).toHaveAttribute("title", "Beta");
+  fireEvent.click(getByTooltip("Beta"));
+  expect(sessionRows()[0]).toHaveAttribute("data-tooltip", "Beta");
   const visits = JSON.parse(localStorage.getItem("omniterm.agents.lastOpened.v1") ?? "[]");
   expect(visits).toEqual([["old", expect.any(Number)]]);
 });
@@ -157,21 +170,21 @@ it("offers older workspace sessions only by explicit opt-in and forgets the opt-
   render(<HomeEditor />);
   const optIn = await screen.findByRole("switch", { name: "Include unverified sessions" });
   expect(optIn).toHaveAttribute("aria-checked", "false");
-  expect(screen.queryByTitle("Unverified")).toBeNull();
+  expect(queryByTooltip("Unverified")).toBeNull();
   fireEvent.click(optIn);
-  expect(screen.getByTitle("Unverified")).toHaveTextContent("Unknown profile");
-  expect(screen.getByTitle("Alias without proof")).toHaveTextContent("Unknown profile");
-  expect(screen.queryByTitle("Other profile")).toBeNull();
-  fireEvent.click(screen.getByTitle("Unverified"));
+  expect(getByTooltip("Unverified")).toHaveTextContent("Unknown profile");
+  expect(getByTooltip("Alias without proof")).toHaveTextContent("Unknown profile");
+  expect(queryByTooltip("Other profile")).toBeNull();
+  fireEvent.click(getByTooltip("Unverified"));
   expect(openInput).toHaveBeenCalledWith(expect.objectContaining({
     data: expect.objectContaining({ task: "unknown" }),
   }), { focus: true });
   expect(create).not.toHaveBeenCalled();
   act(() => useAgents.setState((s) => ({ draft: { ...s.draft, profileId: "work", profileBindingKey: "work-1" } })));
   expect(screen.queryByRole("switch", { name: "Include unverified sessions" })).toBeNull();
-  expect(screen.queryByTitle("Unverified")).toBeNull();
+  expect(queryByTooltip("Unverified")).toBeNull();
   act(() => useAgents.setState((s) => ({ draft: { ...s.draft, profileId: null, profileBindingKey: null } })));
-  expect(screen.queryByTitle("Unverified")).toBeNull();
+  expect(queryByTooltip("Unverified")).toBeNull();
 });
 
 async function chooseBranch(name: string) {
@@ -215,6 +228,15 @@ it("launches from the chosen branch in a worktree only on Start and resets the n
   expect(useAgents.getState().draft).toMatchObject({ isolation: "local", base: null });
 });
 
+it("finds a project by its folder in the project list", async () => {
+  render(<HomeEditor />);
+  fireEvent.click(await screen.findByRole("button", { name: "Project" }));
+  const search = await screen.findByPlaceholderText("Search…");
+  fireEvent.change(search, { target: { value: "/b/" } });
+  fireEvent.keyDown(search, { key: "Enter" });
+  await waitFor(() => expect(useAgents.getState().draft.projectRoot).toBe("/b/app"));
+});
+
 it("restores the selected worktree base per folder without carrying it into a different project", async () => {
   render(<HomeEditor />);
   fireEvent.click(await screen.findByRole("switch", { name: "Use worktree" }));
@@ -254,7 +276,7 @@ it("does not reuse old history or quota after an alias rebind, even before the u
     limitReported: new Map([["private", Date.now()]]),
   }));
   const { rerender } = render(<HomeEditor />);
-  expect(await screen.findByTitle("Other profile")).toBeVisible();
+  expect(await findByTooltip("Other profile")).toBeVisible();
   expect(screen.getByText("33%")).toBeVisible();
   expect(screen.getByRole("button", { name: "Chat profile" })).toHaveTextContent("Work");
 
@@ -263,7 +285,7 @@ it("does not reuse old history or quota after an alias rebind, even before the u
   expect(screen.getByRole("button", { name: "Chat profile" })).toHaveTextContent("Unavailable profile");
   expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
   expect(screen.queryByText("33%")).toBeNull();
-  expect(screen.queryByTitle("Other profile")).toBeNull();
+  expect(queryByTooltip("Other profile")).toBeNull();
   expect(create).not.toHaveBeenCalled();
   expect(useAgents.getState().composers.get(HOME)?.text).toBe("Draft");
 
@@ -275,7 +297,7 @@ it("does not reuse old history or quota after an alias rebind, even before the u
   await waitFor(() => expect(screen.getByRole("button", { name: "Chat profile" })).toHaveTextContent("Work"));
   expect(useAgents.getState().draft.profileBindingKey).toBe("work-2");
   expect(screen.queryByText("33%")).toBeNull();
-  expect(screen.queryByTitle("Other profile")).toBeNull();
+  expect(queryByTooltip("Other profile")).toBeNull();
   create.mockReturnValueOnce(task("fresh", "Draft", "/a/app", 800, { profileId: "work", profileBindingKey: "work-2" }));
   fireEvent.click(screen.getByRole("button", { name: "Start" }));
   await waitFor(() => expect(openInput).toHaveBeenCalledOnce());
@@ -323,7 +345,7 @@ it("sorts previous sessions with icon-only buttons that keep names and tooltips"
   fireEvent.click(name);
   expect(name).toHaveAttribute("aria-pressed", "true");
   expect(recent).toHaveAttribute("aria-pressed", "false");
-  expect(sessionRows().map((button) => button.getAttribute("title"))).toEqual(["Alpha", "Beta", "Zebra"]);
+  expect(sessionRows().map((button) => button.getAttribute("data-tooltip"))).toEqual(["Alpha", "Beta", "Zebra"]);
 });
 
 it("lists confirmed missing agents separately without disabling More agents", () => {
@@ -408,7 +430,7 @@ it("shows model and mode from a no-session probe and submits only explicitly opt
   expect(model).toHaveTextContent("Codex default");
   expect(screen.getByRole("button", { name: "Mode" })).toHaveTextContent("Codex default");
   expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
-  expect(agentProbe).toHaveBeenCalledWith("codex", false);
+  expect(agentProbe).toHaveBeenCalledWith("codex", false, null, null);
   expect(create).not.toHaveBeenCalled();
 
   fireEvent.click(model);
@@ -425,9 +447,9 @@ it("shows model and mode from a no-session probe and submits only explicitly opt
 
 it("never shows a late default-probe model for a replacement profile", async () => {
   let settle: (metadata: unknown) => void = () => {};
-  agentProbe.mockReturnValue(new Promise((resolve) => { settle = resolve; }));
+  agentProbe.mockReturnValueOnce(new Promise((resolve) => { settle = resolve; })).mockReturnValue(null);
   render(<HomeEditor />);
-  await waitFor(() => expect(agentProbe).toHaveBeenCalledWith("claude", false));
+  await waitFor(() => expect(agentProbe).toHaveBeenCalledWith("claude", false, null, null));
   act(() => useAgents.setState((s) => ({ draft: { ...s.draft, profileId: "work", profileBindingKey: "work-1" } })));
   await act(async () => settle({ provider: "claude", draftConfig: [codexDraftOption("model", "Model", "old-default", "Default model")] }));
   const model = screen.getByRole("button", { name: "Model" });
@@ -450,10 +472,10 @@ it("shows verified default history when Windows saved the same folder with diffe
     ]),
   });
   render(<HomeEditor />);
-  const row = await screen.findByTitle("Older saved session");
-  expect(screen.queryByTitle("Private route")).toBeNull();
-  expect(screen.queryByTitle("Outside workspace")).toBeNull();
-  expect(screen.queryByTitle("Different case-sensitive folder")).toBeNull();
+  const row = await findByTooltip("Older saved session");
+  expect(queryByTooltip("Private route")).toBeNull();
+  expect(queryByTooltip("Outside workspace")).toBeNull();
+  expect(queryByTooltip("Different case-sensitive folder")).toBeNull();
   fireEvent.click(row);
   expect(openInput).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ task: "older" }) }), { focus: true });
   expect(create).not.toHaveBeenCalled();
@@ -606,4 +628,128 @@ it("creates a local Claude profile from Home without starting a task or bypassin
     height.mockRestore();
     creator.desktop = false;
   }
+});
+
+const slashCommand = (name: string) => ({ name, description: "", hint: null, source: "skill" });
+const twoProfiles = () => profiles.mockReturnValue(["work", "side"].map((profileId) => ({
+  agent: "claude", profileId, profileBindingKey: `${profileId}-1`, displayName: profileId,
+})));
+const useProfile = (profileId: string | null) => act(() => useAgents.setState((s) => ({
+  draft: { ...s.draft, profileId, profileBindingKey: profileId && `${profileId}-1` },
+})));
+function typeMessage(value: string) {
+  fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value, selectionStart: value.length } });
+}
+const offeredCommands = () => screen.queryAllByRole("option").map((option) => option.textContent);
+const cachedProviders = () => agentProviders().map((provider: { id: string }) =>
+  provider.id === "claude" ? { ...provider, commands: [slashCommand("cached-window")] } : provider);
+const emptyComposer = () => new Map([[HOME, { text: "", files: [], images: [] }]]);
+// Give the virtual lists a measured viewport; jsdom has no layout.
+const measureLists = () => vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(240);
+
+it("lists and filters on / only the named profile's commands for the selected folder", async () => {
+  measureLists();
+  creator.desktop = true;
+  twoProfiles();
+  agentProviders.mockReturnValue(cachedProviders());
+  let release: (list: unknown) => void = () => {};
+  agentCommands.mockImplementation((_provider: string, _task: null, _root: string, profile: string | null) =>
+    profile === "work" ? Promise.resolve([slashCommand("work-triage"), slashCommand("work-review")])
+      : new Promise((resolve) => { release = resolve; }));
+  useAgents.setState((s) => ({
+    draft: { ...s.draft, projectRoot: "/b/app", profileId: "work", profileBindingKey: "work-1" },
+    composers: emptyComposer(),
+  }));
+  render(<HomeEditor />);
+  await waitFor(() => expect(agentCommands).toHaveBeenCalledWith("claude", null, "/b/app", "work", "work-1"));
+  typeMessage("/");
+  await screen.findByRole("option", { name: /work-triage/ });
+  expect(offeredCommands().join()).not.toContain("cached-window");
+  typeMessage("/rev");
+  await waitFor(() => expect(screen.queryByRole("option", { name: /work-triage/ })).toBeNull());
+  expect(screen.getByRole("option", { name: /work-review/ })).toBeTruthy();
+
+  // Another account: nothing of the first one shows, not even while its own list loads.
+  useProfile("side");
+  typeMessage("/");
+  await waitFor(() => expect(agentCommands).toHaveBeenCalledWith("claude", null, "/b/app", "side", "side-1"));
+  expect(offeredCommands()).toEqual([]);
+  await act(async () => release([slashCommand("side-deploy")]));
+  typeMessage("/d");
+  await screen.findByRole("option", { name: /side-deploy/ });
+  expect(offeredCommands().join()).not.toContain("work-");
+  expect(create).not.toHaveBeenCalled();
+});
+
+it("shows the window's cached commands only while the draft is in the window root", async () => {
+  measureLists();
+  creator.desktop = true;
+  agentProviders.mockReturnValue(cachedProviders());
+  agentCommands.mockReturnValue(new Promise(() => {}));
+  useAgents.setState((s) => ({ draft: { ...s.draft, projectRoot: "/b/app" }, composers: emptyComposer() }));
+  render(<HomeEditor />);
+  await waitFor(() => expect(agentCommands).toHaveBeenCalledWith("claude", null, "/b/app", null, null));
+  typeMessage("/");
+  expect(offeredCommands()).toEqual([]);
+  act(() => useAgents.setState((s) => ({ draft: { ...s.draft, projectRoot: "/a/app" } })));
+  typeMessage("/c");
+  await screen.findByRole("option", { name: /cached-window/ });
+});
+
+const claudeProbe = (account: string) => ({
+  provider: "claude", defaultProfileVerified: account === "default", error: null,
+  draftConfig: [codexDraftOption("model", "Model", `model-${account}`, `Model of ${account}`)],
+  draftThoughtLevels: { [`model-${account}`]: [{
+    id: "effort", name: "Effort", category: "thought_level", current: "default", via: "option",
+    values: ["default", "high"].map((value) => ({ value, name: value, description: null })),
+  }] },
+});
+
+async function pickModel(name: string) {
+  fireEvent.click(screen.getByRole("button", { name: "Model" }));
+  const search = await screen.findByPlaceholderText("Search…");
+  fireEvent.change(search, { target: { value: name } });
+  fireEvent.keyDown(search, { key: "Enter" });
+}
+
+it.each([null, "work"])("offers effort for a picked Claude model of profile %s and starts with it", async (profile) => {
+  twoProfiles();
+  agentProbe.mockImplementation((_provider: string, _refresh: boolean, id?: string | null) => claudeProbe(id ?? "default"));
+  useAgents.setState((s) => ({
+    draft: { ...s.draft, provider: "claude", profileId: profile, profileBindingKey: profile && `${profile}-1` },
+  }));
+  render(<HomeEditor />);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Model" })).toBeEnabled());
+  expect(agentProbe).toHaveBeenCalledWith("claude", false, profile, profile && `${profile}-1`);
+  // The agent's default model is no concrete one, so there is no effort to choose yet.
+  expect(screen.getByRole("button", { name: "Model" })).toHaveTextContent(/default$/);
+  const account = profile ?? "default";
+  await pickModel(`Model of ${account}`);
+  fireEvent.click(screen.getByRole("button", { name: "Model" }));
+  await screen.findByRole("slider", { name: "Effort" });
+  fireEvent.click(screen.getByRole("button", { name: "high" }));
+  create.mockReturnValueOnce(task("fresh", "Draft", "/a/app", 800));
+  fireEvent.click(screen.getByRole("button", { name: "Start" }));
+  await waitFor(() => expect(create).toHaveBeenCalledOnce());
+  expect(create.mock.calls[0]?.[0].config).toEqual([
+    { id: "model", value: `model-${account}` }, { id: "effort", value: "high" },
+  ]);
+});
+
+it("never offers one profile the models another one reported", async () => {
+  measureLists();
+  twoProfiles();
+  let release: (probe: unknown) => void = () => {};
+  agentProbe.mockImplementation((_provider: string, _refresh: boolean, id?: string | null) =>
+    id === "side" ? new Promise((resolve) => { release = resolve; }) : claudeProbe(id ?? "default"));
+  useAgents.setState((s) => ({ draft: { ...s.draft, profileId: "work", profileBindingKey: "work-1" } }));
+  render(<HomeEditor />);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Model" })).toBeEnabled());
+  useProfile("side");
+  expect(screen.getByRole("button", { name: "Model" })).toBeDisabled();
+  await act(async () => release(claudeProbe("side")));
+  fireEvent.click(screen.getByRole("button", { name: "Model" }));
+  await screen.findByPlaceholderText("Search…");
+  expect(offeredCommands().join()).toContain("Model of side");
+  expect(offeredCommands().join()).not.toContain("Model of work");
 });

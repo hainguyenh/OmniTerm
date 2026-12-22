@@ -404,4 +404,6 @@ export const vscodeMacos: Record<string, string[]> = {
   "find.field.recentSearches": ["Alt+Down"],
   "editor.pasteHistory.paste": ["Enter"],
   "editor.pasteHistory.remove": ["Delete", "Backspace"],
+  // After Quick Documentation, which shares Ctrl+Q: later bindings win, with a chat selection only.
+  "agents.quoteSelection": ["Ctrl+Q"],
 };

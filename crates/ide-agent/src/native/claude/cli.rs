@@ -22,6 +22,10 @@ pub(super) const BASE_ARGS: &[&str] = &[
     "--allow-dangerously-skip-permissions",
 ];
 
+/// Asks for a `prompt_suggestion` message after each turn. Only for a CLI that knows it (see
+/// [`Cli::supports`]).
+pub(super) const PROMPT_SUGGESTIONS: &str = "--prompt-suggestions";
+
 /// How a session's process starts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Start {
@@ -88,6 +92,12 @@ pub(super) struct CliIo {
 pub(super) type OnStderr = Arc<dyn Fn(String) + Send + Sync>;
 
 pub(super) trait Cli: Send + Sync + 'static {
+    /// Whether `program` knows the flag `flag`. Unknown counts as no: an unknown flag stops
+    /// the CLI from starting.
+    fn supports(&self, _program: &str, _flag: &str) -> bool {
+        false
+    }
+
     fn launch(&self, launch: &Launch, on_stderr: OnStderr) -> std::io::Result<CliIo>;
 }
 
@@ -119,6 +129,16 @@ fn verify_launch_account(command: &std::process::Command) -> std::io::Result<()>
 pub(super) struct Process(pub ide_jsonrpc::session::SessionProcesses);
 
 impl Cli for Process {
+    /// Asks the program itself: its `--help` starts no session and needs no account.
+    fn supports(&self, program: &str, flag: &str) -> bool {
+        let mut cmd = std::process::Command::new(program);
+        ide_core::process::prepare(&mut cmd);
+        cmd.arg("--help").envs(ide_core::process::shell_env()).env_remove("CLAUDECODE");
+        cmd.output().is_ok_and(|out| {
+            out.status.success() && help_lists(&ide_core::output_encoding::decode_tool_output(&out.stdout), flag)
+        })
+    }
+
     fn launch(&self, l: &Launch, on_stderr: OnStderr) -> std::io::Result<CliIo> {
         use std::process::Stdio;
         let mut cmd = tokio::process::Command::new(&l.program);
@@ -159,6 +179,14 @@ impl Cli for Process {
     }
 }
 
+/// Whether `--help` output defines the option `flag` (rather than only mentioning it).
+fn help_lists(help: &str, flag: &str) -> bool {
+    // An option's own line starts with its name, two columns in; wrapped text sits further in.
+    help.lines().filter_map(|line| line.strip_prefix("  ")).any(|line| {
+        line.strip_prefix(flag).is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+    })
+}
+
 /// Claude Code's configuration directory (`CLAUDE_CONFIG_DIR`, else `~/.claude`).
 pub(crate) fn config_dir(env: &[(String, String)]) -> Option<PathBuf> {
     let set = env
@@ -195,6 +223,37 @@ mod tests {
         assert!(verify_launch_account(&command).is_err());
         command.env_remove("CLAUDE_CODE_USE_VERTEX");
         assert!(verify_launch_account(&command).is_ok());
+    }
+
+    #[test]
+    fn prompt_suggestion_support_is_read_from_the_option_list() {
+        let help = "Options:\n  --print\n  --prompt-suggestions [value]          Turn on prompt suggestions.\n";
+        assert!(help_lists(help, "--prompt-suggestions"));
+        // An older CLI, and one that only mentions the flag in another option's text.
+        assert!(!help_lists("Options:\n  -p, --print  Print\n", "--prompt-suggestions"));
+        let mentioned = "  --resume <id>   Resume (see\n                  --prompt-suggestions)\n";
+        assert!(!help_lists(mentioned, "--prompt-suggestions"));
+        assert!(!help_lists("  --prompt-suggestions-file <path>\n", "--prompt-suggestions"));
+    }
+
+    #[test]
+    fn prompt_suggestion_support_is_asked_of_the_program_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(if cfg!(windows) { "claude.cmd" } else { "claude" });
+        let script = if cfg!(windows) {
+            "@echo off\r\necho   --prompt-suggestions [value]  Turn on\r\n"
+        } else {
+            "#!/bin/sh\necho '  --prompt-suggestions [value]  Turn on'\n"
+        };
+        std::fs::write(&path, script).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let cli = Process::default();
+        assert!(cli.supports(&path.to_string_lossy(), "--prompt-suggestions"));
+        assert!(!cli.supports(&dir.path().join("missing").to_string_lossy(), "--prompt-suggestions"));
     }
 
     #[test]

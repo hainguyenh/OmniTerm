@@ -26,6 +26,7 @@ import {
 } from "./Notifications";
 import { loadPlatformInfo } from "@/platform/platformInfo";
 import { registerShellActions } from "./shellActions";
+import { installUnreadBadge } from "./unreadBadge";
 import { MainToolbarDialogHost } from "./MainToolbarDialog";
 import { BackgroundTasksHost, StatusInfo, TaskStatus } from "./StatusBar";
 import { installTaskEvents } from "./tasks";
@@ -76,6 +77,7 @@ export function activateWorkbench(): () => void {
     installFocusTracking(setFocusedToolWindow),
     installTaskEvents(),
     installNotifyEvents(),
+    installUnreadBadge(),
     installBrowserGuards(),
     installFileDrop(),
     registerOverlay({ id: "workbench.customizeToolbar", component: MainToolbarDialogHost }),

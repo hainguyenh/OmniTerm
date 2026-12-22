@@ -17,8 +17,25 @@ export interface SessionNode {
   kind: 'terminal' | 'agent'
   /** Agent brand when `kind` is `agent`. */
   agent?: string
+  /** Set for an agent chat: the task the row opens. */
+  chat?: { taskId: string }
   /** Set for a session that is not open: it was cut off (`interrupted`) or kept by the user (`saved`). */
   stored?: { id: string; state: 'interrupted' | 'saved'; bookmarked: boolean }
+}
+
+/** An open (not archived) agent chat of the project; it may have no terminal tab. */
+export interface SessionsTreeChat {
+  /** The agent task. */
+  id: string
+  name: string
+  /** Agent brand, as for a terminal; the provider id for an agent without one. */
+  agent: string
+  /** The project folder the chat works for. */
+  cwd: string
+  /** The pane whose session the chat holds now: the chat row stands for that pane. */
+  tabId?: string
+  /** That session, so it is not also listed as one to resume. */
+  sessionId?: string
 }
 
 export interface SessionGroup {
@@ -48,6 +65,7 @@ export interface SessionsTreeInput {
   cwdOf: (tabId: string) => string | undefined
   agentOf: (tabId: string) => string | undefined
   filter: SessionsFilter
+  chats?: readonly SessionsTreeChat[]
   /** Agent sessions remembered by the app; only the ones without an open tab are listed. */
   stored?: readonly StoredAgentSession[]
   /**
@@ -122,11 +140,22 @@ function placeTab(tab: SessionsTreeTab, input: SessionsTreeInput, scoped: Worksp
   return { workspace, project: { key: `conn:${tab.connId}`, label: conn?.name || tab.name } }
 }
 
+/** A folder of no workspace: its own group outside every workspace. */
+const strayFolder = (cwd: string): Placement =>
+  ({ workspace: null, project: { key: `dir:${normalized(cwd)}`, label: lastSegment(cwd), cwd } })
+
+/** Where a chat belongs: its project folder, else where the pane it stands for would be. */
+function placeChat(chat: SessionsTreeChat, tab: SessionsTreeTab | undefined, input: SessionsTreeInput, scoped: Workspace | null): Placement {
+  const paneWorkspace = tab ? workspaceForConnection([...input.workspaces], input.connById(tab.connId)) : null
+  return folderOf(chat.cwd, input.workspaces, [scoped, paneWorkspace])
+    ?? (tab ? placeTab(tab, input, scoped) : strayFolder(chat.cwd))
+}
+
 /** Where a remembered session belongs; it only knows its folder. */
 function placeStored(session: StoredAgentSession, input: SessionsTreeInput, scoped: Workspace | null): Placement {
   const inFolder = folderOf(session.cwd, input.workspaces, [scoped])
   if (inFolder) return inFolder
-  if (session.cwd) return { workspace: null, project: { key: `dir:${normalized(session.cwd)}`, label: lastSegment(session.cwd), cwd: session.cwd } }
+  if (session.cwd) return strayFolder(session.cwd)
   return { workspace: null, project: { key: `stored:${session.id}`, label: session.folderName ?? 'Workspace' } }
 }
 
@@ -163,9 +192,10 @@ function numbered(groups: readonly SessionGroup[]): SessionGroup[] {
 }
 
 /**
- * Groups open terminal and agent sessions by workspace and project, in first-seen order, applying
- * the filter chip. Interrupted and bookmarked agent sessions without an open tab follow the open
- * ones. "All" in a scoped workspace also lists its enabled projects before they have a session.
+ * Groups open terminal and agent sessions and agent chats by workspace and project, in first-seen
+ * order, applying the filter chip. A chat that holds a pane's session takes that pane's row.
+ * Interrupted and bookmarked agent sessions without an open tab follow the open ones. "All" in a
+ * scoped workspace also lists its enabled projects before they have a session.
  */
 export function buildSessionsTree(input: SessionsTreeInput): SessionSection[] {
   const scoped = input.scopeWorkspaceId === null ? null : input.workspaces.find((w) => w.id === input.scopeWorkspaceId) ?? null
@@ -187,8 +217,8 @@ export function buildSessionsTree(input: SessionsTreeInput): SessionSection[] {
 
   const add = (placement: Placement, node: SessionNode) => {
     // A session outside the scoped workspace has no section and is not listed. A running AI agent
-    // that belongs to no workspace at all (its project was removed, or it runs outside every project)
-    // still shows under the scoped workspace instead of vanishing while it runs.
+    // or open chat that belongs to no workspace at all (its project was removed, or it runs outside
+    // every project) still shows under the scoped workspace instead of vanishing while it runs.
     const groups = sections.get(sectionKey(placement.workspace))
       ?? (placement.workspace === null && node.kind === 'agent' && scoped ? sections.get(sectionKey(scoped)) : undefined)
     if (!groups) return
@@ -201,17 +231,36 @@ export function buildSessionsTree(input: SessionsTreeInput): SessionSection[] {
     group.sessions.push(node)
   }
 
+  const chats = input.chats ?? []
+  const listedChats = new Set<string>()
+  const addChat = (chat: SessionsTreeChat, tab?: SessionsTreeTab) => {
+    listedChats.add(chat.id)
+    if (input.filter === 'terminals' || input.filter === 'resume') return
+    add(placeChat(chat, tab, input, scoped), {
+      id: `chat:${chat.id}`, name: chat.name, kind: 'agent', agent: chat.agent, chat: { taskId: chat.id },
+    })
+  }
+
   for (const tab of input.tabs) {
     if (input.isEditor(tab.id) || input.filter === 'resume') continue
     const agent = input.agentOf(tab.id)
+    // The pane's CLI has exited for the chat (the process scan may still report it for a moment).
+    // Another agent running there now is a session of its own.
+    const chat = chats.find((item) => item.tabId === tab.id)
+    if (chat && (!agent || agent === chat.agent)) {
+      addChat(chat, tab)
+      continue
+    }
     const kind = agent ? 'agent' : 'terminal'
     if (input.filter === 'agents' && kind !== 'agent') continue
     if (input.filter === 'terminals' && kind !== 'terminal') continue
     add(placeTab(tab, input, scoped), { id: tab.id, name: tab.name, kind, agent })
   }
+  for (const chat of chats) if (!listedChats.has(chat.id)) addChat(chat)
   if (input.filter !== 'terminals') {
     for (const session of input.stored ?? []) {
       if (!isResumable(session)) continue
+      if (chats.some((chat) => chat.agent === session.agent && chat.sessionId === session.sessionId)) continue
       add(placeStored(session, input, scoped), {
         id: `stored:${session.id}`,
         name: session.title ?? session.folderName ?? 'Untitled session',

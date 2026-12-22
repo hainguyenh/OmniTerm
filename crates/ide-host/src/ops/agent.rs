@@ -7,7 +7,7 @@ use ide_agent::mcp::{GlobalMcpServer, LiveMcpServer};
 use ide_agent::registry::{AgentRegistry, RegistryPaths};
 use ide_agent::{
     AgentChange, AgentChatProfile, AgentCommand, AgentEntry, AgentEvent, AgentProbe, AgentPrompt, AgentProvider,
-    AgentQueued, AgentTask, ExternalSession, McpScope, McpServer, McpServerInput, NewAgentTask,
+    AgentQueued, AgentRewindFiles, AgentTask, ExternalSession, McpScope, McpServer, McpServerInput, NewAgentTask,
 };
 use ide_core::error::ErrorKind;
 use ide_core::{IdeError, IdeEvent, IdeResult, IpcPath, RequestId, SharedSink, TaskId};
@@ -15,9 +15,9 @@ use ide_tools::InstallEvent;
 use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex};
 
-/// Streams the project's agent events to this window; returns every task.
+/// Streams the project's agent events to this window, beside any other subscriber; returns every task.
 pub fn subscribe(host: &Host, window: &str, on_event: Emit<AgentEvent>) -> IdeResult<Vec<AgentTask>> {
-    Ok(host.project(window)?.agents.subscribe(on_event))
+    Ok(host.project(window)?.agents.subscribe(window, on_event))
 }
 
 pub fn providers(host: &Host, window: &str) -> IdeResult<Vec<AgentProvider>> {
@@ -173,8 +173,23 @@ pub async fn commands(
     window: &str,
     provider: String,
     task: Option<String>,
+    root: Option<IpcPath>,
+    profile_id: Option<String>,
+    profile_binding_key: Option<String>,
 ) -> IdeResult<Vec<AgentCommand>> {
-    host.project(window)?.agents.commands(&provider, task.as_deref()).await
+    let project = host.project(window)?;
+    // A task knows its own folder and account.
+    if let Some(task) = task {
+        return project.agents.commands(&provider, Some(&task)).await;
+    }
+    // Before one, the lookup may start the agent in the folder the draft names.
+    project.require_trust()?;
+    if let Some(requested) = root.clone() {
+        let window_root = project.root.clone();
+        host.blocking(move || validate_reference_root(&window_root, &requested.0)).await?;
+    }
+    let root = root.as_ref().map(|p| p.0.as_path());
+    project.agents.draft_commands(&provider, root, profile_id.as_deref(), profile_binding_key.as_deref()).await
 }
 
 /// Entries of `task`'s conversation, or of its subagent `subagent`'s.
@@ -350,15 +365,39 @@ pub async fn fork(host: &Host, window: &str, task: String, turns: Option<u32>) -
 }
 
 /// Drops the task's turns after its first `turns`; returns the message of the first dropped one.
-pub async fn rollback(host: &Host, window: &str, task: String, turns: u32) -> IdeResult<Option<AgentPrompt>> {
+/// The files among `files` first go back to how they were when it was sent.
+pub async fn rollback(
+    host: &Host,
+    window: &str,
+    task: String,
+    turns: u32,
+    files: Option<Vec<String>>,
+) -> IdeResult<Option<AgentPrompt>> {
     host.require_trust(window)?;
-    host.project(window)?.agents.rollback(&task, turns).await
+    host.project(window)?.agents.rollback(&task, turns, files).await
+}
+
+/// The files changed since the message that started turn `turns` was sent; `None` when they weren't kept.
+pub async fn rewind_files(host: &Host, window: &str, task: String, turns: u32) -> IdeResult<Option<AgentRewindFiles>> {
+    host.require_trust(window)?;
+    host.project(window)?.agents.rewind_files(&task, turns).await
 }
 
 /// What the agent reports about itself when it starts, without opening a session.
-pub async fn probe(host: &Host, window: &str, provider: String, refresh: bool) -> IdeResult<AgentProbe> {
+pub async fn probe(
+    host: &Host,
+    window: &str,
+    provider: String,
+    refresh: bool,
+    profile_id: Option<String>,
+    profile_binding_key: Option<String>,
+) -> IdeResult<AgentProbe> {
     host.require_trust(window)?;
-    host.project(window)?.agents.probe(&provider, refresh).await
+    let agents = &host.project(window)?.agents;
+    match profile_id {
+        Some(id) => agents.probe_profile(&provider, refresh, &id, profile_binding_key.as_deref()).await,
+        None => agents.probe(&provider, refresh).await,
+    }
 }
 
 /// Stops the task's current turn, or with `subagent` only that subagent's work.
@@ -571,7 +610,10 @@ pub(crate) fn register(d: &mut Dispatcher) {
     );
     d.add("agent_mcp_remove", |c| async move { mcp_remove(&c.host, &c.window, c.arg("id")?) });
     d.add("agent_mcp_import", |c| async move { mcp_import(&c.host, &c.window) });
-    d.add("agent_commands", |c| async move { commands(&c.host, &c.window, c.arg("provider")?, c.arg("task")?).await });
+    d.add("agent_commands", |c| async move {
+        let (provider, task, root) = (c.arg("provider")?, c.arg("task")?, c.arg("root")?);
+        commands(&c.host, &c.window, provider, task, root, c.arg("profileId")?, c.arg("profileBindingKey")?).await
+    });
     d.add("agent_entries", |c| async move { entries(&c.host, &c.window, c.arg("task")?, c.arg("subagent")?) });
     d.add("list_agent_chat_profiles", |c| async move { chat_profiles(&c.host, &c.window).await });
     d.add("agent_create", |c| async move {
@@ -628,8 +670,17 @@ pub(crate) fn register(d: &mut Dispatcher) {
         set_config(&c.host, &c.window, c.arg("task")?, c.arg("option")?, c.arg("value")?).await
     });
     d.add("agent_fork", |c| async move { fork(&c.host, &c.window, c.arg("task")?, c.arg("turns")?).await });
-    d.add("agent_rollback", |c| async move { rollback(&c.host, &c.window, c.arg("task")?, c.arg("turns")?).await });
-    d.add("agent_probe", |c| async move { probe(&c.host, &c.window, c.arg("provider")?, c.arg("refresh")?).await });
+    d.add("agent_rollback", |c| async move {
+        rollback(&c.host, &c.window, c.arg("task")?, c.arg("turns")?, c.arg("files")?).await
+    });
+    d.add(
+        "agent_rewind_files",
+        |c| async move { rewind_files(&c.host, &c.window, c.arg("task")?, c.arg("turns")?).await },
+    );
+    d.add("agent_probe", |c| async move {
+        let (provider, refresh, profile) = (c.arg("provider")?, c.arg("refresh")?, c.arg("profileId")?);
+        probe(&c.host, &c.window, provider, refresh, profile, c.arg("profileBindingKey")?).await
+    });
     d.add("agent_cancel", |c| async move { cancel(&c.host, &c.window, c.arg("task")?, c.arg("subagent")?) });
     d.add("agent_stop_background", |call| async move {
         stop_background(&call.host, &call.window, call.arg("task")?, call.arg("background")?).await
