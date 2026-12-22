@@ -1,4 +1,4 @@
-//! Always Awake: the activity rule, the schedule rule, persistence, and the three commands.
+//! Always Awake: the activity rule, the schedule rule, persistence, and the commands.
 //!
 //! The pure rules run without a runtime. Everything that touches app-data or emits an event goes
 //! through `tauri::test`'s mock app, because path resolution, state lookup and persistence are
@@ -13,6 +13,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, MutexGuard};
 use tauri::test::MockRuntime;
 use tauri::Listener;
+
+#[path = "always_awake_command_tests.rs"]
+mod commands;
 
 // ── fixtures ───────────────────────────────────────────────────────────────────────────────────
 
@@ -70,6 +73,7 @@ fn stored(enabled: bool, mode: AwakeMode, expires_at_ms: i64) -> StoredState {
         enabled,
         mode,
         expires_at_ms,
+        ..StoredState::default()
     }
 }
 
@@ -96,7 +100,7 @@ fn targets_are_copied_out_of_an_empty_manager_without_holding_a_guard() {
 fn a_fresh_state_is_uninitialized_and_error_free() {
     let state = AlwaysAwakeState::default();
     assert!(!state.initialized.load(Ordering::Acquire));
-    assert!(!state.native_asserted.load(Ordering::Acquire));
+    assert_eq!(state.held(), SleepRequest::None);
     assert!(state.last_error.lock().unwrap().is_none());
     assert_eq!(*state.last_jiggle_ms.lock().unwrap(), 0);
     assert!(state.sleep_timeout.lock().unwrap().is_none());
@@ -186,7 +190,7 @@ fn status_reports_the_stored_schedule_the_active_count_and_the_last_error() {
     let fixture = Fixture::new();
     let state = fixture.state();
     *state.stored.lock().unwrap() = stored(true, AwakeMode::Always, 42);
-    state.native_asserted.store(true, Ordering::Release);
+    state.set_held(SleepRequest::System);
     set_error(&state, Some("nope".to_string()));
 
     let status = status(&fixture.handle(), &state, 3).expect("build a status");
@@ -274,8 +278,8 @@ fn emitting_a_status_reaches_a_listener() {
 fn reconcile_does_nothing_without_a_pty_manager() {
     // Shutdown order is not guaranteed; the poller can tick after the manager is gone.
     let fixture = Fixture::new();
-    reconcile(&fixture.handle(), &fixture.state(), &table());
-    assert!(!fixture.state().native_asserted.load(Ordering::Acquire));
+    reconcile(&fixture.handle(), &fixture.state(), &table(), 1);
+    assert_eq!(fixture.state().held(), SleepRequest::None);
 }
 
 #[test]
@@ -285,7 +289,7 @@ fn reconcile_disables_and_persists_an_expired_schedule() {
     let state = fixture.state();
     *state.stored.lock().unwrap() = stored(true, AwakeMode::Always, 1);
 
-    reconcile(&fixture.handle(), &state, &table());
+    reconcile(&fixture.handle(), &state, &table(), 0);
 
     assert!(
         !state.stored.lock().unwrap().enabled,
@@ -306,79 +310,29 @@ fn reconcile_leaves_a_live_schedule_alone() {
     let live = stored(true, AwakeMode::ActiveOnly, i64::MAX);
     *state.stored.lock().unwrap() = live.clone();
 
-    reconcile(&fixture.handle(), &state, &table());
+    reconcile(&fixture.handle(), &state, &table(), 0);
 
     assert_eq!(*state.stored.lock().unwrap(), live);
+    assert_eq!(state.held(), SleepRequest::None, "nothing is working");
 }
 
-// ── commands ───────────────────────────────────────────────────────────────────────────────────
-
+#[cfg(windows)]
 #[test]
-fn get_state_loads_from_disk_on_the_first_call() {
+fn a_working_chat_keeps_the_machine_awake_and_the_screen_choice_applies_at_once() {
     let fixture = Fixture::new();
-    fixture.write_state_file(r#"{"enabled":true,"mode":"always","expires_at_ms":4102444800000}"#);
-
-    let status = block_on(get_state(fixture.handle(), fixture.state())).expect("get_state");
-    assert!(status.enabled);
-    assert_eq!(status.mode, AwakeMode::Always);
-    assert_eq!(status.expires_at_ms, 4_102_444_800_000);
-}
-
-#[test]
-fn set_state_rejects_an_expiry_that_has_already_passed() {
-    let fixture = Fixture::new();
-    let error = block_on(set_state(
-        fixture.handle(),
-        fixture.state(),
-        true,
-        AwakeMode::Always,
-        1,
-    ))
-    .expect_err("a past expiry is not a schedule");
-    assert!(error.contains("future"), "unexpected message: {error}");
-    assert!(
-        !fixture.state_file().exists(),
-        "a rejected schedule is not persisted"
-    );
-}
-
-#[test]
-fn enabling_reports_the_platform_it_needs() {
-    let fixture = Fixture::new();
-    let result = block_on(set_state(
-        fixture.handle(),
-        fixture.state(),
-        true,
-        AwakeMode::Always,
-        4_102_444_800_000,
-    ));
-    if cfg!(windows) {
-        let status = result.expect("Windows accepts a future schedule");
-        assert!(status.enabled);
-        assert_eq!(status.expires_at_ms, 4_102_444_800_000);
-        assert!(
-            fixture.state_file().exists(),
-            "an accepted schedule is persisted"
-        );
-    } else {
-        let error = result.expect_err("Always Awake is Windows-only");
-        assert!(error.contains("Windows"), "unexpected message: {error}");
-    }
-}
-
-#[test]
-fn disabling_clears_the_deadline_and_is_allowed_on_every_platform() {
-    let fixture = Fixture::new();
+    assert!(fixture.app.manage(PtyManager::new()));
     let state = fixture.state();
-    *state.stored.lock().unwrap() = stored(true, AwakeMode::Always, i64::MAX);
-    state.initialized.store(true, Ordering::Release);
+    *state.stored.lock().unwrap() = stored(true, AwakeMode::ActiveOnly, i64::MAX);
 
-    let status = block_on(disable(fixture.handle(), fixture.state())).expect("disable");
-    assert!(!status.enabled);
-    assert_eq!(
-        status.expires_at_ms, 0,
-        "a disabled schedule carries no deadline"
-    );
-    assert_eq!(status.mode, AwakeMode::ActiveOnly);
-    assert!(!fixture.state().stored.lock().unwrap().enabled);
+    reconcile(&fixture.handle(), &state, &table(), 1);
+    assert_eq!(state.held(), SleepRequest::System);
+    let last = state.last_emitted.lock().unwrap().clone();
+    assert_eq!(last.expect("a status was sent").active_session_count, 1);
+
+    state.stored.lock().unwrap().allow_screen_sleep = false;
+    reconcile(&fixture.handle(), &state, &table(), 1);
+    assert_eq!(state.held(), SleepRequest::SystemAndScreen);
+
+    reconcile(&fixture.handle(), &state, &table(), 0);
+    assert_eq!(state.held(), SleepRequest::None);
 }

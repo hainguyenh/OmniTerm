@@ -17,6 +17,7 @@ import {
   isPopupOpen,
   listNavigate,
   showContextMenu,
+  tooltipAttrs,
   T,
 } from "@/ui";
 import { askRemoveRecent, groupMenu, ProjectBadge, recentMenu } from "./RecentList";
@@ -205,7 +206,7 @@ function ProjectRow({
       id={id}
       role="option"
       aria-selected={selected}
-      title={m.project.path}
+      {...tooltipAttrs(m.project.path, undefined, true)}
       className={clsx(styles.project, nested && styles.projectNested, selected && styles.projectSelected)}
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => {

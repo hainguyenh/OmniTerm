@@ -2,6 +2,7 @@ import { ExternalLink, Trash2 } from 'lucide-react'
 import React from 'react'
 
 import type { TempNoteMeta } from '../tempNotesAPI'
+import { Tooltip } from './Tooltip'
 
 import './sticky-notes.css'
 
@@ -56,27 +57,29 @@ export const TempNotesList: React.FC<TempNotesListProps> = ({ notes, loading, on
               <span className="sticky-notes-time">{formatRelativeTime(note.mtime_ms)}</span>
             </button>
             <div className="sticky-note-actions">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  openTab(note.id, note.title)
-                }}
-                className="sticky-note-action"
-                title="Open in editor tab"
-                aria-label="Open in editor tab"
-              >
-                <ExternalLink size={14} />
-              </button>
-              <button
-                type="button"
-                onClick={(e) => remove(note.id, e)}
-                className="sticky-note-action sticky-note-action-danger"
-                title="Delete note"
-                aria-label="Delete note"
-              >
-                <Trash2 size={14} />
-              </button>
+              <Tooltip content="Open in editor tab" placement="bottom">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    openTab(note.id, note.title)
+                  }}
+                  className="sticky-note-action"
+                  aria-label="Open in editor tab"
+                >
+                  <ExternalLink size={14} />
+                </button>
+              </Tooltip>
+              <Tooltip content="Delete note" placement="bottom">
+                <button
+                  type="button"
+                  onClick={(e) => remove(note.id, e)}
+                  className="sticky-note-action sticky-note-action-danger"
+                  aria-label="Delete note"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </Tooltip>
             </div>
           </div>
         ))

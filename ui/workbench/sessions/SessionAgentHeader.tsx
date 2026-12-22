@@ -7,6 +7,7 @@ import { requestRenewFromPane } from '../../hooks/useRenewSession'
 import { useWorkspaceStore } from '../../platform/workspaceStore'
 import { IconButton } from '../../ide/ui'
 import { Icon } from '../../ide/ui/icons'
+import { tooltipAttrs } from '../../ide/ui/Tooltip'
 import { useStoredSessions } from '../../utils/agentSessionStorage'
 import { agentBrandFor } from '../../utils/agentIdentity'
 import { usePanePresence } from '../../utils/agentPresenceStore'
@@ -57,7 +58,7 @@ export function SessionAgentHeader({ sessionId }: { sessionId: string }) {
       data-session-agent-header={brand}
     >
       <Icon name={agentIconName(brand)} size={16} />
-      <span className="min-w-0 max-w-[70%] shrink truncate text-[var(--fg-strong)]" title={title}>{title}</span>
+      <span className="min-w-0 max-w-[70%] shrink truncate text-[var(--fg-strong)]" {...tooltipAttrs(title, undefined, true)}>{title}</span>
       <IconButton
         icon="copy"
         size="small"
@@ -102,7 +103,7 @@ export function SessionAgentFooter({ sessionId }: { sessionId: string }) {
           sessionId={sessionId}
           contextPct={statusLine?.contextPct ?? null}
           title={statusText}
-          fallback={statusText && <span className="truncate" title={statusText} data-testid="agent-footer-statusline">{statusText}</span>}
+          fallback={statusText && <span className="truncate" {...tooltipAttrs(statusText, undefined, true)} data-testid="agent-footer-statusline">{statusText}</span>}
         />
         <SubAgentsFooterButton sessionId={sessionId} />
       </span>

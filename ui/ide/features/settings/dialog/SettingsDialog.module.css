@@ -18,17 +18,28 @@
   border-right: 1px solid var(--border);
 }
 .search {
-  margin: 8px;
+  flex: 0 1 254px;
+  min-width: 140px;
+}
+.treeTools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.treeButtons {
+  display: flex;
+  flex: none;
 }
 .simple {
-  margin: 0 10px 6px;
+  min-width: 0;
   color: var(--fg-muted);
 }
 .tree {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding-bottom: 6px;
+  padding: 6px 0;
 }
 
 .main {

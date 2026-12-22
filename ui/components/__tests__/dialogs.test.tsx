@@ -214,6 +214,17 @@ describe("DialogHost", () => {
       expect(screen.getByRole("button", { name: "No" })).toBeInTheDocument();
     });
 
+    it("is red only for a warning or an error, and otherwise the primary button", () => {
+      const confirmClass = (tone: "info" | "warning") => {
+        const view = render(<DialogHost dialogState={makeConfirmState({ tone })} />);
+        const { className } = screen.getByRole("button", { name: "Yes" });
+        view.unmount();
+        return className;
+      };
+      expect(confirmClass("info")).toBe("nc-dialog-btn-primary");
+      expect(confirmClass("warning")).toBe("nc-dialog-btn-destructive");
+    });
+
     it("calls resolve(true) when confirm clicked", () => {
       const resolve = vi.fn();
       render(<DialogHost dialogState={makeConfirmState({ resolve })} />);

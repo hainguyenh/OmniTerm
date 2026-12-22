@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 
 import { Button, Checkbox, Select } from '../../ide/ui'
+import { tooltipAttrs } from '../../ide/ui/Tooltip'
 import { progressText } from '../cleanupJob'
 import { formatBytes } from '../sessions/sessionCleanupModel'
 
@@ -49,10 +50,10 @@ function TargetRow({ target, now, checked, disabled, onToggle }: {
       <Checkbox aria-label={`Select ${target.name}`} checked={checked} disabled={disabled} onChange={onToggle} className="mt-0.5" />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
-          <span className="truncate font-semibold" title={target.project}>{target.name}</span>
+          <span className="truncate font-semibold" {...tooltipAttrs(target.project, undefined, true)}>{target.name}</span>
           <span className="ml-auto shrink-0 tabular-nums">{formatBytes(target.bytes)}</span>
         </div>
-        <div className="truncate text-[11px] text-[var(--fg-muted)]" title={target.target}>
+        <div className="truncate text-[11px] text-[var(--fg-muted)]" {...tooltipAttrs(target.target, undefined, true)}>
           {`${days === 0 ? 'Built today' : `Built ${days}d ago`} · cache ${formatBytes(target.incrementalBytes)} · ${target.target}`}
         </div>
       </div>

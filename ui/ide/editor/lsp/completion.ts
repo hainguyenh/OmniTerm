@@ -25,6 +25,7 @@ import {
 } from "@codemirror/autocomplete";
 import { EditorSelection, Prec, type Text } from "@codemirror/state";
 import { EditorView, ViewPlugin, keymap, type ViewUpdate } from "@codemirror/view";
+import { setTooltip } from "@/ui/Tooltip";
 import {
   call,
   commands,
@@ -728,7 +729,7 @@ function sortToggle(view: EditorView): HTMLElement {
   button.textContent = tx("Sort by name");
   const on = editorPrefs().completion.sortAlphabetically;
   button.setAttribute("aria-pressed", String(on));
-  button.title = tx(on ? "Sort suggestions by relevance" : "Sort suggestions alphabetically");
+  setTooltip(button, tx(on ? "Sort suggestions by relevance" : "Sort suggestions alphabetically"), true);
   // Keep the editor focused so the lookup survives the click.
   button.addEventListener("mousedown", (e) => e.preventDefault());
   button.addEventListener("click", () => void toggleSortByName(view).catch(() => {}));

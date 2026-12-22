@@ -3,6 +3,7 @@ import { FolderGit2, MoonStar, Settings, Terminal } from 'lucide-react'
 import type { AppTheme } from '../../themes'
 import { isSquareTheme, themeCssVars, type ThemeMode } from '../../utils/themeVars'
 import { normalizeXtermTheme } from '../../utils/xtermTheme'
+import { Tooltip } from '../Tooltip'
 
 /**
  * A miniature OmniTerm painted from a draft theme, so an edit can be judged before it is saved.
@@ -183,7 +184,9 @@ export const ThemePreview: React.FC<{ theme: AppTheme; mode: ThemeMode }> = ({ t
               </div>
               <div className="flex flex-wrap gap-[2px]">
                 {ANSI_KEYS.map((key) => (
-                  <span key={key} title={key} className="inline-block h-2 w-2 rounded-[1px]" style={{ backgroundColor: xterm[key] }} />
+                  <Tooltip key={key} content={key} placement="top">
+                    <span className="inline-block h-2 w-2 rounded-[1px]" style={{ backgroundColor: xterm[key] }} />
+                  </Tooltip>
                 ))}
               </div>
               <div>

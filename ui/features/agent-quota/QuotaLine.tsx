@@ -2,6 +2,7 @@ import type React from 'react'
 import { useRef } from 'react'
 
 import { Icon } from '../../ide/ui/icons'
+import { tooltipAttrs } from '../../ide/ui/Tooltip'
 
 import type { QuotaWindow } from './usage/types'
 import type { LineSize } from './quotaConfig'
@@ -74,7 +75,7 @@ export function QuotaLine({ window, limit, animations, showReset, now, onLimitCh
   return (
     <div
       className={`aq-line aq-zone-${zone} aq-anim-${animation}`}
-      title={tooltipSuffix ? `${lineTooltip(window, limit, now)}\n${tooltipSuffix}` : lineTooltip(window, limit, now)}
+      {...tooltipAttrs(tooltipSuffix ? `${lineTooltip(window, limit, now)}\n${tooltipSuffix}` : lineTooltip(window, limit, now), undefined, true)}
       data-testid={`aq-line-${window.kind}`}
       data-zone={zone}
       data-animation={animation}

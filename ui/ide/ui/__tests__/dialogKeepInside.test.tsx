@@ -45,6 +45,24 @@ describe("Dialog keepInside", () => {
     expect(dialog.style.translate).toBe("-200px -200px");
   });
 
+  it("stays put while a dialog opened from it is dragged", () => {
+    render(
+      <Dialog open onClose={() => undefined} title="Outer" platform="other">
+        <Dialog open onClose={() => undefined} title="Inner" platform="other">
+          body
+        </Dialog>
+      </Dialog>,
+    );
+    const outer = screen.getByRole("dialog", { name: "Outer" });
+    const inner = screen.getByRole("dialog", { name: "Inner" });
+    mockRect(outer);
+    mockRect(inner);
+    Object.assign(window, { innerWidth: 1000, innerHeight: 800 });
+    drag(inner, { x: 320, y: 230 });
+    expect(inner.style.translate).toBe("20px 20px");
+    expect(outer.style.translate).toBe("");
+  });
+
   it("is pulled back inside when the window shrinks", () => {
     render(
       <Dialog open onClose={() => undefined} title="Inside" keepInside platform="other">

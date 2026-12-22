@@ -8,6 +8,7 @@
 import { RangeSetBuilder, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { getChunks, type Chunk, type MergeView } from "@codemirror/merge";
+import { setTooltip } from "@/ui";
 import { changedLineGutters, chunkKind, type DiffKind } from "./cm";
 import { arrowButton } from "./diffControls";
 
@@ -220,7 +221,7 @@ export class UnalignedPanes {
     this.divider.setAttribute("role", "separator");
     this.divider.setAttribute("aria-orientation", "vertical");
     this.divider.setAttribute("aria-label", "Resize diff panes");
-    this.divider.setAttribute("title", "Drag to resize panes (double-click to reset)");
+    setTooltip(this.divider, "Drag to resize panes (double-click to reset)");
     this.divider.tabIndex = 0;
     this.svg.setAttribute("aria-hidden", "true");
     this.svg.appendChild(this.bandLayer);

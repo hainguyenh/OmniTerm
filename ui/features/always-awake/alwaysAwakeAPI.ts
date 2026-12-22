@@ -23,9 +23,8 @@ export function createAlwaysAwakeAPI() {
     /** Whether the built-in feature is switched on in the Plugins dialog. */
     info: () => invoke<unknown>('always_awake_info').then((enabled) => enabled === true, () => false),
     getState: () => invoke<AlwaysAwakeStatus>('get_state'),
-    setState: (payload: { enabled: boolean; mode: AlwaysAwakeMode; expiresAtMs: number }) =>
-      invoke<AlwaysAwakeStatus>('set_state', payload),
-    disable: () => invoke<AlwaysAwakeStatus>('disable'),
+    setState: (payload: AlwaysAwakeConfig) =>
+      invoke<AlwaysAwakeStatus>('set_state', { ...payload }),
     onState,
   }
 }

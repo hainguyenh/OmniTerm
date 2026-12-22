@@ -770,7 +770,10 @@ export function clearRevealRequest(seq: number) {
   if (get().revealRequest?.seq === seq) set({ revealRequest: null });
 }
 
-/** Expands every folder below the node keyed `from` (skipping excluded ones), loading as needed; capped. */
+/**
+ * Expands every folder below the node keyed `from`, or below every project of the workspace
+ * (skipping excluded ones), loading as needed; capped.
+ */
 export async function expandAll(from?: string, limit = 400) {
   const { root, mode } = get();
   if (!root) return;
@@ -778,7 +781,9 @@ export async function expandAll(from?: string, limit = 400) {
   // Filtered panes hold every folder already.
   if (isFilteredMode(mode))
     return setExpanded(new Set([...model.byKey.values()].filter((n) => n.dir).map((n) => n.key)));
-  const queue = [from ?? model.roots[0]?.key ?? root];
+  const members = get().members;
+  const projects = model.roots.filter((node, index) => (members ? members.includes(node.path) : index === 0));
+  const queue = from ? [from] : projects.length ? projects.map((node) => node.key) : [root];
   const toExpand = new Set(get().expanded);
   let count = 0;
   const gen = generation;

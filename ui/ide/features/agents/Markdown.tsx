@@ -13,7 +13,7 @@ import { highlightInto } from "@/editor/lsp/markdown";
 import { iconNode } from "@/editor/lsp/iconMarkup";
 import { tx } from "@/platform/i18n";
 import { openExternalUrl } from "@/platform/openUrl";
-import { copyText } from "@/ui";
+import { copyText, setTooltip } from "@/ui";
 import { hasMermaid, renderMermaidIn } from "@/features/viewers/markdown/mermaid";
 import { subscribeTheme, themeKey } from "@/platform/themeWatch";
 import { markTranscriptPaths, transcriptLink } from "./transcriptPaths";
@@ -176,7 +176,7 @@ function enhance(root: HTMLElement, cwd: string, images: Map<string, Promise<str
     copy.type = "button";
     copy.className = styles.codeCopy!;
     const label = tx("Copy Code");
-    copy.title = label;
+    setTooltip(copy, label, true);
     copy.setAttribute("aria-label", label);
     copy.appendChild(iconNode("copy", 14));
     copy.dataset.copy = text;

@@ -4,6 +4,7 @@ import { useTx } from "@/platform/i18n";
 import { isTauri } from "@/platform/ipc";
 import { markdownExplorerPreview } from "@/platform/languageSettings";
 import { useProject } from "@/platform/project";
+import { tooltipAttrs } from "@/ui";
 import styles from "./MarkdownExplorer.module.css";
 
 const ID = "omniterm.markdown-explorer";
@@ -109,7 +110,7 @@ export function MarkdownExplorerOutline({
                 style={{ paddingInlineStart: `${8 + 7 * (entry.level - firstLevel)}px` }}
                 onClick={() => reveal(entry)}
                 aria-current={entry.node === active ? "location" : undefined}
-                title={entry.label}
+                {...tooltipAttrs(entry.label, undefined, true)}
               >{entry.label}</button>
             </li>
           ))}

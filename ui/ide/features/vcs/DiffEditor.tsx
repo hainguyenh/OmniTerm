@@ -35,7 +35,7 @@ import { call, commands } from "@/platform/ipc";
 import { bindingsFor, normalizeBinding, shortcutLabel, strokeOf } from "@/platform/keymap";
 import { tx } from "@/platform/i18n";
 import { useProject } from "@/platform/project";
-import { IconButton, Select, Spinner, T, showContextMenu } from "@/ui";
+import { IconButton, Select, Spinner, T, setTooltip, showContextMenu, tooltipAttrs } from "@/ui";
 import { registerSoftWrapSurface } from "@/workbench/softWrap";
 import { editorService, type EditorInput } from "@/workbench/contributions";
 import { changedLineGutters, diffOverview, diffWords, languageFor, viewerBase } from "./cm";
@@ -567,7 +567,7 @@ export function DiffEditor({
                     return btn;
                   }
                   btn.textContent = "Revert";
-                  btn.title = "Revert this change";
+                  setTooltip(btn, "Revert this change");
                   btn.onmousedown = (event) => {
                     event.preventDefault();
                     revertUnifiedChunk(view, view.posAtDOM(btn));
@@ -1292,7 +1292,7 @@ export function DiffEditor({
       </div>
       {opts.mode === "split" ? (
         <div className={styles.labels}>
-          <span className={styles.label} title={sideLabel(left)}>
+          <span className={styles.label} {...tooltipAttrs(sideLabel(left), undefined, true)}>
             {sideLabel(left)}
             {eolDiffers && eolA && <span className={styles.badge}>{badgeA}</span>}
             {editableA && (
@@ -1301,7 +1301,7 @@ export function DiffEditor({
               </span>
             )}
           </span>
-          <span className={styles.label} title={sideLabel(right)}>
+          <span className={styles.label} {...tooltipAttrs(sideLabel(right), undefined, true)}>
             {sideLabel(right)}
             {eolDiffers && eolB && <span className={styles.badge}>{badgeB}</span>}
             {editableB && (

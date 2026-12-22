@@ -13,6 +13,8 @@ import { isWeeklyVisible } from './quotaPolicy'
 import { clearManualPause, configFor, quotaCommands, setEditing, setProfileOverride, setReviewSession, useCoarseNow, useQuota } from './quotaStore'
 import { UsageReadCallout } from './UsageReadCallout'
 import { AGENT_PROBES } from './usageProbeCore'
+import { Tooltip } from '../../components/Tooltip'
+import { tooltipAttrs } from '../../ide/ui/Tooltip'
 
 function WakeClockIcon({ enabled }: { enabled: boolean }) {
   if (enabled) {
@@ -116,21 +118,24 @@ export function QuotaPaneLines({ sessionId }: { sessionId: string }) {
   return (
     <div className={`aq-strip aq-size-${display.size}`} data-testid="aq-strip">
       <div className="aq-meta">
-        <span className="aq-meta-name" title={terminal.profileName}>{terminal.profileName}</span>
+        <Tooltip content={terminal.profileName} placement="top">
+          <span className="aq-meta-name">{terminal.profileName}</span>
+        </Tooltip>
         {display.icons.suspendState && held && (
-          <button
-            type="button"
-            className="aq-icon-button p-0.5 text-theme-warning animate-pulse"
-            aria-label="Suspended"
-            title="Processes suspended. Click to review & manage threads"
-            onClick={() => setReviewSession(sessionId)}
-            data-testid="aq-frozen-indicator"
-          >
-            <Snowflake className="w-3 h-3" />
-          </button>
+          <Tooltip content="Processes suspended. Click to review & manage threads" placement="top">
+            <button
+              type="button"
+              className="aq-icon-button p-0.5 text-theme-warning animate-pulse"
+              aria-label="Suspended"
+              onClick={() => setReviewSession(sessionId)}
+              data-testid="aq-frozen-indicator"
+            >
+              <Snowflake className="w-3 h-3" />
+            </button>
+          </Tooltip>
         )}
       </div>
-      <div className={`aq-lines ${stale ? 'aq-stale' : ''}`} title={stale ? profile?.snapshot?.message : undefined}>
+      <div className={`aq-lines ${stale ? 'aq-stale' : ''}`} {...tooltipAttrs(stale ? profile?.snapshot?.message : undefined, undefined, true)}>
         {windows.length === 0 && (
           <span className="aq-lines-message">{profile?.snapshot?.error ? profile.snapshot.message ?? 'Quota unavailable' : rawWindows.length > 0 ? 'Quota within limits' : 'Reading quota…'}</span>
         )}
@@ -151,45 +156,48 @@ export function QuotaPaneLines({ sessionId }: { sessionId: string }) {
         ))}
       </div>
       <div className="aq-actions flex items-center gap-0.5">
-        <button
-          type="button"
-          className={`aq-icon-button ${held ? 'text-theme-warning' : ''}`}
-          aria-label={held ? 'Review suspended processes' : 'Freeze processes for this profile'}
-          aria-pressed={held}
-          title={held ? 'Processes suspended. Click to review & manage threads' : 'Freeze all processes for this profile'}
-          onClick={() => {
-            if (held) {
-              setReviewSession(sessionId)
-            } else {
-              quotaCommands().suspend(sessionId)
-            }
-          }}
-          data-testid="aq-freeze-button"
-        >
-          <Snowflake className="w-3 h-3" />
-        </button>
-        {display.icons.wakeButton && (
+        <Tooltip content={held ? 'Processes suspended. Click to review & manage threads' : 'Freeze all processes for this profile'} placement="top">
           <button
             type="button"
-            className={`aq-icon-button ${wakeEnabled ? 'text-theme-accent' : ''}`}
-            aria-label={`${wakeEnabled ? 'Disable' : 'Enable'} scheduled wake-up for this profile`}
-            aria-pressed={wakeEnabled}
-            title={`${wakeEnabled ? 'Disable' : 'Enable'} scheduled wake-up for this profile`}
-            onClick={toggleWake}
+            className={`aq-icon-button ${held ? 'text-theme-warning' : ''}`}
+            aria-label={held ? 'Review suspended processes' : 'Freeze processes for this profile'}
+            aria-pressed={held}
+            onClick={() => {
+              if (held) {
+                setReviewSession(sessionId)
+              } else {
+                quotaCommands().suspend(sessionId)
+              }
+            }}
+            data-testid="aq-freeze-button"
           >
-            <WakeClockIcon enabled={wakeEnabled} />
+            <Snowflake className="w-3 h-3" />
           </button>
+        </Tooltip>
+        {display.icons.wakeButton && (
+          <Tooltip content={`${wakeEnabled ? 'Disable' : 'Enable'} scheduled wake-up for this profile`} placement="top">
+            <button
+              type="button"
+              className={`aq-icon-button ${wakeEnabled ? 'text-theme-accent' : ''}`}
+              aria-label={`${wakeEnabled ? 'Disable' : 'Enable'} scheduled wake-up for this profile`}
+              aria-pressed={wakeEnabled}
+              onClick={toggleWake}
+            >
+              <WakeClockIcon enabled={wakeEnabled} />
+            </button>
+          </Tooltip>
         )}
-        <button
-          type="button"
-          className={`aq-icon-button ${awaitingUsage ? 'text-theme-accent' : ''}`}
-          aria-label={readUsageLabel}
-          aria-pressed={awaitingUsage}
-          title={readUsageLabel}
-          onClick={() => (awaitingUsage ? quotaCommands().cancelUsageRead(sessionId) : quotaCommands().readUsage(sessionId))}
-        >
-          <ScanText className={`w-3 h-3 ${awaitingUsage ? 'animate-pulse' : ''}`} />
-        </button>
+        <Tooltip content={readUsageLabel} placement="top">
+          <button
+            type="button"
+            className={`aq-icon-button ${awaitingUsage ? 'text-theme-accent' : ''}`}
+            aria-label={readUsageLabel}
+            aria-pressed={awaitingUsage}
+            onClick={() => (awaitingUsage ? quotaCommands().cancelUsageRead(sessionId) : quotaCommands().readUsage(sessionId))}
+          >
+            <ScanText className={`w-3 h-3 ${awaitingUsage ? 'animate-pulse' : ''}`} />
+          </button>
+        </Tooltip>
         {/* The settings button doubles as the custom-settings badge, so the meta slot after the
             profile name stays free for the agent icon. */}
         <button
@@ -198,7 +206,7 @@ export function QuotaPaneLines({ sessionId }: { sessionId: string }) {
           className={`aq-icon-button ${customBadge ? 'aq-override' : ''}`}
           aria-label="Quota limits for this profile"
           aria-description={customBadge ? 'Custom settings for this profile' : undefined}
-          title={customBadge ? 'Custom settings for this profile' : undefined}
+          {...tooltipAttrs(customBadge ? 'Custom settings for this profile' : undefined, undefined, true)}
           aria-expanded={editing}
           onClick={() => setEditing(editing ? null : sessionId)}
         >

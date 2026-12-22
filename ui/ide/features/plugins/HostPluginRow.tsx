@@ -4,7 +4,7 @@
  */
 import { useState } from "react";
 import clsx from "clsx";
-import { Badge, Checkbox, Icon, T } from "@/ui";
+import { Badge, Checkbox, Icon, T, tooltipAttrs } from "@/ui";
 import { tx } from "@/platform/i18n";
 import { logError } from "@/platform/errorLog";
 import type { HostPlugin, HostPluginSource } from "./pluginsDialogStore";
@@ -36,10 +36,10 @@ export function HostPluginRow({
         className={styles.rowMain}
         aria-current={selected || undefined}
         onClick={onSelect}
-        title={plugin.description || plugin.name}
+        {...tooltipAttrs(plugin.description || plugin.name, undefined, true)}
       >
         <span className={styles.icon} aria-hidden>
-          <Icon name="plugin" size={20} />
+          <Icon name={plugin.icon ?? "plugin"} size={20} />
         </span>
         <span className={styles.rowText}>
           <span className={styles.rowName}>{plugin.name}</span>

@@ -12,6 +12,7 @@ import { isHeld } from './quotaGuard'
 import { QuotaMasterSwitch } from './QuotaMasterSwitch'
 import { clearAllManualPauses, quotaCommands, setQuickOpen, useQuota } from './quotaStore'
 import { setQuotaEnabled } from './quotaToggle'
+import { Tooltip } from '../../components/Tooltip'
 
 function Switch({ checked, label, onChange }: { checked: boolean; label: string; onChange: () => void }) {
   return (
@@ -70,11 +71,13 @@ export function QuotaQuickPopover() {
         <Gauge className="w-4 h-4 text-theme-accent" />
         <span className="flex-1 font-bold tracking-wide">Agent Quota</span>
         <QuotaMasterSwitch enabled={config.enabled} onChange={setQuotaEnabled} />
-        <button type="button" aria-label={config.pinned ? 'Unpin from activity bar' : 'Pin to activity bar'} title={config.pinned ? 'Unpin from activity bar' : 'Pin to activity bar'}
-          className="aq-icon-button" onClick={() => save({ ...config, pinned: !config.pinned })}
-        >
-          {config.pinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
-        </button>
+        <Tooltip content={config.pinned ? 'Unpin from activity bar' : 'Pin to activity bar'} placement="bottom">
+          <button type="button" aria-label={config.pinned ? 'Unpin from activity bar' : 'Pin to activity bar'}
+            className="aq-icon-button" onClick={() => save({ ...config, pinned: !config.pinned })}
+          >
+            {config.pinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
+          </button>
+        </Tooltip>
         <button type="button" aria-label="Close" className="aq-icon-button" onClick={() => setQuickOpen(false)}>
           <X className="w-3.5 h-3.5" />
         </button>

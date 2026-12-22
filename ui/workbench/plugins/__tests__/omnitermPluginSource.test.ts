@@ -44,6 +44,7 @@ describe('OmniTerm plugins in the Plugins dialog', () => {
     await flush()
     const source = usePluginsDialog.getState().source
     expect(source?.builtinPluginIds).toEqual(['omniterm.todo-finder'])
+    expect(source?.plugins().map((p) => p.icon)).toEqual(['ext:omniterm/quota', 'plugin'])
     expect(source?.plugins().map((p) => [p.id, p.builtin, p.enabled])).toEqual([
       ['omniterm.agent-quota', true, true],
       ['acme.extra', false, false],

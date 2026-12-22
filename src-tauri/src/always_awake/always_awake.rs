@@ -1,4 +1,4 @@
-//! Always Awake runtime: persistence, the poller, and the three commands the plugin invokes.
+//! Always Awake runtime: persistence, the poller, and the commands its dialog invokes.
 //!
 //! The decisions this applies — what counts as an active session, when a schedule has expired,
 //! whether the machine should be held awake — live in `awake_schedule.rs`.
@@ -6,7 +6,7 @@
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 use sysinfo::System;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
@@ -20,8 +20,11 @@ mod native;
 
 use awake_poller::ensure_poller;
 pub use awake_poller::spawn_poller;
-use awake_schedule::{active_session_count, is_expired, now_ms, should_keep_awake, StoredState};
+use awake_schedule::{
+    active_session_count, has_deadline, is_expired, now_ms, wanted_request, StoredState,
+};
 pub use awake_schedule::{AwakeMode, AwakeStatus, AwakeTarget};
+use native::SleepRequest;
 
 const TICK: Duration = Duration::from_millis(500);
 const JIGGLE_MIN_INTERVAL_MS: i64 = 30_000;
@@ -30,7 +33,8 @@ const SLEEP_TIMEOUT_CACHE_MS: i64 = 60_000;
 pub struct AlwaysAwakeState {
     stored: Mutex<StoredState>,
     initialized: AtomicBool,
-    native_asserted: AtomicBool,
+    /// The sleep request the poller thread holds.
+    held: Mutex<SleepRequest>,
     last_error: Mutex<Option<String>>,
     last_jiggle_ms: Mutex<i64>,
     sleep_timeout: Mutex<Option<(i64, Option<u64>)>>,
@@ -38,7 +42,7 @@ pub struct AlwaysAwakeState {
     /// pollers.
     poller_started: AtomicBool,
     /// The last status pushed to the frontend, so a tick that changed nothing stays silent.
-    last_emitted: Mutex<Option<EmittedKey>>,
+    last_emitted: Mutex<Option<AwakeStatus>>,
     /// Set from the app's exit event; the poller hands the sleep request back and stops.
     shutting_down: AtomicBool,
     /// Set while the user has switched the feature off in the Plugins dialog: nothing is asserted,
@@ -46,16 +50,12 @@ pub struct AlwaysAwakeState {
     feature_off: AtomicBool,
 }
 
-/// Everything about a status the frontend can see: enabled, mode, deadline, active session count,
-/// whether the machine is actually being held awake, and the last error.
-type EmittedKey = (bool, AwakeMode, i64, usize, bool, Option<String>);
-
 impl AlwaysAwakeState {
     pub fn new() -> Self {
         Self {
             stored: Mutex::new(StoredState::default()),
             initialized: AtomicBool::new(false),
-            native_asserted: AtomicBool::new(false),
+            held: Mutex::default(),
             last_error: Mutex::new(None),
             last_jiggle_ms: Mutex::new(0),
             sleep_timeout: Mutex::new(None),
@@ -64,6 +64,14 @@ impl AlwaysAwakeState {
             shutting_down: AtomicBool::new(false),
             feature_off: AtomicBool::new(false),
         }
+    }
+
+    fn held(&self) -> SleepRequest {
+        *self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn set_held(&self, request: SleepRequest) {
+        *self.held.lock().unwrap_or_else(PoisonError::into_inner) = request;
     }
 
     /// Follow the feature's on/off state from the Plugins dialog. Off releases the sleep request on
@@ -179,24 +187,15 @@ fn status<R: Runtime>(
         .clone();
     Ok(AwakeStatus {
         enabled: stored.enabled,
+        always_awake: stored.always_awake,
+        allow_screen_sleep: stored.allow_screen_sleep,
         mode: stored.mode,
         expires_at_ms: stored.expires_at_ms,
         active_session_count: active_count,
-        keeping_awake: state.native_asserted.load(Ordering::Acquire),
+        keeping_awake: state.held() != SleepRequest::None,
         supported: cfg!(windows),
         error,
     })
-}
-
-fn emitted_key(value: &AwakeStatus) -> EmittedKey {
-    (
-        value.enabled,
-        value.mode,
-        value.expires_at_ms,
-        value.active_session_count,
-        value.keeping_awake,
-        value.error.clone(),
-    )
 }
 
 /// Push a status to the frontend, but only when it differs from the last one sent.
@@ -208,27 +207,36 @@ fn emit_status<R: Runtime>(app: &AppHandle<R>, state: &AlwaysAwakeState, active_
     let Ok(value) = status(app, state, active_count) else {
         return;
     };
-    let key = emitted_key(&value);
     // A poisoned lock must not silence the feature: `if let` skips the check and emits, which is the
     // safe way to be wrong here.
     if let Ok(mut last) = state.last_emitted.lock() {
-        if last.as_ref() == Some(&key) {
+        if last.as_ref() == Some(&value) {
             return;
         }
-        *last = Some(key);
+        *last = Some(value.clone());
     }
     let _ = app.emit("always-awake:state", value);
+}
+
+/// Chats with an agent at work, in every open project.
+fn working_chats<R: Runtime>(app: &AppHandle<R>) -> usize {
+    app.try_state::<ide_app::state::AppState>()
+        .map_or(0, |state| {
+            let projects = state.host.projects();
+            projects.iter().map(|p| p.agents.working_count()).sum()
+        })
 }
 
 fn reconcile<R: Runtime>(
     app: &AppHandle<R>,
     state: &AlwaysAwakeState,
     table: &crate::proc_activity::ProcTable,
+    chats: usize,
 ) {
     let Some(manager) = app.try_state::<crate::pty::PtyManager>() else {
         return;
     };
-    let active_count = active_session_count(&awake_targets(&manager), table);
+    let active_count = active_session_count(&awake_targets(&manager), table) + chats;
     let mut stored = match state.stored.lock() {
         Ok(value) => value,
         Err(_) => return,
@@ -243,23 +251,25 @@ fn reconcile<R: Runtime>(
             Err(_) => return,
         };
     }
-    let should_assert = state.feature_enabled() && should_keep_awake(&stored, active_count);
+    let wanted = if state.feature_enabled() {
+        wanted_request(&stored, active_count)
+    } else {
+        SleepRequest::None
+    };
     drop(stored);
 
-    let currently_asserted = state.native_asserted.load(Ordering::Acquire);
-    if should_assert != currently_asserted {
-        match native::apply_assertion(should_assert) {
+    if wanted != state.held() {
+        match native::apply_request(wanted) {
             Ok(()) => {
-                state
-                    .native_asserted
-                    .store(should_assert, Ordering::Release);
+                state.set_held(wanted);
                 set_error(state, None);
             }
             Err(error) => set_error(state, Some(error)),
         }
     }
 
-    if should_assert {
+    // Moving the mouse would keep the screen on as well.
+    if wanted == SleepRequest::SystemAndScreen {
         if let (Ok(Some(timeout)), Ok(idle)) = (cached_sleep_timeout(state), native::idle_seconds())
         {
             if idle >= timeout / 2 {
@@ -311,6 +321,8 @@ pub async fn set_state<R: Runtime>(
     app: AppHandle<R>,
     state: tauri::State<'_, AlwaysAwakeState>,
     enabled: bool,
+    always_awake: bool,
+    allow_screen_sleep: bool,
     mode: AwakeMode,
     expires_at_ms: i64,
 ) -> Result<AwakeStatus, String> {
@@ -318,17 +330,19 @@ pub async fn set_state<R: Runtime>(
     if enabled && !feature_enabled(&app) {
         return Err("Always Awake is turned off in Plugins.".to_string());
     }
-    if enabled && expires_at_ms <= now_ms() {
-        return Err("Always Awake expiry must be in the future.".to_string());
-    }
     if enabled && !cfg!(windows) {
         return Err("Always Awake is currently supported on Windows only.".to_string());
     }
     let next = StoredState {
         enabled,
+        always_awake,
+        allow_screen_sleep,
         mode,
-        expires_at_ms: if enabled { expires_at_ms } else { 0 },
+        expires_at_ms,
     };
+    if has_deadline(&next) && expires_at_ms <= now_ms() {
+        return Err("Always Awake expiry must be in the future.".to_string());
+    }
     save_state(&app, &next)?;
     *state
         .stored
@@ -336,14 +350,6 @@ pub async fn set_state<R: Runtime>(
         .map_err(|_| "Always Awake state lock is poisoned".to_string())? = next;
     emit_status(&app, &state, 0);
     status(&app, &state, 0)
-}
-
-#[tauri::command]
-pub async fn disable<R: Runtime>(
-    app: AppHandle<R>,
-    state: tauri::State<'_, AlwaysAwakeState>,
-) -> Result<AwakeStatus, String> {
-    set_state(app, state, false, AwakeMode::ActiveOnly, 0).await
 }
 
 #[cfg(test)]

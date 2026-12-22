@@ -9,6 +9,7 @@ import { EditorView, GutterMarker, ViewPlugin, gutter, type ViewUpdate } from "@
 import type { LineHunk } from "@/bindings";
 import { tx } from "@/platform/i18n";
 import { commands } from "@/platform/ipc";
+import { setTooltip } from "@/ui";
 import { checkOf, hunkIncluded, toggledHunk } from "./changes";
 import { useChangelists, withListDefaults } from "./changelists";
 import { stagingAreaOn } from "./staging";
@@ -73,7 +74,7 @@ class CheckboxMarker extends GutterMarker {
     box.className = "cm-include-hunk";
     box.checked = this.checked;
     box.setAttribute("aria-label", tx("Include in commit"));
-    box.title = tx("Include in commit");
+    setTooltip(box, tx("Include in commit"), true);
     box.onmousedown = (e) => e.stopPropagation();
     box.onchange = () => toggleBlock(this.path, this.all, this.key);
     return box;

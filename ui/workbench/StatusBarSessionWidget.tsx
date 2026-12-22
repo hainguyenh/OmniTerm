@@ -4,6 +4,7 @@ import { RotateCw, Sparkles, Unplug } from 'lucide-react'
 import { FrozenSessionStatus } from '../features/agent-quota/paneHosts'
 import MetricsChips from '../components/SessionMetricsChips'
 import { useTabs } from '../ide/editor/core/controller'
+import { tooltipAttrs } from '../ide/ui/Tooltip'
 import { usePanePresence } from '../utils/agentPresenceStore'
 
 import { ClaudeModelButton } from './ClaudeModelButton'
@@ -39,7 +40,7 @@ export function StatusBarSessionWidget() {
       {presence?.agent === 'claude' && presence.profileDir && presence.claudeSessionId ? (
         <ClaudeModelButton profileDir={presence.profileDir} sessionId={presence.claudeSessionId} label={presence.modelInfo?.display} />
       ) : presence?.modelInfo && (
-        <span className="inline-flex items-center gap-1 font-mono" title={`AI Agent Model: ${presence.modelInfo.display}`}>
+        <span className="inline-flex items-center gap-1 font-mono" {...tooltipAttrs(`AI Agent Model: ${presence.modelInfo.display}`, undefined, true)}>
           <Sparkles className="w-3 h-3 text-theme-accent" />
           {presence.modelInfo.display}
         </span>

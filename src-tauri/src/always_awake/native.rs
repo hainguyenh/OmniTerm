@@ -1,18 +1,30 @@
-/// Take out or hand back the Windows sleep request.
+/// What the machine is asked to keep running.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum SleepRequest {
+    /// Nothing: the machine and its screen sleep as usual.
+    #[default]
+    None,
+    /// The machine stays awake; its screen may turn off.
+    System,
+    /// The machine and its screen both stay on.
+    SystemAndScreen,
+}
+
+/// Take out, change or hand back the Windows sleep request.
 ///
 /// **Thread-affine.** `SetThreadExecutionState` records the request against the calling thread, and
 /// only a call on that same thread releases it. Clearing from anywhere else returns success and
 /// changes nothing, so the machine stays awake while the caller believes it stopped. Every call must
 /// come from the Always Awake poller thread — see `always_awake::spawn_poller`.
 #[cfg(windows)]
-pub(super) fn apply_assertion(asserted: bool) -> Result<(), String> {
+pub(super) fn apply_request(request: SleepRequest) -> Result<(), String> {
     use windows::Win32::System::Power::{
         SetThreadExecutionState, ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED,
     };
-    let flags = if asserted {
-        ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
-    } else {
-        ES_CONTINUOUS
+    let flags = match request {
+        SleepRequest::None => ES_CONTINUOUS,
+        SleepRequest::System => ES_CONTINUOUS | ES_SYSTEM_REQUIRED,
+        SleepRequest::SystemAndScreen => ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED,
     };
     if unsafe { SetThreadExecutionState(flags).0 } == 0 {
         return Err("Windows rejected the sleep-prevention request.".to_string());
@@ -21,7 +33,7 @@ pub(super) fn apply_assertion(asserted: bool) -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-pub(super) fn apply_assertion(_asserted: bool) -> Result<(), String> {
+pub(super) fn apply_request(_request: SleepRequest) -> Result<(), String> {
     Err("Always Awake is currently supported on Windows only.".to_string())
 }
 
@@ -120,8 +132,8 @@ mod tests {
     #[test]
     fn every_shim_reports_itself_unsupported() {
         // The commands surface these strings to the user, so they are part of the contract.
-        assert!(apply_assertion(true).is_err());
-        assert!(apply_assertion(false).is_err());
+        assert!(apply_request(SleepRequest::System).is_err());
+        assert!(apply_request(SleepRequest::None).is_err());
         assert!(sleep_timeout_seconds().is_err());
         assert!(idle_seconds().is_err());
         assert!(jiggle_mouse().is_err());
@@ -130,14 +142,15 @@ mod tests {
 
 #[cfg(all(test, windows))]
 mod tests {
-    use super::jiggle_mouse;
+    use super::{apply_request, jiggle_mouse, SleepRequest};
     use windows::Win32::Foundation::POINT;
     use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
     #[test]
     fn the_sleep_assertion_round_trips() {
-        super::apply_assertion(true).expect("Windows should accept sleep prevention");
-        super::apply_assertion(false).expect("Windows should clear sleep prevention");
+        apply_request(SleepRequest::SystemAndScreen).expect("Windows should accept the request");
+        apply_request(SleepRequest::System).expect("Windows should let the screen go");
+        apply_request(SleepRequest::None).expect("Windows should clear sleep prevention");
     }
 
     #[test]

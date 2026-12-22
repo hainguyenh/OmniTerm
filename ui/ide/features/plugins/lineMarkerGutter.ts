@@ -12,6 +12,7 @@ import { tx } from "@/platform/i18n";
 import { pluginsBackend } from "./backend";
 import { commands, type LineMarkerInfo } from "@/platform/ipc";
 import { gutterIconMarkup, isIconName } from "@/ui/icons";
+import { setTooltip } from "@/ui/Tooltip";
 import { onMarkerIconsChanged, resolveMarkerIcon } from "./markerIcons";
 import styles from "@/editor/navigation/LineMarkers.module.css";
 
@@ -109,7 +110,7 @@ class PluginMarker extends GutterMarker {
     const tooltip = markerTooltip(this.placed.markers);
     const el = targets.length ? navigationButton(targets, this.placed.icon, tooltip) : document.createElement("span");
     el.className = `${styles.marker} cm-plugin-mapping-button`;
-    el.title = tooltip;
+    setTooltip(el, tooltip, true);
     el.setAttribute("aria-label", tooltip);
     el.innerHTML = gutterIconMarkup(this.placed.icon) ?? "";
     return el;

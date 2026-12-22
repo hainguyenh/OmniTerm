@@ -26,7 +26,7 @@ import { useTx } from "@/platform/i18n";
 import { shortcutLabel } from "@/platform/keymap";
 import { basename } from "@/platform/project";
 import { isVirtualUri } from "@/platform/virtualDocs";
-import { IconButton, Select, gutterIconMarkup } from "@/ui";
+import { IconButton, Select, gutterIconMarkup, setTooltip } from "@/ui";
 import { endpointLines, isConfigFile, outsideRanges, queryContext } from "./model";
 import {
   chooseEndpoint,
@@ -229,9 +229,10 @@ class EndpointMarker extends GutterMarker {
   override toDOM(): Node {
     const el = document.createElement("div");
     el.className = styles.runMarker ?? "";
-    el.title = "Run Introspection Query";
+    const label = "Run Introspection Query";
+    setTooltip(el, label);
     el.setAttribute("role", "button");
-    el.setAttribute("aria-label", el.title);
+    el.setAttribute("aria-label", label);
     el.innerHTML = gutterIconMarkup("gutter-run") ?? "";
     return el;
   }

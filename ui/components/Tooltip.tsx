@@ -109,6 +109,9 @@ function calculatePosition(
   return { top, left, resolvedPlacement: placement }
 }
 
+/** Closes the open (or waiting) tooltip: with nested triggers only the innermost one shows. */
+let closeOpen: (() => void) | null = null
+
 export const Tooltip: React.FC<TooltipProps> = ({
   content,
   shortcut,
@@ -130,8 +133,16 @@ export const Tooltip: React.FC<TooltipProps> = ({
     }
   }, [])
 
+  const hide = useCallback(() => {
+    clearTimer()
+    setVisible(false)
+    setCoords(null)
+  }, [clearTimer])
+
   const show = useCallback(() => {
     if (!content) return
+    if (closeOpen !== hide) closeOpen?.()
+    closeOpen = hide
     clearTimer()
     if (delay > 0) {
       timerRef.current = setTimeout(() => {
@@ -140,13 +151,7 @@ export const Tooltip: React.FC<TooltipProps> = ({
     } else {
       setVisible(true)
     }
-  }, [clearTimer, content, delay])
-
-  const hide = useCallback(() => {
-    clearTimer()
-    setVisible(false)
-    setCoords(null)
-  }, [clearTimer])
+  }, [clearTimer, content, delay, hide])
 
   // Update coordinates when visible
   const updatePosition = useCallback(() => {
@@ -179,7 +184,10 @@ export const Tooltip: React.FC<TooltipProps> = ({
     }
   }, [visible, updatePosition, hide])
 
-  useEffect(() => () => clearTimer(), [clearTimer])
+  useEffect(() => () => {
+    clearTimer()
+    if (closeOpen === hide) closeOpen = null
+  }, [clearTimer, hide])
 
   if (!content) {
     return children
@@ -207,7 +215,8 @@ export const Tooltip: React.FC<TooltipProps> = ({
     },
     onFocus: (e: React.FocusEvent) => {
       children.props.onFocus?.(e)
-      show()
+      // Not for a field inside the trigger: the tooltip would cover what the user types.
+      if (e.target === e.currentTarget) show()
     },
     onBlur: (e: React.FocusEvent) => {
       children.props.onBlur?.(e)
@@ -239,7 +248,7 @@ export const Tooltip: React.FC<TooltipProps> = ({
         ref={tooltipRef}
         role="tooltip"
         aria-hidden={!visible}
-        className={`pointer-events-none fixed z-[9999] rounded-md border border-theme-border bg-theme-popup px-2 py-1 text-[11px] font-medium text-theme-fg shadow-xl whitespace-nowrap transition-opacity duration-150 ${className}`}
+        className={`pointer-events-none fixed z-[9999] rounded-md border border-theme-border bg-theme-popup px-2 py-1 text-[11px] font-medium text-theme-fg shadow-xl w-max max-w-[min(720px,calc(100vw-16px))] whitespace-pre-line [overflow-wrap:anywhere] transition-opacity duration-150 ${className}`}
         style={{
           top: coords ? `${coords.top}px` : '-9999px',
           left: coords ? `${coords.left}px` : '-9999px',
@@ -293,6 +302,9 @@ export const GlobalButtonTooltips: React.FC = () => {
       prepare(button)
       // The IDE's TooltipHost already shows this button (or a child of it): never a second tooltip.
       if (target.closest('[data-tooltip]')) return null
+      // Nor does a <Tooltip> inside the button, or one around a disabled button that says why it is disabled.
+      const owned = target.closest('[data-tooltip-owned]')
+      if (owned && (button.contains(owned) || button.disabled)) return null
       const label = button.dataset.fallbackTooltip
         || button.getAttribute('aria-label')
         || button.textContent?.replace(/\s+/g, ' ').trim()
@@ -302,6 +314,7 @@ export const GlobalButtonTooltips: React.FC = () => {
     const show = (event: Event) => {
       const resolved = resolve(event.target)
       if (!resolved) return
+      closeOpen?.()
       anchorRef.current = resolved.button
       setAnchor(resolved.button)
       setContent(resolved.label)

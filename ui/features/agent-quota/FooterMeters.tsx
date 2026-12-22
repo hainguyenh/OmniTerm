@@ -4,6 +4,7 @@ import './agentQuota.css'
 import './footerMeters.css'
 import { footerMeters, footerRisk } from './footerMeterModel'
 import { useCoarseNow, useQuota } from './quotaStore'
+import { tooltipAttrs } from '../../ide/ui/Tooltip'
 
 /**
  * The left of an agent pane's footer: the profile's 5-hour and weekly quota and the conversation's
@@ -30,15 +31,15 @@ export function FooterMeters({ sessionId, contextPct, title, fallback = null }: 
   // Switched off: no bars at all, quota or context; `fallback` is all the footer has left to show.
   if (!config.enabled || meters.length === 0) return fallback
   return (
-    <span className="aq-meters" title={title} data-testid="agent-footer-meters">
+    <span className="aq-meters" {...tooltipAttrs(title, undefined, true)} data-testid="agent-footer-meters">
       {risk && (
-        <span className="aq-risk aq-zone-hot" title={risk.title} data-testid="agent-footer-risk">{risk.text}</span>
+        <span className="aq-risk aq-zone-hot" {...tooltipAttrs(risk.title, undefined, true)} data-testid="agent-footer-risk">{risk.text}</span>
       )}
       {meters.map((meter) => (
         <span
           key={meter.key}
           className={`aq-meter aq-zone-${meter.zone}`}
-          title={meter.title}
+          {...tooltipAttrs(meter.title, undefined, true)}
           data-testid={`agent-footer-meter-${meter.key}`}
           data-zone={meter.zone}
         >

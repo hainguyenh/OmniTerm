@@ -27,6 +27,15 @@ export function tooltipAttrs(text: unknown, shortcut?: unknown, verbatim?: boole
   return attrs;
 }
 
+/** `tooltipAttrs` for an element built by hand (an editor widget or gutter marker); no text removes it. */
+export function setTooltip(el: HTMLElement, text: string | null | undefined, verbatim?: boolean): void {
+  delete el.dataset.tooltip;
+  delete el.dataset.tooltipVerbatim;
+  if (!text) return;
+  el.dataset.tooltip = text;
+  if (verbatim) el.dataset.tooltipVerbatim = "";
+}
+
 interface Shown {
   text: string;
   shortcut?: string;

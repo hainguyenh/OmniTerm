@@ -29,7 +29,9 @@ function AttachmentRow({ sessionId, item, thumbnail, now }: {
         ? <img src={thumbnail} alt="" className="w-8 h-8 rounded object-cover flex-shrink-0 border border-theme-border" />
         : <FileText className="w-4 h-4 m-2 flex-shrink-0 text-theme-dim" />}
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[11px] text-theme-fg" title={item.path}>{item.name}</span>
+        <Tooltip content={item.path} placement="top">
+          <span className="block truncate text-[11px] text-theme-fg">{item.name}</span>
+        </Tooltip>
         <span className="block text-[10px] text-theme-dim">{formatBytes(item.size)} · {formatTimeAgo(item.at, now)}</span>
       </span>
       {thumbnail && (

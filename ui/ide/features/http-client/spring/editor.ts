@@ -10,7 +10,7 @@ import { appendGeneratedRequests } from "../generatedRequests";
 import { call, commands } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
 import { isVirtualUri } from "@/platform/virtualDocs";
-import { gutterIconMarkup, showContextMenu, type MenuItem } from "@/ui";
+import { gutterIconMarkup, setTooltip, showContextMenu, type MenuItem } from "@/ui";
 import { notifications, type MenuGroupContext } from "@/workbench/contributions";
 import { springAt, springControllers, type Controller, type Endpoint } from "./endpoints";
 import { bodyLookup, findHost, renderRequest, skeleton, type SourceReader } from "./request";
@@ -200,7 +200,7 @@ class SpringMarker extends GutterMarker {
   override toDOM(): Node {
     const el = document.createElement("div");
     el.className = styles.runMarker ?? "";
-    el.title = this.mark.title;
+    setTooltip(el, this.mark.title, true);
     el.setAttribute("role", "button");
     el.setAttribute("aria-label", this.mark.title);
     el.innerHTML = gutterIconMarkup("file-http") ?? "";

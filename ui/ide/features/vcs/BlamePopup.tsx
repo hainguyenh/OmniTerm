@@ -6,7 +6,7 @@ import type { BlameLine, Commit } from "@/bindings";
 import { executeAction } from "@/platform/actions";
 import { tx } from "@/platform/i18n";
 import { call, commands } from "@/platform/ipc";
-import { Popup } from "@/ui";
+import { Popup, tooltipAttrs } from "@/ui";
 import { IssueText } from "./issueLinks";
 import { formatTime } from "./model";
 import { repoOf } from "./store";
@@ -154,7 +154,7 @@ function BlamePopupView({ state }: { state: BlamePopupState }) {
             <button
               type="button"
               className={styles.hashLink}
-              title={tx("Show Commit in Git Log")}
+              {...tooltipAttrs(tx("Show Commit in Git Log"), undefined, true)}
               onClick={() => {
                 closeBlamePopup();
                 void executeAction("vcs.showCommit", line.commit);

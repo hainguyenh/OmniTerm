@@ -5,7 +5,7 @@ import clsx from "clsx";
 import { executeAction } from "@/platform/actions";
 import { call, commands, isTauri, type RunConfig, type RunImportSource } from "@/platform/ipc";
 import { letterOf } from "@/platform/keymap";
-import { Button, Dialog, Icon, IconButton, Input, SplitGroup, SplitHandle, SplitPanel, T } from "@/ui";
+import { Button, Dialog, Icon, IconButton, Input, SplitGroup, SplitHandle, SplitPanel, tooltipAttrs, T } from "@/ui";
 import {
   notifications,
   useRunConfigTypes,
@@ -561,7 +561,7 @@ function EditConfigsDialog() {
                         className={clsx(styles.editItem, current?.id === c.id && styles.editItemSelected)}
                         style={{ paddingLeft: r.depth === 2 ? 50 : 34 }}
                         onClick={() => setSelection({ type: "config", id: c.id })}
-                        title={commandLine(c)}
+                        {...tooltipAttrs(commandLine(c), undefined, true)}
                         draggable
                         onDragStart={(e) => {
                           dragged.current = c.id;

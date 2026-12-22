@@ -6,7 +6,7 @@ import type { EditorDocContext } from "@/editor/api";
 import { executeAction } from "@/platform/actions";
 import { tx } from "@/platform/i18n";
 import { useProject } from "@/platform/project";
-import { gutterIconMarkup, showContextMenu } from "@/ui";
+import { gutterIconMarkup, setTooltip, showContextMenu } from "@/ui";
 import { emptyGutterSpacer, gutterSpacer } from "@/editor/api";
 import { notifications, onEndpointsChanged, searchEndpoints, type EndpointEntry } from "@/workbench/contributions";
 import { appendGeneratedRequests } from "./generatedRequests";
@@ -84,8 +84,9 @@ class EndpointMarker extends GutterMarker {
     const button = document.createElement("button");
     button.type = "button";
     button.className = styles.runMarker ?? "";
-    button.title = tx("Open in HTTP Client");
-    button.setAttribute("aria-label", button.title);
+    const label = tx("Open in HTTP Client");
+    setTooltip(button, label, true);
+    button.setAttribute("aria-label", label);
     button.innerHTML = gutterIconMarkup("file-http") ?? "";
     return button;
   }

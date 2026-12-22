@@ -4,6 +4,7 @@ import type { AgentKind } from './usage/types'
 
 import { quotaCommands } from './quotaStore'
 import { AGENT_PROBES } from './usageProbeCore'
+import { Tooltip } from '../../components/Tooltip'
 
 /**
  * Shown under the strip while its read button waits for a usage panel. Non-modal and never takes
@@ -18,15 +19,16 @@ export function UsageReadCallout({ sessionId, agent }: { sessionId: string; agen
       <span className="aq-usage-callout-text">
         No usage panel on screen. Type <code>{command}</code> in this agent — OmniTerm reads it as soon as the panel appears.
       </span>
-      <button
-        type="button"
-        className="aq-icon-button"
-        aria-label="Stop waiting for the usage panel"
-        title="Stop waiting for the usage panel"
-        onClick={() => quotaCommands().cancelUsageRead(sessionId)}
-      >
-        <X className="w-3 h-3" />
-      </button>
+      <Tooltip content="Stop waiting for the usage panel" placement="top">
+        <button
+          type="button"
+          className="aq-icon-button"
+          aria-label="Stop waiting for the usage panel"
+          onClick={() => quotaCommands().cancelUsageRead(sessionId)}
+        >
+          <X className="w-3 h-3" />
+        </button>
+      </Tooltip>
     </div>
   )
 }

@@ -28,6 +28,7 @@ import {
   Select,
   T,
   fuzzyMatch,
+  tooltipAttrs,
   type MenuItem,
   type SelectOption,
 } from "@/ui";
@@ -706,7 +707,7 @@ export function ConfigForm({ config, all, type, errors, template, onChange, modi
                         }
                       />
                     ) : (
-                      <span className={styles.taskLabel} title={txTemplate(taskLabel(t, all))}>
+                      <span className={styles.taskLabel} {...tooltipAttrs(txTemplate(taskLabel(t, all)), undefined, true)}>
                         {txTemplate(taskLabel(t, all))}
                       </span>
                     )}

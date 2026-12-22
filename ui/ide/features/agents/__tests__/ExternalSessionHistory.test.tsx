@@ -95,7 +95,7 @@ it("shows folder headers with the full path as title, client labels and age", as
   expect(await screen.findByText("Project row")).toBeVisible();
   const headers = screen.getAllByRole("heading", { level: 4 });
   expect(headers.map((header) => header.textContent)).toEqual(["app", "other", "Other"]);
-  expect(headers[0]).toHaveAttribute("title", "/work/app");
+  expect(headers[0]).toHaveAttribute("data-tooltip", "/work/app");
   expect(screen.getByText("Claude Code · CLI · 1h")).toBeVisible();
   expect(screen.getByText("Codex · Desktop · now")).toBeVisible();
   expect(screen.getByText("Codex · CLI · now")).toBeVisible();

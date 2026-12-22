@@ -1,7 +1,14 @@
 # Always Awake
 
-Keeps the Windows host awake during selected schedules, either continuously or while OmniTerm
-terminal work is active.
+Keeps the Windows host awake: always, while a terminal or a chat is working, or during a
+schedule. Only the schedule mode has a deadline. The dialog edits a draft; only Save applies it:
+
+- `enabled` is the overall switch. Off keeps the rest of the configuration.
+- `alwaysAwake` ignores the mode and the deadline.
+- `allowScreenSleep` (on by default, also for state saved by older versions) leaves
+  `ES_DISPLAY_REQUIRED` out of the request, and the mouse jiggle too, as that would keep the screen on.
+
+Working chats come from `AgentManager::working_count` of every open project.
 
 Always Awake is built into OmniTerm (no Node sidecar). It is listed as the built-in plugin
 `omniterm.always-awake` in the Plugins dialog, on by default; the state is kept in the app settings
@@ -10,7 +17,7 @@ UI, while the saved schedule is kept for when it is switched back on.
 
 The UI lives in this directory and the native implementation in `src-tauri/src/always_awake/`:
 
-- `ui/features/always-awake/` contains the Activity Bar modal, the schedule rules, and the renderer bridge.
+- `ui/features/always-awake/` contains the dialog, the schedule rules, and the renderer bridge.
 - `src-tauri/src/always_awake/` contains persisted scheduling (`always_awake.rs`), the rules it applies
   (`awake_schedule.rs`), and the Win32 shims for sleep prevention and mouse jiggle (`native.rs`).
 
@@ -31,7 +38,7 @@ drops a dead process's execution state regardless. A saved schedule *is* restore
 that is deliberate, so a deadline survives a restart — and the panel shows ON when it is. The panel
 offers three schedules, all saved as one `expiresAtMs`: a number of hours from the moment of saving
 (10 by default, at most 168), the rest of today, or a custom date and time (08:00 tomorrow by
-default). A stored deadline reopens as Today when it is exactly the end of today, else as Custom.
+default). A stored deadline still ahead reopens as Today when it is exactly the end of today, else as Custom.
 
 Nothing here runs while the feature is off. The Activity Bar icon appears only once
 `always_awake_info` says it is on, and the native poller is spawned by the first `get_state` call

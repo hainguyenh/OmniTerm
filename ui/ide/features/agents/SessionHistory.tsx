@@ -3,7 +3,7 @@ import type { AgentTask, ExternalSession } from "@/bindings";
 import { executeAction } from "@/platform/actions";
 import { useTx } from "@/platform/i18n";
 import { basename } from "@/platform/project";
-import { Icon, IconButton, SearchField, Spinner, T, Tabs, Toggle } from "@/ui";
+import { Icon, IconButton, SearchField, Spinner, T, Tabs, Toggle, tooltipAttrs } from "@/ui";
 import { age, providerIcon } from "./model";
 import { isBoundProfile, matchesNamedProfile, verifiedDefaultProfile } from "./profileIdentity";
 import { confirm } from "@/workbench/messages";
@@ -224,7 +224,7 @@ export function SessionHistory({ root, members, profileBindingKey }: {
           return (
           <div key={path} role="group" aria-label={path}>
             <h3 className={`${styles.heading} ${styles.line}`}>
-              <button type="button" className={styles.folder} title={path} aria-expanded={open}
+              <button type="button" className={styles.folder} {...tooltipAttrs(path, undefined, true)} aria-expanded={open}
                 aria-controls={listId} onClick={() => setToggled((map) => new Map(map).set(path, !open))}>
                 <Icon name={open ? "chevron-down" : "chevron-right"} size={14} />
                 <Icon name="folder" size={14} />
@@ -239,14 +239,14 @@ export function SessionHistory({ root, members, profileBindingKey }: {
             <div id={listId} hidden={!open}>
             {open && rows.map(({ task, session, lastUsed, key }) => session ? (
               <div className={styles.line} key={key}>
-              <button type="button" className={styles.row} title={session.title}
+              <button type="button" className={styles.row} {...tooltipAttrs(session.title, undefined, true)}
                 disabled={importing !== null} aria-busy={importing === session.sessionId || undefined}
                 onClick={() => void importSession(session)}>
                 {importing === session.sessionId ? <Spinner size={14} /> : <Icon name={providerIcon(session.provider)} size={14} />}
                 <span className={styles.title}>{session.title || tx("Untitled session")}</span>
-                <span className={styles.unknown} title={tx("Run in a terminal; opening it continues the conversation here")}><T>Terminal</T></span>
+                <span className={styles.unknown} {...tooltipAttrs(tx("Run in a terminal; opening it continues the conversation here"), undefined, true)}><T>Terminal</T></span>
                 <span className={styles.detail}>{names.get(session.provider) ?? session.provider}</span>
-                <span className={styles.age} title={lastUsed ? new Date(lastUsed).toLocaleString() : undefined}>
+                <span className={styles.age} {...tooltipAttrs(lastUsed ? new Date(lastUsed).toLocaleString() : undefined, undefined, true)}>
                   {lastUsed ? age(lastUsed) : "—"}
                 </span>
               </button>
@@ -256,12 +256,12 @@ export function SessionHistory({ root, members, profileBindingKey }: {
               </div>
             ) : (
               <div className={styles.line} key={key}>
-                <button type="button" className={styles.row} title={task.title} onClick={() => openTask(task.id)}>
+                <button type="button" className={styles.row} {...tooltipAttrs(task.title, undefined, true)} onClick={() => openTask(task.id)}>
                   <Icon name={providerIcon(task.provider)} size={14} />
                   <span className={styles.title}>{task.title || tx("Untitled session")}</span>
                   {!verifiedDefaultProfile(task) && !isBoundProfile(task) && <span className={styles.unknown}><T>Unknown profile</T></span>}
                   <span className={styles.detail}>{names.get(task.provider) ?? task.provider}</span>
-                  <span className={styles.age} title={lastUsed ? new Date(lastUsed).toLocaleString() : undefined}>
+                  <span className={styles.age} {...tooltipAttrs(lastUsed ? new Date(lastUsed).toLocaleString() : undefined, undefined, true)}>
                     {lastUsed ? age(lastUsed) : "—"}
                   </span>
                 </button>

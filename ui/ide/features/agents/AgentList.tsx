@@ -11,7 +11,7 @@ import { isCancelled, nextRequestId } from "@/platform/ipc";
 import { tx, useTxTemplate } from "@/platform/i18n";
 import { openExternalUrl } from "@/platform/openUrl";
 import clsx from "clsx";
-import { Button, Icon, IconButton, Input, List, ProgressBar, SearchField, Select, Spinner, T } from "@/ui";
+import { Button, Icon, IconButton, Input, List, ProgressBar, SearchField, Select, Spinner, T, tooltipAttrs } from "@/ui";
 import { useSettingsForm } from "@/workbench/contributions";
 import { confirm } from "@/workbench/messages";
 import { providerIcon } from "./model";
@@ -582,7 +582,7 @@ function ProviderSettings({
       <Section title="Launch">
         <div className={styles.form}>
           <Row label={<T>Command</T>}>
-            <code className={styles.launch} title={launch}>
+            <code className={styles.launch} {...tooltipAttrs(launch, undefined, true)}>
               {launch}
             </code>
           </Row>
@@ -691,7 +691,7 @@ function ExternalLink({ url, label }: { url: string; label: string }) {
   // Links come from the registry: web pages only.
   if (!/^https?:\/\//i.test(url)) return null;
   return (
-    <button type="button" className={styles.link} title={url} onClick={() => void openExternalUrl(url)}>
+    <button type="button" className={styles.link} {...tooltipAttrs(url, undefined, true)} onClick={() => void openExternalUrl(url)}>
       <T>{label}</T>
     </button>
   );

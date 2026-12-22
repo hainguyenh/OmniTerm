@@ -5,6 +5,7 @@ import { registerEditorContribution, useEditorRegistry, type EditorDocContext } 
 import { commands, isTauri } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
 import { setFileDecorations, type FileDecoration } from "@/workbench/contributions";
+import { setTooltip } from "@/ui/Tooltip";
 import styles from "./decorations.module.css";
 
 const snapshots = new Map<string, DecorationSet[]>();
@@ -73,7 +74,7 @@ class AfterText extends WidgetType {
     const span = document.createElement("span");
     span.className = `${styles.after} ${this.style}`;
     span.textContent = this.text;
-    if (this.hover) span.title = this.hover;
+    if (this.hover) setTooltip(span, this.hover, true);
     return span;
   }
 }

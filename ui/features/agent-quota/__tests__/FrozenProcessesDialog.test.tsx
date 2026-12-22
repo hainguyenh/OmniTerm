@@ -226,7 +226,7 @@ describe('FrozenProcessesDialog', () => {
     render(<FrozenProcessesDialog />)
     await screen.findByText('claude.exe')
 
-    const resumeBtn = screen.getByTitle('Thaw this process')
+    const resumeBtn = screen.getByRole('button', { name: 'Resume' })
     await clickAndSettle(resumeBtn)
 
     expect(mockResumePid).toHaveBeenCalledWith('s1', 101)
@@ -245,7 +245,7 @@ describe('FrozenProcessesDialog', () => {
     }))
     render(<StrictMode><FrozenProcessesDialog /></StrictMode>)
     await screen.findByText('claude.exe')
-    fireEvent.click(screen.getByTitle('Thaw this process'))
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
     // A still-pending update makes React run any state updater during the next
     // render, where Strict Mode runs it twice.
     await act(async () => {

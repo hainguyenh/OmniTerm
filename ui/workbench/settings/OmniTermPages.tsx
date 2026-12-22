@@ -6,7 +6,9 @@ import { parseQuotaConfig } from '../../features/agent-quota/quotaConfig'
 import { registerQuotaCommands, updateQuota } from '../../features/agent-quota/quotaStore'
 import AlwaysAwakeModal from '../../features/always-awake/AlwaysAwakeModal'
 import { formatDeadline } from '../../features/always-awake/awakeSchedule'
+import { WEB_ACCESS_FEATURE_ID, WEB_ACCESS_PAGE_ID, webAccessAPI } from '../../features/web-access/webAccessAPI'
 import { appLogo } from '../../assets/appLogo'
+import { Button } from '../../ide/ui'
 import { selectPage } from '../../ide/features/settings/model/staging'
 import { useSettingsPages } from '../../ide/workbench/contributions'
 import CustomArtSettings from '../../components/CustomArtSettings'
@@ -135,10 +137,17 @@ export function EditorShortcutsPage() {
   )
 }
 
+/** Web Access cannot start without a sign-in. An unreadable status is left to the switch to report. */
+const needsSetup = (pluginId: string): Promise<boolean> =>
+  pluginId === WEB_ACCESS_FEATURE_ID
+    ? webAccessAPI.status().then((status) => !status.configured, () => false)
+    : Promise.resolve(false)
+
 /** The settings page of each bundled plugin that has one (shown as its card's Configure link). */
 const PLUGIN_SETTINGS_PAGES: Readonly<Record<string, string>> = {
   'omniterm.agent-quota': OMNITERM_SETTINGS_PAGES.agentQuota,
   'omniterm.always-awake': OMNITERM_SETTINGS_PAGES.alwaysAwake,
+  [WEB_ACCESS_FEATURE_ID]: WEB_ACCESS_PAGE_ID,
 }
 
 /**
@@ -165,6 +174,7 @@ export function BuiltinPluginsPage({
         showAlert={showAlert}
         showConfirm={showConfirm}
         configureAction={configureAction}
+        needsSetup={needsSetup}
         onlyPluginId={onlyPluginId}
       />
       {host}
@@ -219,7 +229,11 @@ export function AlwaysAwakePage() {
   const summary = !status.supported
     ? 'Not supported on this system.'
     : status.enabled
-      ? `On (${status.mode === 'always' ? 'always' : 'only while sessions are active'}) until ${formatDeadline(status.expiresAtMs)}.`
+      ? status.alwaysAwake
+        ? 'On, always awake.'
+        : status.mode === 'always'
+          ? `On until ${formatDeadline(status.expiresAtMs)}.`
+          : 'On, only while terminals or chats are active.'
       : 'Off. The computer may sleep as usual.'
   return (
     <div className="p-4 flex flex-col gap-3">
@@ -228,13 +242,7 @@ export function AlwaysAwakePage() {
       </p>
       <div className="flex items-center justify-between gap-3 rounded-xl border border-theme-border/60 bg-theme-bg/30 p-4">
         <span className="text-xs text-theme-fg">{summary}</span>
-        <button
-          type="button"
-          onClick={() => setEditing(true)}
-          className="px-3 py-1 text-[11px] text-theme-fg bg-theme-bg border border-theme-border rounded-lg hover:text-theme-accent transition-colors"
-        >
-          Configure…
-        </button>
+        <Button onClick={() => setEditing(true)}>Configure…</Button>
       </div>
       {status.error && (
         <p className="flex items-center gap-1.5 text-[11px] text-theme-error"><AlertTriangle className="w-3 h-3" />{status.error}</p>

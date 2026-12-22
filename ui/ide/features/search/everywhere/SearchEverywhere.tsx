@@ -28,6 +28,7 @@ import {
   rowSelectionMode,
   type RowSelection,
   type MenuItem,
+  tooltipAttrs,
   T,
 } from "@/ui";
 import { useFileDecoration } from "@/workbench/contributions";
@@ -587,7 +588,7 @@ function SearchEverywhereDialog() {
             type="button"
             className={styles.magnifier}
             aria-label={tx("Search history")}
-            title={tx`Search history (${formatBinding("Alt+Up")} / ${formatBinding("Alt+Down")})`}
+            {...tooltipAttrs(tx`Search history (${formatBinding("Alt+Up")} / ${formatBinding("Alt+Down")})`, undefined, true)}
             onMouseDown={(e) => e.preventDefault()}
             onClick={(e) => openHistory(e.currentTarget)}
           >

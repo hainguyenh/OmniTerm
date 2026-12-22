@@ -7,6 +7,7 @@ import { useThemeDraft } from './themeRemix/useThemeDraft'
 import { AppColorFields, LayoutFields, TerminalColorFields } from './themeRemix/ThemeEditorFields'
 import ThemePreview from './themeRemix/ThemePreview'
 import ConfirmDialog from './ConfirmDialog'
+import { Tooltip } from './Tooltip'
 
 /** Preview modes: one at full width, or both side by side for comparing a colour across them. */
 type PreviewMode = ThemeMode | 'both'
@@ -261,7 +262,9 @@ export const ThemeRemixModal: React.FC<ThemeRemixModalProps> = ({
                       <span className="flex items-center gap-1 truncate text-xs font-semibold">
                         {t.name}
                         {t.id === appSettings.themeId && (
-                          <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: 'var(--theme-success)' }} title="Active theme" />
+                          <Tooltip content="Active theme" placement="top">
+                            <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: 'var(--theme-success)' }} />
+                          </Tooltip>
                         )}
                       </span>
                       <span className="block text-[10px] text-theme-dim">{isCustom(t) ? 'Custom' : 'Built-in'}</span>

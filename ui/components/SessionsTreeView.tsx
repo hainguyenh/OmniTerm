@@ -13,6 +13,7 @@ import { workspaceMenuItems } from '../workbench/titlebar/workspaceMenu'
 import { claudeProfilesForMenu, refreshClaudeProfiles } from '../utils/useClaudeProfiles'
 import { projectStartMenuItems } from '../workbench/sessions/sessionRowMenu'
 import { useTerminalDock } from '../workbench/terminalDock/terminalDockStore'
+import { SessionChatRow } from './SessionChatRow'
 import { SessionLiveRow } from './SessionLiveRow'
 import { Tooltip } from './Tooltip'
 
@@ -51,7 +52,9 @@ function StoredRow({ node, session, onResume, indent }: { node: SessionNode; ses
       {interrupted
         ? <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 text-theme-warning" aria-label="Interrupted" />
         : <Bookmark className="w-3.5 h-3.5 flex-shrink-0 text-theme-accent" aria-label="Bookmarked" />}
-      <span className="truncate flex-1" title={node.name}>{sessionDisplayName(node.name)}</span>
+      <Tooltip content={node.name} placement="top">
+        <span className="truncate flex-1">{sessionDisplayName(node.name)}</span>
+      </Tooltip>
       <span className="text-[10px]">{interrupted ? 'interrupted' : 'bookmark'}</span>
       {command && (
         <Tooltip content="Resume" placement="bottom">
@@ -102,30 +105,34 @@ function SessionGroupView({ group, nested, ...rows }: RowsProps & { group: Sessi
         >
           <Chevron collapsed={collapsed} />
           <Folder className={`w-3.5 h-3.5 flex-shrink-0 ${group.sessions.length > 0 ? 'text-theme-accent' : 'text-theme-dim'}`} />
-          <span className="truncate flex-1" title={group.cwd ?? group.label}>{group.label}</span>
+          <Tooltip content={group.cwd ?? group.label} placement="top">
+            <span className="truncate flex-1">{group.label}</span>
+          </Tooltip>
           <span className={`text-[10px] text-theme-dim${project ? ' group-hover/project:invisible' : ''}`}>{group.sessions.length}</span>
         </button>
         {project && onStart && (
-          <button
-            type="button"
-            aria-label={`Open terminal in ${group.label}`}
-            title="Open a terminal here"
-            onClick={() => onStart(project, null)}
-            className={`${iconButton} absolute right-6 top-0.5 invisible group-hover/project:visible focus:visible`}
-          >
-            <Terminal className="w-3 h-3" />
-          </button>
+          <Tooltip content="Open a terminal here" placement="bottom">
+            <button
+              type="button"
+              aria-label={`Open terminal in ${group.label}`}
+              onClick={() => onStart(project, null)}
+              className={`${iconButton} absolute right-6 top-0.5 invisible group-hover/project:visible focus:visible`}
+            >
+              <Terminal className="w-3 h-3" />
+            </button>
+          </Tooltip>
         )}
         {project && (
-          <button
-            type="button"
-            aria-label={`New session in ${group.label}`}
-            title="New terminal or agent in this folder"
-            onClick={(event) => openStartMenu(event)}
-            className={`${iconButton} absolute right-1 top-0.5 invisible group-hover/project:visible focus:visible`}
-          >
-            <Plus className="w-3 h-3" />
-          </button>
+          <Tooltip content="New terminal or agent in this folder" placement="bottom">
+            <button
+              type="button"
+              aria-label={`New session in ${group.label}`}
+              onClick={(event) => openStartMenu(event)}
+              className={`${iconButton} absolute right-1 top-0.5 invisible group-hover/project:visible focus:visible`}
+            >
+              <Plus className="w-3 h-3" />
+            </button>
+          </Tooltip>
         )}
       </div>
       {!collapsed && group.sessions.length > 0 && (
@@ -134,6 +141,17 @@ function SessionGroupView({ group, nested, ...rows }: RowsProps & { group: Sessi
             if (session.stored) {
               const entry = stored.find(item => item.id === session.stored?.id)
               return entry ? <StoredRow key={session.id} node={session} session={entry} onResume={onResume} indent={indent} /> : null
+            }
+            if (session.chat) {
+              return (
+                <SessionChatRow
+                  key={session.id}
+                  session={session}
+                  taskId={session.chat.taskId}
+                  indent={indent}
+                  highlight={highlightAgents}
+                />
+              )
             }
             return (
               <SessionLiveRow
@@ -176,7 +194,9 @@ export function SessionSectionView({ section, titled, ...rows }: RowsProps & { s
         className={`${headerButton} px-1 font-semibold`}>
         <Chevron collapsed={collapsed} />
         <Layers className="w-3.5 h-3.5 flex-shrink-0 text-theme-dim" />
-        <span className="truncate flex-1" title={section.label}>{section.label}</span>
+        <Tooltip content={section.label} placement="top">
+          <span className="truncate flex-1">{section.label}</span>
+        </Tooltip>
         <span className="text-[10px] font-normal text-theme-dim">{count}</span>
       </button>
       {!collapsed && section.groups.map(group => <SessionGroupView key={group.key} group={group} nested {...rows} workspaceId={section.workspaceId ?? rows.workspaceId} />)}

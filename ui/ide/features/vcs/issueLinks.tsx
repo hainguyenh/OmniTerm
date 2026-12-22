@@ -1,6 +1,7 @@
 /** Settings › Version Control › Issue Navigation: issue ids in commit messages become links. */
 import type { ReactNode } from "react";
 import { isTauri } from "@/platform/ipc";
+import { tooltipAttrs } from "@/ui";
 import { useWorkflowSettings, type IssueLinkValid } from "@/platform/workflowSettings";
 import styles from "./GitLog.module.css";
 
@@ -60,7 +61,7 @@ export function IssueText({ text }: { text: string }): ReactNode {
         key={i}
         href={seg.url}
         className={styles.issueLink}
-        title={seg.url}
+        {...tooltipAttrs(seg.url, undefined, true)}
         onClick={(e) => {
           e.preventDefault();
           void openUrl(seg.url).catch(() => undefined);

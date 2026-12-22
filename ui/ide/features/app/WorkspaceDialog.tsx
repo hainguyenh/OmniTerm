@@ -6,7 +6,7 @@ import { confirmProjectTrust } from "@/platform/projectTrust";
 import { basename, dirname, useProject } from "@/platform/project";
 import { isRemoteWindow } from "@/platform/remote";
 import { tx } from "@/platform/i18n";
-import { Button, Checkbox, Dialog, Icon, IconButton, Input, T } from "@/ui";
+import { Button, Checkbox, Dialog, Icon, IconButton, Input, T, tooltipAttrs } from "@/ui";
 import { openProjectWithPolicy } from "./windows";
 import styles from "./WorkspaceDialog.module.css";
 
@@ -171,7 +171,7 @@ function WorkspaceDialog({ mode, onClose }: { mode: "create" | "manage"; onClose
                     disabled={linked}
                     aria-label={candidate.relative_path}
                     label={
-                      <span className={styles.candidate} title={candidate.path}>
+                      <span className={styles.candidate} {...tooltipAttrs(candidate.path, undefined, true)}>
                         <span>{candidate.relative_path}</span>
                         <span className={styles.hint}>{linked ? <T>Already linked</T> : basename(candidate.root)}</span>
                       </span>
@@ -263,7 +263,7 @@ function WorkspaceDialog({ mode, onClose }: { mode: "create" | "manage"; onClose
               <Icon name="folder" size={16} />
               <div className={styles.path}>
                 <strong>{basename(root)}</strong>
-                <span title={root}>{root}</span>
+                <span {...tooltipAttrs(root, undefined, true)}>{root}</span>
               </div>
               <IconButton
                 icon="close"

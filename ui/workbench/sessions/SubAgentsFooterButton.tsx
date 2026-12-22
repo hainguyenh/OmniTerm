@@ -7,6 +7,7 @@ import { ClaudeSessionPopover } from '../ClaudeSessionPopover'
 import { runningCount } from '../claudeSessionFormat'
 import { SubAgentTranscriptDialog } from '../SubAgentTranscriptDialog'
 import { useClaudeSessionStats } from '../useClaudeSessionStats'
+import { tooltipAttrs } from '../../ide/ui/Tooltip'
 
 /**
  * The pane footer's sub-agents button, just after the quota and context bars: it shows how many
@@ -32,7 +33,7 @@ export function SubAgentsFooterButton({ sessionId }: { sessionId: string }) {
       <button
         ref={anchor}
         type="button"
-        title={title}
+        {...tooltipAttrs(title, undefined, true)}
         aria-label={title}
         aria-haspopup="dialog"
         aria-expanded={open}

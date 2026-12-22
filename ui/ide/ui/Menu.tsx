@@ -18,6 +18,7 @@ import { useContextKeys } from "@/platform/context";
 import { shortcutLabel } from "@/platform/keymap";
 import { Icon, type IconName } from "./icons";
 import { Popup, type PopupAnchor } from "./Popup";
+import { tooltipAttrs } from "./Tooltip";
 import type { Placement } from "@floating-ui/react-dom";
 import styles from "./Menu.module.css";
 import { tx } from "@/platform/i18n";
@@ -387,7 +388,7 @@ export function MenuList({
               <span className={styles.icon} data-menu-icon={!r.checked && r.icon ? "" : undefined}>
                 {r.checked ? <Icon name="check" size={13} /> : r.icon ? <Icon name={r.icon} size={14} /> : null}
               </span>
-              <span className={styles.label} title={r.label}>
+              <span className={styles.label} {...tooltipAttrs(r.label, undefined, true)}>
                 {r.label}
               </span>
               {r.shortcut && <span className={styles.shortcut}>{r.shortcut}</span>}

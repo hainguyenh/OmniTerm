@@ -42,6 +42,7 @@ import {
   type MenuItem,
   type TabItem,
   type TreeHandle,
+  tooltipAttrs,
   T,
 } from "@/ui";
 import { editorService, maybeEditorService, type EditorInput, useMenuSlotItems } from "@/workbench/contributions";
@@ -884,7 +885,7 @@ export function ChangesTree({ mode }: { mode: "commit" | "local" | "dialog" }) {
                     n.type === "group" && n.changelist && !n.active && styles.inactiveList,
                   )}
                   style={n.type === "file" && n.kind ? { color: KIND_COLOR[n.kind] } : undefined}
-                  title={n.type === "file" && n.kind ? tx(KIND_LABEL[n.kind]) : undefined}
+                  {...tooltipAttrs(n.type === "file" && n.kind ? tx(KIND_LABEL[n.kind]) : undefined, undefined, true)}
                 >
                   {nodeText(n)}
                 </span>
@@ -945,7 +946,7 @@ export function ChangesTree({ mode }: { mode: "commit" | "local" | "dialog" }) {
                   {label}
                   {n.type === "group" && <span className={styles.detail}>{fileCount(n.files.length)}</span>}
                   {!staging && n.type === "file" && n.files[0] && isPartiallyStaged(n.files[0]) && (
-                    <span className={styles.partial} title={tx("Partially staged: only staged hunks are committed")}>
+                    <span className={styles.partial} {...tooltipAttrs(tx("Partially staged: only staged hunks are committed"), undefined, true)}>
                       <T>partial</T>
                     </span>
                   )}
@@ -1112,7 +1113,7 @@ export function CommitMessageField({ included, runner }: { included: number; run
         <CommitMessageActions />
         <span className={styles.grow} />
         {tooLong && (
-          <span className={clsx(styles.lineLen, styles.lineLenWarn)} title={tx("Subject line length")}>
+          <span className={clsx(styles.lineLen, styles.lineLenWarn)} {...tooltipAttrs(tx("Subject line length"), undefined, true)}>
             {first.length}/{cfg.subjectLimit}
           </span>
         )}
@@ -1359,7 +1360,7 @@ export function StashesPanel() {
         renderItem={(s) => {
           const { branch, text } = stashLabel(s.message);
           return (
-            <span className={styles.stashRow} title={`stash@{${s.index}}: ${s.message}`}>
+            <span className={styles.stashRow} {...tooltipAttrs(`stash@{${s.index}}: ${s.message}`, undefined, true)}>
               <span className={styles.stashMessage}>
                 {repos.length > 1 && s.repo ? `${repoName(s.repo)} · ` : ""}
                 {text}

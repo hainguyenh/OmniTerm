@@ -8,7 +8,7 @@ import { EditorView, GutterMarker, ViewPlugin, gutter, type ViewUpdate } from "@
 import type { EditorDocContext } from "@/editor/api";
 import { executeAction } from "@/platform/actions";
 import { useProject } from "@/platform/project";
-import { gutterIconMarkup, showContextMenu, type MenuItem } from "@/ui";
+import { gutterIconMarkup, setTooltip, showContextMenu, type MenuItem } from "@/ui";
 import {
   fileTargets,
   COMPOSE_SCAN_LIMIT,
@@ -88,8 +88,9 @@ class Marker extends GutterMarker {
     const el = document.createElement("button");
     el.type = "button";
     el.className = styles.marker ?? "";
-    el.title = targetTitle(this.target, this.path);
-    el.setAttribute("aria-label", el.title);
+    const title = targetTitle(this.target, this.path);
+    setTooltip(el, title, true);
+    el.setAttribute("aria-label", title);
     el.innerHTML = gutterIconMarkup(this.target.kind === "composeAll" ? "gutter-run-all" : "gutter-run") ?? "";
     el.onclick = (event) => {
       event.preventDefault();

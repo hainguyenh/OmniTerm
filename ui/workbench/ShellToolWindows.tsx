@@ -1,5 +1,6 @@
 import SessionsPanel, { type SessionsPanelChrome } from '../components/SessionsPanel'
 import { IconButton } from '../ide/ui'
+import { tooltipAttrs } from '../ide/ui/Tooltip'
 import { isAllScope, useSelectedWorkspace, useWorkspaceStore } from '../platform/workspaceStore'
 
 import { FOCUSED_TERMINAL_HINT, toggleQuickStart } from './sessions/focusedTerminal'
@@ -34,7 +35,7 @@ export function SessionsHeaderActions() {
   return (
     <>
       {label && (
-        <span className="truncate max-w-[12ch] px-1 text-[11px] opacity-60" title={`Sessions of ${label}`} data-testid="sessions-workspace-label">
+        <span className="truncate max-w-[12ch] px-1 text-[11px] opacity-60" {...tooltipAttrs(`Sessions of ${label}`, undefined, true)} data-testid="sessions-workspace-label">
           {label}
         </span>
       )}

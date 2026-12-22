@@ -9,6 +9,16 @@ fn stored(enabled: bool, mode: AwakeMode, expires_at_ms: i64) -> StoredState {
         enabled,
         mode,
         expires_at_ms,
+        ..StoredState::default()
+    }
+}
+
+/// Only Windows is supported: elsewhere nothing is ever asked of the machine.
+fn on_windows(request: SleepRequest) -> SleepRequest {
+    if cfg!(windows) {
+        request
+    } else {
+        SleepRequest::None
     }
 }
 
@@ -35,28 +45,57 @@ fn table() -> ProcTable {
 #[test]
 fn active_only_waits_for_activity() {
     let state = stored(true, AwakeMode::ActiveOnly, 100);
-    assert!(!should_keep_awake(&state, 0));
-    assert_eq!(should_keep_awake(&state, 1), cfg!(windows));
+    assert_eq!(wanted_request(&state, 0), SleepRequest::None);
+    assert_eq!(wanted_request(&state, 1), on_windows(SleepRequest::System));
 }
 
 #[test]
 fn always_mode_does_not_require_a_session() {
     assert_eq!(
-        should_keep_awake(&stored(true, AwakeMode::Always, 100), 0),
-        cfg!(windows)
+        wanted_request(&stored(true, AwakeMode::Always, 100), 0),
+        on_windows(SleepRequest::System)
     );
 }
 
 #[test]
+fn always_awake_ignores_the_mode_and_the_deadline() {
+    let state = StoredState {
+        always_awake: true,
+        ..stored(true, AwakeMode::ActiveOnly, 100)
+    };
+    assert_eq!(wanted_request(&state, 0), on_windows(SleepRequest::System));
+    assert!(!is_expired(&state, 101));
+}
+
+#[test]
+fn the_screen_stays_on_only_when_it_may_not_sleep() {
+    let state = StoredState {
+        allow_screen_sleep: false,
+        ..stored(true, AwakeMode::Always, 100)
+    };
+    assert_eq!(
+        wanted_request(&state, 0),
+        on_windows(SleepRequest::SystemAndScreen)
+    );
+}
+
+#[test]
+fn a_schedule_saved_by_an_older_version_still_loads() {
+    let text = r#"{"enabled":true,"mode":"always","expires_at_ms":100}"#;
+    let state: StoredState = serde_json::from_str(text).expect("an older file");
+    assert_eq!(state, stored(true, AwakeMode::Always, 100));
+    assert!(state.allow_screen_sleep && !state.always_awake);
+}
+
+#[test]
 fn a_disabled_schedule_never_keeps_the_machine_awake() {
-    assert!(!should_keep_awake(
-        &stored(false, AwakeMode::Always, 100),
-        5
-    ));
-    assert!(!should_keep_awake(
-        &stored(false, AwakeMode::ActiveOnly, 100),
-        5
-    ));
+    for mode in [AwakeMode::Always, AwakeMode::ActiveOnly] {
+        let state = StoredState {
+            always_awake: true,
+            ..stored(false, mode, 100)
+        };
+        assert_eq!(wanted_request(&state, 5), SleepRequest::None);
+    }
 }
 
 #[test]
@@ -65,6 +104,14 @@ fn expiry_is_inclusive() {
     assert!(!is_expired(&state, 99));
     assert!(is_expired(&state, 100));
     assert!(is_expired(&state, 101));
+}
+
+#[test]
+fn only_the_schedule_mode_has_a_deadline() {
+    assert!(!is_expired(
+        &stored(true, AwakeMode::ActiveOnly, 100),
+        i64::MAX
+    ));
 }
 
 #[test]

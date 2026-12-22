@@ -9,6 +9,7 @@
 import { completionStatus } from "@codemirror/autocomplete";
 import { EditorSelection, StateEffect, StateField, type EditorState, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, type ViewUpdate } from "@codemirror/view";
+import { setTooltip } from "@/ui/Tooltip";
 import { registerActions, type Action } from "@/platform/actions";
 import { setContext } from "@/platform/context";
 import { editorPrefs } from "@/platform/editorSettings";
@@ -120,7 +121,7 @@ class GhostWidget extends WidgetType {
     const el = document.createElement("span");
     el.className = "cm-inline-ghost";
     el.textContent = this.text;
-    if (this.label) el.title = `Suggestion ${this.label}`;
+    if (this.label) setTooltip(el, `Suggestion ${this.label}`, true);
     el.setAttribute("aria-hidden", "true");
     return el;
   }

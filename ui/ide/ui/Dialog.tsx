@@ -367,7 +367,8 @@ function DialogInner({
     )
       return;
     const el = ref.current;
-    if (!el) return;
+    // A dialog opened from this one is a portal: its React events bubble here too.
+    if (!el?.contains(e.target as Element)) return;
     e.preventDefault();
     const start = { x: e.clientX - offset.x, y: e.clientY - offset.y };
     const rect = el.getBoundingClientRect();

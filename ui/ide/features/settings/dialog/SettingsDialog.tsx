@@ -4,7 +4,7 @@
  *
  * `SettingsLayout` renders inside `SettingsDialog`, the in-app modal over the workbench.
  */
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type RefObject } from "react";
 import clsx from "clsx";
 import { useProject } from "@/platform/project";
 import { SettingsFormContext, useSettingsPages, type SettingsPageContribution } from "@/workbench/contributions";
@@ -204,6 +204,7 @@ function useSettingsTitle(): string {
 }
 
 function SettingsDialogInner() {
+  const treeRef = useRef<SettingsTreeHandle>(null);
   return (
     <Dialog
       open
@@ -211,20 +212,24 @@ function SettingsDialogInner() {
       title={useSettingsTitle()}
       width={980}
       className={styles.dialog}
-      footerStart={<SettingsStatus />}
+      footerStart={
+        <>
+          <NavigationTools treeRef={treeRef} />
+          <SettingsStatus />
+        </>
+      }
       buttons={useSettingsButtons()}
     >
-      <SettingsLayout />
+      <SettingsLayout treeRef={treeRef} />
     </Dialog>
   );
 }
 
-/** Page tree + current page; reads the shared settings staging store. */
-function SettingsLayout() {
+/** The page tree, and the part of it the list shows. */
+function usePageTree() {
   const pages = useSettingsPages((s) => s.pages);
-  const { pageId, query, staged, stagedSecrets, stagedExternal, saving, pagesLoading } = useSettingsDialog();
-  const treeRef = useRef<SettingsTreeHandle>(null);
-
+  const pageId = useSettingsDialog((s) => s.pageId);
+  const query = useSettingsDialog((s) => s.query);
   const fullTree = useMemo(() => buildPageTree(pages.values()), [pages]);
   // OmniTerm: the simple view lists the everyday pages; a search still looks through all of them.
   const simple = useSimpleView((v) => v.simple) && hasSimpleView();
@@ -233,6 +238,79 @@ function SettingsLayout() {
     () => (narrowed ? simplePageTree(fullTree, pageId ?? undefined) : fullTree),
     [fullTree, narrowed, pageId],
   );
+  return { fullTree, tree, simple, query, pageId };
+}
+
+/** Search and list options for the page tree; in the footer, so that the tree gets the height. */
+function NavigationTools({ treeRef }: { treeRef: RefObject<SettingsTreeHandle | null> }) {
+  const { fullTree, tree, simple, query, pageId } = usePageTree();
+  const onQuery = (q: string) => {
+    setQuery(q);
+    const next = flatten(filterPageTree(q.trim() ? fullTree : tree, q, pageLabels));
+    const all = flatten(tree);
+    const current = all.find((n) => n.key === pageId) ?? all.find((n) => n.page);
+    if (q && current && !next.some((n) => n.key === current.key && n.matched)) {
+      const first = firstPage(next);
+      if (first) selectPage(first);
+    }
+  };
+
+  return (
+    <>
+      <SearchField
+        data-autofocus
+        className={styles.search}
+        value={query}
+        onChange={onQuery}
+        placeholder={tx("Search settings")}
+        aria-label="Search settings"
+        onKeyDown={(e) => {
+          // IDEA: Esc clears the filter before it closes the dialog; ↑/↓ move through the pages, focus stays here.
+          if (e.key === "Escape" && query) {
+            e.preventDefault();
+            e.stopPropagation();
+            onQuery("");
+          } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.altKey && !e.metaKey && !e.ctrlKey) {
+            e.preventDefault();
+            treeRef.current?.moveSelection(e.key === "ArrowDown" ? 1 : -1);
+          }
+        }}
+      />
+      <div className={styles.treeTools}>
+        {/* A search shows every match, so there is nothing to open or close. */}
+        <span className={styles.treeButtons}>
+          <IconButton
+            icon="expand-all"
+            title="Expand All"
+            size="small"
+            disabled={!!query.trim()}
+            onClick={() => treeRef.current?.setAllOpen(true)}
+          />
+          <IconButton
+            icon="collapse-all"
+            title="Collapse All"
+            size="small"
+            disabled={!!query.trim()}
+            onClick={() => treeRef.current?.setAllOpen(false)}
+          />
+        </span>
+        {hasSimpleView() && (
+          <Checkbox
+            className={styles.simple}
+            checked={!simple}
+            onChange={(showAll) => setSimpleView(!showAll)}
+            label="Show advanced settings"
+          />
+        )}
+      </div>
+    </>
+  );
+}
+
+/** Page tree + current page; reads the shared settings staging store. */
+function SettingsLayout({ treeRef }: { treeRef: RefObject<SettingsTreeHandle | null> }) {
+  const { staged, stagedSecrets, stagedExternal, saving, pagesLoading } = useSettingsDialog();
+  const { tree, query, pageId } = usePageTree();
   const filtered = useMemo(() => filterPageTree(tree, query, pageLabels), [tree, query]);
   const all = useMemo(() => flatten(tree), [tree]);
 
@@ -262,15 +340,6 @@ function SettingsLayout() {
     forward: nav.index < nav.stack.length - 1 ? () => go(nav.index + 1) : undefined,
   };
 
-  const onQuery = (q: string) => {
-    setQuery(q);
-    const next = flatten(filterPageTree(q.trim() ? fullTree : tree, q, pageLabels));
-    if (q && current && !next.some((n) => n.key === current.key && n.matched)) {
-      const first = firstPage(next);
-      if (first) selectPage(first);
-    }
-  };
-
   if (pagesLoading) {
     return (
       <div className={styles.layout}>
@@ -284,33 +353,6 @@ function SettingsLayout() {
   return (
     <SplitGroup id="settings" orientation="horizontal" storageKey="omniterm.settings.layout" className={styles.layout}>
       <SplitPanel id="navigation" defaultSize="270px" minSize="160px" maxSize="40%" className={styles.sidebar}>
-        <SearchField
-          data-autofocus
-          className={styles.search}
-          value={query}
-          onChange={onQuery}
-          placeholder={tx("Search settings")}
-          aria-label="Search settings"
-          onKeyDown={(e) => {
-            // IDEA: Esc clears the filter before it closes the dialog; ↑/↓ move through the pages, focus stays here.
-            if (e.key === "Escape" && query) {
-              e.preventDefault();
-              e.stopPropagation();
-              onQuery("");
-            } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.altKey && !e.metaKey && !e.ctrlKey) {
-              e.preventDefault();
-              treeRef.current?.moveSelection(e.key === "ArrowDown" ? 1 : -1);
-            }
-          }}
-        />
-        {hasSimpleView() && (
-          <Checkbox
-            className={styles.simple}
-            checked={!simple}
-            onChange={(showAll) => setSimpleView(!showAll)}
-            label="Show advanced settings"
-          />
-        )}
         <div className={styles.tree}>
           <SettingsTree
             handleRef={treeRef}

@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 
 import { EmptyState, IconButton, showContextMenu, Tree } from '../../ide/ui'
+import { tooltipAttrs } from '../../ide/ui/Tooltip'
 import { isAllScope, scopedWorkspaceId, useSelectedWorkspace, useWorkspaceStore } from '../../platform/workspaceStore'
 
 import { useSessionBridge } from '../sessions/sessionBridge'
@@ -95,7 +96,7 @@ export function ConnectionsHeaderActions() {
   return (
     <>
       {label && (
-        <span className="truncate max-w-[12ch] px-1 text-[11px] opacity-60" title={`Connections of ${label}`} data-testid="connections-workspace-label">
+        <span className="truncate max-w-[12ch] px-1 text-[11px] opacity-60" {...tooltipAttrs(`Connections of ${label}`, undefined, true)} data-testid="connections-workspace-label">
           {label}
         </span>
       )}

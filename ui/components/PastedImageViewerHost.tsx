@@ -8,6 +8,7 @@ import {
   type PastedImage,
 } from '../utils/pastedImageStore'
 import { writeClipboardText } from '../utils/terminalClipboard'
+import { Tooltip } from './Tooltip'
 
 /**
  * Full-resolution viewer for the images pasted into one pane. Lives in the pane's webview, so it
@@ -148,9 +149,11 @@ const PastedImageViewer: React.FC<{
               </button>
             </>
           )}
-          <span className="min-w-0 flex-1 truncate text-[11px] text-theme-dim font-normal" title={image.path}>
-            {image.path}
-          </span>
+          <Tooltip content={image.path} placement="bottom">
+            <span className="min-w-0 flex-1 truncate text-[11px] text-theme-dim font-normal">
+              {image.path}
+            </span>
+          </Tooltip>
           <button
             type="button"
             onClick={copyPath}

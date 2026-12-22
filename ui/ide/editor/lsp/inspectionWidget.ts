@@ -4,6 +4,7 @@
  * previous / next highlighted problem.
  */
 import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
+import { setTooltip } from "@/ui/Tooltip";
 import { forEachDiagnostic } from "@codemirror/lint";
 import { shortcutLabel } from "@/platform/keymap";
 import { editorCorner } from "@/editor/api";
@@ -36,7 +37,7 @@ function button(label: string, onClick: () => void): HTMLButtonElement {
   b.type = "button";
   b.className = "cm-omniterm-inspection-button";
   b.setAttribute("aria-label", label);
-  b.title = label;
+  setTooltip(b, label, true);
   b.addEventListener("mousedown", (e) => e.preventDefault());
   b.addEventListener("click", onClick);
   return b;

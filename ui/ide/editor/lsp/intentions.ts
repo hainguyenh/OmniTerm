@@ -28,6 +28,7 @@ import { featureBackoff } from "./availability";
 import { iconNode } from "./iconMarkup";
 import { editorPrefs } from "@/platform/editorSettings";
 import { spellingIntentions } from "./spelling";
+import { setTooltip } from "@/ui/Tooltip";
 import { inspectionsAt, type EditorDiagnostic } from "./diagnostics";
 import { SPELLING_INSPECTION } from "@/platform/inspections";
 import { editInspectionSettings, intentionControls } from "@/platform/inspectionControls";
@@ -679,7 +680,7 @@ class FloatingBulb {
       return;
     }
     const keys = shortcutLabel("code.showIntentions");
-    this.dom.title = `Show intentions${keys ? ` (${keys})` : ""}`;
+    setTooltip(this.dom, `Show intentions${keys ? ` (${keys})` : ""}`, true);
     this.dom.classList.toggle("cm-lsp-bulb-fix", bulb.quickFix);
     this.view.requestMeasure({
       key: this,

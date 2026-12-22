@@ -25,7 +25,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       ref={ref}
       type={type}
       className={clsx(styles.button, styles[variant], size === "small" && styles.small, className)}
-      title={tx(title)}
+      aria-label={children == null || children === "" ? tx(title) : undefined}
+      {...tooltipAttrs(tx(title), undefined, true)}
       {...rest}
     >
       {icon && <Icon name={icon} size={14} />}

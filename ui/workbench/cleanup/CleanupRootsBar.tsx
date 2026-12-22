@@ -2,6 +2,7 @@ import { open } from '@tauri-apps/plugin-dialog'
 
 import { diag } from '../../diag'
 import { IconButton } from '../../ide/ui'
+import { tooltipAttrs } from '../../ide/ui/Tooltip'
 
 import { MAX_EXTRA_ROOTS, useCleanupRoots } from './cleanupRootsStore'
 
@@ -24,11 +25,11 @@ export function CleanupRootsBar({ disabled }: { disabled: boolean }) {
   return (
     <div className="flex flex-wrap items-center gap-1 text-[11px]" data-testid="cleanup-roots">
       <span className="text-[var(--fg-muted)]">Search in:</span>
-      <span className="rounded border border-[var(--border)] px-1.5 py-px" title="Every enabled folder of every workspace">
+      <span className="rounded border border-[var(--border)] px-1.5 py-px" {...tooltipAttrs('Every enabled folder of every workspace', undefined, true)}>
         Workspaces
       </span>
       {roots.map((root) => (
-        <span key={root} className="flex min-w-0 max-w-full items-center gap-0.5 rounded border border-[var(--border)] pl-1.5" title={root}>
+        <span key={root} className="flex min-w-0 max-w-full items-center gap-0.5 rounded border border-[var(--border)] pl-1.5" {...tooltipAttrs(root, undefined, true)}>
           <span className="truncate">{root}</span>
           <IconButton icon="close" size="small" title={`Stop searching ${root}`} disabled={disabled} onClick={() => remove(root)} />
         </span>

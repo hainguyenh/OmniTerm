@@ -1,4 +1,5 @@
 import { Checkbox, Icon } from '../../ide/ui'
+import { tooltipAttrs } from '../../ide/ui/Tooltip'
 
 import {
   agentLabel,
@@ -99,15 +100,15 @@ export function SessionCleanupTable({ rows, allRows, selected, onSelectedChange,
                 />
               </td>
               <td className="truncate px-2 py-1">{agentLabel(row.agent)}</td>
-              <td className="truncate px-2 py-1" title={row.profile}>{row.profile}</td>
-              <td className="px-2 py-1" title={[row.title, row.sessionId].filter(Boolean).join('\n')}>
+              <td className="truncate px-2 py-1" {...tooltipAttrs(row.profile, undefined, true)}>{row.profile}</td>
+              <td className="px-2 py-1" {...tooltipAttrs([row.title, row.sessionId].filter(Boolean).join('\n'), undefined, true)}>
                 <div className={`truncate ${row.empty && !row.title ? 'italic text-[var(--fg-muted)]' : 'text-[var(--fg)]'}`}>
                   {row.title ?? (row.empty ? 'No conversation' : 'Untitled session')}
                 </div>
                 <div className="truncate text-[11px] text-[var(--fg-muted)]">{row.sessionId}</div>
               </td>
-              <td className="truncate px-2 py-1" title={row.cwd}>{projectName(row.cwd)}</td>
-              <td className="truncate px-2 py-1" title={new Date(row.lastActive).toLocaleString()}>{formatAge(row.lastActive, now)}</td>
+              <td className="truncate px-2 py-1" {...tooltipAttrs(row.cwd, undefined, true)}>{projectName(row.cwd)}</td>
+              <td className="truncate px-2 py-1" {...tooltipAttrs(new Date(row.lastActive).toLocaleString(), undefined, true)}>{formatAge(row.lastActive, now)}</td>
               <td className="truncate px-2 py-1 text-right">{row.size === null ? '—' : formatBytes(row.size)}</td>
               <td className="truncate px-2 py-1 text-[var(--fg-muted)]">{storedLabel(row)}</td>
             </tr>

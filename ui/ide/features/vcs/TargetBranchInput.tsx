@@ -5,7 +5,7 @@
  * spelled out in full.
  */
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { HighlightedText, Icon, Input, List, Popup, fuzzyMatch, listNavigate } from "@/ui";
+import { HighlightedText, Icon, Input, List, Popup, fuzzyMatch, listNavigate, tooltipAttrs } from "@/ui";
 import { useTx } from "@/platform/i18n";
 import styles from "./common.module.css";
 
@@ -153,7 +153,7 @@ export function TargetBranchInput({
             className={styles.targetList}
             empty={<span className={styles.hint}>{tx("No matching remote branches")}</span>}
             renderItem={(s, state) => (
-              <span className={styles.targetRow} title={s.name}>
+              <span className={styles.targetRow} {...tooltipAttrs(s.name, undefined, true)}>
                 <Icon name="branch" size={14} className={styles.targetIcon} />
                 <HighlightedText
                   className={styles.targetName}

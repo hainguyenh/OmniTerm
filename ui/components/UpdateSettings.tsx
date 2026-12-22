@@ -251,12 +251,13 @@ export default function UpdateSettings({
           <div className="mt-3 pt-3 border-t border-theme-border">
             <div className="flex items-center justify-between">
               <div>
-                <span
-                  className="text-[10px] text-theme-dim uppercase font-bold tracking-widest block"
-                  title="Select download source for release artifacts and updates"
-                >
-                  Update Source
-                </span>
+                <Tooltip content="Select download source for release artifacts and updates" placement="top">
+                  <span
+                    className="text-[10px] text-theme-dim uppercase font-bold tracking-widest block"
+                  >
+                    Update Source
+                  </span>
+                </Tooltip>
                 <span className="text-[11px] text-theme-dim">
                   Release channel used to fetch updates and release notes
                 </span>
@@ -277,10 +278,11 @@ export default function UpdateSettings({
           {/* Startup Check Control */}
           <div className="mt-3 pt-3 border-t border-theme-border">
             <div className="flex items-center justify-between">
-              <span
-                className="text-[10px] text-theme-dim uppercase font-bold tracking-widest"
-                title="Automatically check GitHub for a newer release when the app starts"
-              >Check on startup</span>
+              <Tooltip content="Automatically check GitHub for a newer release when the app starts" placement="top">
+                <span
+                  className="text-[10px] text-theme-dim uppercase font-bold tracking-widest"
+                >Check on startup</span>
+              </Tooltip>
               <Tooltip content="Toggle automatic update checking when OmniTerm launches" placement="left">
                 <button
                   type="button"

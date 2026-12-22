@@ -1,6 +1,7 @@
 import { isLive, useRun } from '../../ide/features/run/store'
 import { executeAction } from '../../ide/platform/actions'
 import { IconButton } from '../../ide/ui'
+import { tooltipAttrs } from '../../ide/ui/Tooltip'
 import { useDebugRunSessions } from '../../ide/workbench/contributions'
 
 import { runDockState } from './runDockState'
@@ -21,7 +22,7 @@ export function RunDockActions() {
       <button
         type="button"
         className="max-w-[16ch] truncate rounded px-1.5 text-[11px] text-[var(--fg-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--fg)]"
-        title="Select Run/Debug Configuration…"
+        {...tooltipAttrs('Select Run/Debug Configuration…', undefined, true)}
         aria-label="Select Run/Debug Configuration"
         data-testid="run-dock-config"
         onClick={() => void executeAction('run.chooseConfig', 'select')}

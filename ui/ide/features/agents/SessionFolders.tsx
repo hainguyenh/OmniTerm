@@ -3,9 +3,10 @@ import type { SessionFolder, SessionFolderStatus, SessionStoreKind } from "@/bin
 import { call, commands } from "@/platform/ipc";
 import { useTx } from "@/platform/i18n";
 import { useProject } from "@/platform/project";
-import { IconButton, T } from "@/ui";
+import { IconButton, T, tooltipAttrs } from "@/ui";
 import { folderName } from "./externalGroups";
 import styles from "./ExternalSessionHistory.module.css";
+import { webSupports } from "../../../web/webMode";
 
 const KIND_NAMES: Record<SessionStoreKind, string> = { claude: "Claude Code", codex: "Codex" };
 
@@ -57,10 +58,12 @@ export function SessionFolders({ onChange }: { onChange: () => void }) {
 
   const saved: SessionFolder[] = folders.map(({ kind, path }) => ({ kind, path }));
 
+  // Which folders are read is a desktop setting.
+  if (!webSupports("settings_set")) return null;
   return (
     <div className={styles.folders}>
       <div className={styles.row}>
-        <span className={styles.description} title={tx("Claude Code or Codex profile folders kept outside the default places (~/.claude, ~/.codex)")}>
+        <span className={styles.description} {...tooltipAttrs(tx("Claude Code or Codex profile folders kept outside the default places (~/.claude, ~/.codex)"), undefined, true)}>
           <T>Profile folders</T>
         </span>
         {picked === null && (
@@ -78,8 +81,8 @@ export function SessionFolders({ onChange }: { onChange: () => void }) {
           {folders.map((folder) => (
             <li key={`${folder.kind}:${folder.path}`} className={styles.row}>
               <div className={styles.description}>
-                <span title={folder.path}>{folderName(folder.path)}</span>
-                <small title={folder.error ?? folder.path}>
+                <span {...tooltipAttrs(folder.path, undefined, true)}>{folderName(folder.path)}</span>
+                <small {...tooltipAttrs(folder.error ?? folder.path, undefined, true)}>
                   {KIND_NAMES[folder.kind]}
                   {folder.error && ` · ${folder.error}`}
                 </small>
@@ -97,7 +100,7 @@ export function SessionFolders({ onChange }: { onChange: () => void }) {
       )}
       {picked !== null && (
         <div className={styles.row}>
-          <span className={styles.description} title={picked}>{picked}</span>
+          <span className={styles.description} {...tooltipAttrs(picked, undefined, true)}>{picked}</span>
           {(["claude", "codex"] as const).map((kind) => (
             <IconButton
               key={kind}

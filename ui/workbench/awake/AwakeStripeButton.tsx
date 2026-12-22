@@ -1,8 +1,7 @@
-import { Icon } from '../../ide/ui'
+import { StripeButton } from '../stripe/StripeButton'
 
 import { AWAKE_ICON } from './awakeIcon'
 import { awakeLabel, openAlwaysAwake, useAwakeIndicator } from './awakeIndicatorStore'
-import './awakeStripe.css'
 
 /**
  * The Always Awake button on the right stripe, right under Notifications: opens its dialog. Coloured
@@ -12,19 +11,14 @@ import './awakeStripe.css'
 export function AwakeStripeButton({ side }: { side: 'left' | 'right' }) {
   const { available, enabled, keepingAwake } = useAwakeIndicator()
   if (side !== 'right' || !available) return null
-  const label = awakeLabel({ enabled, keepingAwake })
   return (
-    <button
-      type="button"
-      className="omt-awake-stripe"
-      aria-label={label}
-      aria-pressed={enabled}
-      title={label}
+    <StripeButton
+      icon={AWAKE_ICON}
+      label={awakeLabel({ enabled, keepingAwake })}
+      on={enabled}
+      active={enabled && keepingAwake}
       onClick={openAlwaysAwake}
-      data-testid="awake-stripe-button"
-    >
-      <Icon name={AWAKE_ICON} size={16} />
-      {enabled && keepingAwake && <span className="omt-awake-stripe-dot" aria-hidden="true" />}
-    </button>
+      testId="awake-stripe-button"
+    />
   )
 }

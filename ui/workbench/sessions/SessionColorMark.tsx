@@ -1,4 +1,5 @@
 import { cycleSessionColor, identityFor, useSessionColors } from './sessionColors'
+import { tooltipAttrs } from '../../ide/ui/Tooltip'
 
 /**
  * The session's colour and shape marker. It is the same in the editor tab and in the Sessions tool
@@ -17,7 +18,7 @@ export function SessionColorMark({ sessionId, className }: { sessionId: string; 
       className={className}
       data-session-color={identity.color}
       aria-label={`Session colour: ${identity.label}. Click to change`}
-      title={`${identity.label} - click to change the colour`}
+      {...tooltipAttrs(`${identity.label} - click to change the colour`, undefined, true)}
       onClick={(event) => {
         event.stopPropagation()
         cycleSessionColor(sessionId)

@@ -5,6 +5,7 @@ import type { ClaudeBridgeResult, ClaudeBridgeStatus, ProfileRow } from './claud
 import { listAgentProfiles } from './agentQuotaAPI'
 import { bridgeAgentName, bridgeLabel, bridgeRows, claudeBridge, rowKey } from './claudeBridgeAPI'
 import { SubHeading } from './settingsControls'
+import { Tooltip } from '../../components/Tooltip'
 
 type RowState = { status: ClaudeBridgeStatus | null; busy: boolean; error: string | null }
 
@@ -73,7 +74,9 @@ export function ClaudeBridgeSettings() {
             <span className="flex-1 min-w-0">
               <span className="font-semibold text-theme-fg">{row.name}</span>
               <span className="ml-1 text-[11px] text-theme-dim">{bridgeAgentName(row.agent)}</span>
-              <span className="ml-1.5 text-[11px] text-theme-dim" title={row.dir}>{state?.error ?? bridgeLabel(status, row.agent)}</span>
+              <Tooltip content={row.dir} placement="top">
+                <span className="ml-1.5 text-[11px] text-theme-dim">{state?.error ?? bridgeLabel(status, row.agent)}</span>
+              </Tooltip>
             </span>
             {status && !status.unreadable && (!status.installed || !status.current) && (
               <button type="button" className={BUTTON} disabled={busy} onClick={() => run(row, 'install')}>

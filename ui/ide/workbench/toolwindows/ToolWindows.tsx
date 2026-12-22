@@ -723,7 +723,7 @@ function HeaderRow({
             aria-expanded={titleOpen}
             onClick={() => setTitleOpen((v) => !v)}
           >
-            <span className={styles.title} title={titleMenu ? tx(titleMenu.label) : undefined}>
+            <span className={styles.title} {...tooltipAttrs(titleMenu ? tx(titleMenu.label) : undefined, undefined, true)}>
               {titleMenu ? tx(titleMenu.label) : titleOf(tw)}
             </span>
             <Icon name="chevron-down" size={12} className={styles.titleChevron} />

@@ -10,7 +10,7 @@ import { executeAction } from "@/platform/actions";
 import { tx } from "@/platform/i18n";
 import { call, commands } from "@/platform/ipc";
 import { notifications } from "@/workbench/contributions";
-import { Button, Icon, List, Popup, Spinner, T, firstSelectable } from "@/ui";
+import { Button, Icon, List, Popup, Spinner, T, firstSelectable, tooltipAttrs } from "@/ui";
 import type { PopupAnchor } from "@/ui/Popup";
 import { showChangesDiff, toLogChanges } from "./logChanges";
 import { formatTime } from "./model";
@@ -210,7 +210,7 @@ function SyncCommitsPopup({
             return (
               <span className={clsx(common.commitRow, styles.row)}>
                 <span className={common.commitHash}>{line.hash}</span>
-                <span className={common.commitSubject} title={commit.message || commit.summary}>
+                <span className={common.commitSubject} {...tooltipAttrs(commit.message || commit.summary, undefined, true)}>
                   {line.subject}
                 </span>
                 <span className={common.commitMeta}>{line.author}</span>

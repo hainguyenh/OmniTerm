@@ -9,6 +9,7 @@ import {
   type ColorField,
   type ThemeMode,
 } from '../../utils/themeVars'
+import { Tooltip } from '../Tooltip'
 
 /** The controls of the Theme Remix editor: every colour the app can paint, plus spacing and type. */
 
@@ -63,37 +64,38 @@ const ColorSwatch: React.FC<{
   const isHex = /^#[0-9a-f]{6}$/i.test(value)
 
   return (
-    <label
-      className="flex items-center justify-between gap-2 rounded-lg border p-2 text-xs"
-      style={{ borderColor: 'var(--theme-border)', backgroundColor: 'var(--theme-card-bg)' }}
-      title={field.hint}
-    >
-      <span className="min-w-0">
-        <span className="block truncate text-theme-fg">{field.label}</span>
-        <span className="block truncate text-[10px] text-theme-dim">{explicit ? field.hint : `auto · ${field.hint}`}</span>
-      </span>
-      {isHex ? (
-        <input
-          type="color"
-          aria-label={field.label}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          className="h-6 w-6 flex-shrink-0 cursor-pointer border-0 bg-transparent"
-        />
-      ) : (
-        <span className="flex flex-shrink-0 items-center gap-1">
-          <span className="h-6 w-6 rounded border" style={{ backgroundColor: value, borderColor: 'var(--theme-border)' }} />
-          <input
-            type="text"
-            aria-label={field.label}
-            value={explicit || value}
-            onChange={(e) => onChange(e.target.value)}
-            className="w-24 rounded border px-1 py-0.5 text-[10px] focus:outline-none"
-            style={inputStyle}
-          />
+    <Tooltip content={field.hint} placement="top">
+      <label
+        className="flex items-center justify-between gap-2 rounded-lg border p-2 text-xs"
+        style={{ borderColor: 'var(--theme-border)', backgroundColor: 'var(--theme-card-bg)' }}
+      >
+        <span className="min-w-0">
+          <span className="block truncate text-theme-fg">{field.label}</span>
+          <span className="block truncate text-[10px] text-theme-dim">{explicit ? field.hint : `auto · ${field.hint}`}</span>
         </span>
-      )}
-    </label>
+        {isHex ? (
+          <input
+            type="color"
+            aria-label={field.label}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            className="h-6 w-6 flex-shrink-0 cursor-pointer border-0 bg-transparent"
+          />
+        ) : (
+          <span className="flex flex-shrink-0 items-center gap-1">
+            <span className="h-6 w-6 rounded border" style={{ backgroundColor: value, borderColor: 'var(--theme-border)' }} />
+            <input
+              type="text"
+              aria-label={field.label}
+              value={explicit || value}
+              onChange={(e) => onChange(e.target.value)}
+              className="w-24 rounded border px-1 py-0.5 text-[10px] focus:outline-none"
+              style={inputStyle}
+            />
+          </span>
+        )}
+      </label>
+    </Tooltip>
   )
 }
 

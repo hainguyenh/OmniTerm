@@ -2,6 +2,7 @@ import { useEffect, useReducer } from "react";
 import type { AgentLimit } from "@/bindings";
 import { useTx } from "@/platform/i18n";
 import { useProject } from "@/platform/project";
+import { tooltipAttrs } from "@/ui/Tooltip";
 import { limitLabel } from "./composerModel";
 import { matchesNamedProfile, verifiedDefaultProfile } from "./profileIdentity";
 import { quotaWindows } from "./quotaWindows";
@@ -72,7 +73,7 @@ function Ring({ limit, now }: { limit: AgentLimit; now: number }) {
     <span
       className={styles.ring}
       role={label ? "meter" : "img"}
-      title={title}
+      {...tooltipAttrs(title, undefined, true)}
       aria-label={title}
       aria-valuemin={label ? 0 : undefined}
       aria-valuemax={label ? 100 : undefined}

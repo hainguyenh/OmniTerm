@@ -9,7 +9,7 @@ import { scrollbarMarks, type ScrollbarMark } from "@/editor/api";
 import { overviewLane } from "@/editor/core/cm/lanes";
 import { hasPrimaryModifier } from "@/platform/keymap";
 import { tx } from "@/platform/i18n";
-import { iconMarkup } from "@/ui";
+import { iconMarkup, setTooltip } from "@/ui";
 import {
   canResolveAutomatically,
   changesSide,
@@ -42,7 +42,7 @@ function button(className: string, title: string, icon: string, press: (e: Mouse
   const b = document.createElement("button");
   b.type = "button";
   b.className = className;
-  b.title = title;
+  setTooltip(b, title, true);
   b.setAttribute("aria-label", title);
   b.innerHTML = iconMarkup(icon, 14) ?? "";
   b.addEventListener("mousedown", (e) => {

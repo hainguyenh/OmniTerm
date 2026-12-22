@@ -5,6 +5,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { mockOmnitermAPI } from '../../testUtils'
+import { registerAwakeStripe } from '../../workbench/awake/registerAwakeStripe'
+import { registerQuotaIcons } from '../../workbench/quota/quotaIcons'
 import PluginManager from '../PluginManager'
 
 const quota: PluginDescriptor = {
@@ -49,6 +51,17 @@ afterEach(() => {
 })
 
 describe('PluginManager', () => {
+  it('shows each feature with its own icon, and others with the plugin icon', async () => {
+    const stop = [registerQuotaIcons(), registerAwakeStripe()]
+    api({ list: vi.fn(async () => [quota, awake, { ...quota, id: 'omniterm.web-access', name: 'Web Access' }, broken]) })
+    setup()
+    await screen.findByText('Web Access')
+    const icons = screen.getAllByTestId('plugin-card').map((card) => card.querySelector('svg')?.innerHTML)
+    expect(icons.every(Boolean)).toBe(true)
+    expect(new Set(icons).size).toBe(4)
+    stop.forEach((dispose) => dispose())
+  })
+
   it('lists every built-in feature with its version, source and state', async () => {
     api()
     setup()
@@ -74,7 +87,7 @@ describe('PluginManager', () => {
     expect(await screen.findByText('No compatible plugins discovered.')).toBeTruthy()
   })
 
-  it('offers Configure only for an enabled plugin with a settings page', async () => {
+  it('offers Configure only for a plugin with a settings page', async () => {
     api()
     const { configure } = setup()
     fireEvent.click(await screen.findByText('Configure'))

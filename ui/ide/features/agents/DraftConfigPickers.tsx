@@ -1,6 +1,6 @@
 import type { AgentConfigOption } from "@/bindings";
 import { useTx } from "@/platform/i18n";
-import { Select } from "@/ui";
+import { Select, tooltipAttrs } from "@/ui";
 import { ConfigPickers } from "./ConfigPickers";
 import styles from "./Composer.module.css";
 
@@ -35,7 +35,7 @@ export function DraftConfigPickers({ config, onChange, agentName, started = {} }
   return (
     <>
       {draftCategories.filter(([category]) => !options.some((option) => option.category === category)).map(([category, name]) => (
-        <span key={category} className={styles.configPicker} title={tx("This agent did not report choices for this profile.")}>
+        <span key={category} className={styles.configPicker} {...tooltipAttrs(tx("This agent did not report choices for this profile."), undefined, true)}>
           <Select variant="ghost" aria-label={tx(name)} value={null} options={[]} onChange={() => {}}
             placeholder={unset} disabled />
         </span>

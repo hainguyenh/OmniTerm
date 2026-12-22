@@ -34,6 +34,7 @@ import type { LineEnding } from "@/platform/ipc";
 import { create } from "zustand";
 import { maybeEditorService } from "@/workbench/contributions";
 import { cornerInset } from "@/editor/core/cm/cornerInset";
+import { setTooltip } from "@/ui/Tooltip";
 
 /** Documents above this size (UTF-16 units) skip per-line decorations. */
 export const HEAVY_LIMIT = 8_000_000;
@@ -330,7 +331,7 @@ export class LaneMarker extends GutterMarker {
     const el = document.createElement("div");
     el.className = this.kind === "deleted" ? "cm-omniterm-laneDeleted" : "cm-omniterm-laneBar";
     el.style.setProperty("--lane-color", this.color);
-    if (this.title) el.title = this.title;
+    if (this.title) setTooltip(el, this.title, true);
     return el;
   }
 }

@@ -8,7 +8,7 @@ import type { McpKeyValue, McpScope, McpServer, McpServerInput, McpTransport } f
 import { call, commands } from "@/platform/ipc";
 import { formatMessage, useTx } from "@/platform/i18n";
 import { openExternalUrl } from "@/platform/openUrl";
-import { Button, Checkbox, Dialog, Icon, IconButton, Input, Menu, SearchField, Select, T, type MenuItem } from "@/ui";
+import { Button, Checkbox, Dialog, Icon, IconButton, Input, Menu, SearchField, Select, T, tooltipAttrs, type MenuItem } from "@/ui";
 import styles from "./McpServers.module.css";
 
 const MCP_DOCS_URL = "https://modelcontextprotocol.io";
@@ -333,7 +333,7 @@ export function McpServersPage({ backend = defaultMcpBackend }: { backend?: McpB
                         <div className={styles.rowMain}>
                           <span className={styles.serverName}>{server.name}</span>
                           {summary && (
-                            <span className={styles.subtitle} title={summary}>
+                            <span className={styles.subtitle} {...tooltipAttrs(summary, undefined, true)}>
                               {summary}
                             </span>
                           )}

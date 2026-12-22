@@ -225,7 +225,7 @@ function ModelEffortPicker({
         aria-label={tx(model.name)}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={summary}
+        {...tooltipAttrs(summary, undefined, true)}
         onClick={() => setOpen((v) => !v)}
       >
         <span className={styles.chipValue}>{modelName}</span>
@@ -413,7 +413,7 @@ function ModePicker({
         aria-label={tx(mode.name)}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={summary}
+        {...tooltipAttrs(summary, undefined, true)}
         onClick={() => setOpen((v) => !v)}
       >
         <Icon name={on ? "unlock" : modeIcon(current?.value ?? "")} size={14} />
@@ -435,7 +435,7 @@ function ModePicker({
               type="button"
               role="option"
               aria-selected={v.value === current?.value}
-              title={v.description ?? undefined}
+              {...tooltipAttrs(v.description, undefined, true)}
               className={styles.modeOption}
               onClick={() => {
                 onChange(mode.id, v.value);
@@ -449,7 +449,7 @@ function ModePicker({
           ))}
         </div>
         <div className={styles.modeFooter}>
-          <span title={allowAll.description ?? undefined}>{tx(allowAll.name)}</span>
+          <span {...tooltipAttrs(allowAll.description, undefined, true)}>{tx(allowAll.name)}</span>
           <Toggle
             checked={on}
             aria-label={tx(allowAll.name)}

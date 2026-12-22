@@ -179,7 +179,7 @@ describe('EditorShortcutsSettings', () => {
     const setAppSettings = vi.fn()
     render(<EditorShortcutsSettings appSettings={baseSettings} setAppSettings={setAppSettings} />)
 
-    fireEvent.click(screen.getByTestId('editor-shortcut-toggle-searchGlobal'))
+    fireEvent.click(screen.getByRole('switch', { name: /Search Global/ }))
 
     expect(setAppSettings).toHaveBeenCalledWith(
       expect.objectContaining({ editorShortcutsDisabled: ['searchGlobal'] }),
@@ -202,7 +202,7 @@ describe('EditorShortcutsSettings', () => {
       />,
     )
 
-    const toggle = screen.getByTestId('editor-shortcut-toggle-searchGlobal')
+    const toggle = screen.getByRole('switch', { name: /Search Global/ })
     expect(toggle).toHaveAttribute('aria-checked', 'false')
     expect(screen.getByText('Ctrl+Shift+F')).toBeInTheDocument()
 

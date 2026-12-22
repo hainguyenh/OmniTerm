@@ -8,6 +8,7 @@ import { AGENT_LABELS } from './quotaConfig'
 import { formatCountdown } from './quotaPolicy'
 import { getQuotaState, quotaCommands, setReviewSession, terminalConfig, useQuota, useQuotaNow } from './quotaStore'
 import { scheduleResumeRecovery } from './resumeRecovery'
+import { Tooltip } from '../../components/Tooltip'
 
 /**
  * Review modal dialog showing every process and thread suspended under the current agent profile.
@@ -163,12 +164,12 @@ export function FrozenProcessesDialog() {
         data-testid="aq-frozen-dialog"
       >
         {/* Drag header */}
-        <div
-          className="aq-pd-handle flex items-center gap-2 border-b border-theme-border pb-3"
-          data-testid="aq-frozen-handle"
-          title="Drag to move"
-          {...drag.handleProps}
-        >
+        <Tooltip content="Drag to move" placement="top">
+          <div
+            className="aq-pd-handle flex items-center gap-2 border-b border-theme-border pb-3"
+            data-testid="aq-frozen-handle"
+            {...drag.handleProps}
+          >
           <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-theme-warning/15 text-theme-warning">
             <Snowflake className="h-4 w-4 animate-pulse" />
           </div>
@@ -192,6 +193,7 @@ export function FrozenProcessesDialog() {
             <X className="h-4 w-4" />
           </button>
         </div>
+        </Tooltip>
 
         {/* Status notice */}
         <div className="flex items-center justify-between rounded-lg bg-theme-bg/60 p-2.5 border border-theme-border/60 text-xs">
@@ -227,15 +229,16 @@ export function FrozenProcessesDialog() {
                   data-testid={`aq-frozen-proc-${proc.pid}`}
                 >
                   <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      className="text-theme-dim hover:text-theme-fg p-0.5"
-                      onClick={() => toggleExpand(proc.pid)}
-                      aria-label={isExpanded ? 'Collapse threads' : 'Expand threads'}
-                      title={isExpanded ? 'Collapse thread list' : 'View suspended thread IDs'}
-                    >
-                      {isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-                    </button>
+                    <Tooltip content={isExpanded ? 'Collapse thread list' : 'View suspended thread IDs'} placement="top">
+                      <button
+                        type="button"
+                        className="text-theme-dim hover:text-theme-fg p-0.5"
+                        onClick={() => toggleExpand(proc.pid)}
+                        aria-label={isExpanded ? 'Collapse threads' : 'Expand threads'}
+                      >
+                        {isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                      </button>
+                    </Tooltip>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="font-mono text-xs font-semibold text-theme-fg">{proc.image}</span>
@@ -253,24 +256,26 @@ export function FrozenProcessesDialog() {
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => void handleResumePid(proc.pid)}
-                        className="inline-flex items-center gap-1 rounded border border-theme-border px-2 py-1 text-[11px] text-theme-fg hover:border-theme-accent hover:text-theme-accent disabled:opacity-50 transition-colors"
-                        title="Thaw this process"
-                      >
-                        <Play className="h-3 w-3" /> Resume
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => void handleTerminatePid(proc.pid, proc.startTime)}
-                        className="inline-flex items-center gap-1 rounded border border-theme-border px-2 py-1 text-[11px] text-theme-error hover:border-theme-error hover:bg-theme-error/10 disabled:opacity-50 transition-colors"
-                        title="Terminate this process"
-                      >
-                        <Square className="h-3 w-3" /> Stop
-                      </button>
+                      <Tooltip content="Thaw this process" placement="top">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleResumePid(proc.pid)}
+                          className="inline-flex items-center gap-1 rounded border border-theme-border px-2 py-1 text-[11px] text-theme-fg hover:border-theme-accent hover:text-theme-accent disabled:opacity-50 transition-colors"
+                        >
+                          <Play className="h-3 w-3" /> Resume
+                        </button>
+                      </Tooltip>
+                      <Tooltip content="Terminate this process" placement="top">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleTerminatePid(proc.pid, proc.startTime)}
+                          className="inline-flex items-center gap-1 rounded border border-theme-border px-2 py-1 text-[11px] text-theme-error hover:border-theme-error hover:bg-theme-error/10 disabled:opacity-50 transition-colors"
+                        >
+                          <Square className="h-3 w-3" /> Stop
+                        </button>
+                      </Tooltip>
                     </div>
                   </div>
 

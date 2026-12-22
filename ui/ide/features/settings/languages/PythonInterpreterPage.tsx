@@ -7,7 +7,7 @@
 import { isCancelled } from "@/platform/ipc";
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent } from "react";
 import clsx from "clsx";
-import { Button, IconButton, Input, Spinner, showContextMenu, T, type SelectOption } from "@/ui";
+import { Button, IconButton, Input, Spinner, showContextMenu, tooltipAttrs, T, type SelectOption } from "@/ui";
 import { useProject } from "@/platform/project";
 import { DOCSTRING_FORMATS, type DocstringFormat } from "@/platform/editorSettings";
 import { Section, SettingSelect, Toggle } from "../components/Form";
@@ -174,7 +174,7 @@ export function PythonInterpreterPage() {
         </Button>
       </div>
       {python && (
-        <div className={styles.path} title={python}>
+        <div className={styles.path} {...tooltipAttrs(python, undefined, true)}>
           {current ? `${current.name} — ` : ""}
           {tildify(python)}
         </div>

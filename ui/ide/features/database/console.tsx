@@ -35,7 +35,7 @@ import type { EditorDocContext } from "@/editor/api";
 import { iconNode } from "@/editor/lsp/iconMarkup";
 import type { DbDriver, DbStatementOutcome } from "@/platform/ipc";
 import { shortcutLabel } from "@/platform/keymap";
-import { IconButton, Select } from "@/ui";
+import { IconButton, Select, setTooltip } from "@/ui";
 import { activeSchema, schemaSwitchable, sourceLabel, splitTarget, targetOf } from "./model";
 import { analyze, templateContexts, valuesSlot } from "./sql/analyze";
 import { shouldAutoCompleteSql, sqlCandidates, type CandidateKind, type SqlCandidate } from "./sql/complete";
@@ -155,7 +155,7 @@ class RunMarker extends GutterMarker {
       14,
       this.error ? "cm-omniterm-db-run-error" : "cm-omniterm-db-run-ok",
     );
-    el.title = this.error ?? "Executed";
+    setTooltip(el, this.error ?? "Executed", this.error !== null);
     return el;
   }
 }
@@ -180,7 +180,7 @@ function errorBanner(message: string) {
     const text = document.createElement("span");
     text.className = "cm-omniterm-db-banner-text";
     text.textContent = message;
-    text.title = message;
+    setTooltip(text, message, true);
     const close = document.createElement("button");
     close.type = "button";
     close.className = "cm-omniterm-db-banner-close";

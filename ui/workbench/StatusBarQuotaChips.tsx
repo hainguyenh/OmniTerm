@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 
 import { dockShowsFooter } from '../features/agent-quota/quotaDock'
 import { Icon } from '../ide/ui'
+import { tooltipAttrs } from '../ide/ui/Tooltip'
 
 import { toggleQuotaPopup, useQuotaDock, useQuotaPopup } from './quota/quotaDockState'
 import { QUOTA_ICON } from './quota/quotaIcons'
@@ -67,7 +68,7 @@ export function StatusBarQuotaChips() {
       style={{ marginLeft: offset }}
       aria-haspopup="dialog"
       aria-expanded={open}
-      title={`Agent quota, click for all profiles\n${summary}`}
+      {...tooltipAttrs(`Agent quota, click for all profiles\n${summary}`, undefined, true)}
       onClick={toggleQuotaPopup}
       data-testid="status-bar-quota-chips"
     >

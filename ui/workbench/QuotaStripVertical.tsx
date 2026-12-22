@@ -1,4 +1,5 @@
 import { dockStripSide } from '../features/agent-quota/quotaDock'
+import { tooltipAttrs } from '../ide/ui/Tooltip'
 
 import { toggleQuotaPopup, useQuotaDock, useQuotaPopup } from './quota/quotaDockState'
 import { usageColor } from './quota/quotaModel'
@@ -67,7 +68,7 @@ export function QuotaStripVertical({ side }: { side?: 'left' | 'right' }) {
       aria-haspopup="dialog"
       aria-expanded={open}
       aria-label="Agent quota: click for all profiles"
-      title="Agent quota: click for all profiles"
+      {...tooltipAttrs('Agent quota: click for all profiles', undefined, true)}
       onClick={toggleQuotaPopup}
       data-feature="p2.plugins.agentQuota.stripe"
       data-testid="quota-strip-vertical"
@@ -79,7 +80,7 @@ export function QuotaStripVertical({ side }: { side?: 'left' | 'right' }) {
             key={group.agent}
             className="omt-q-stripe-item"
             data-active={group.active || undefined}
-            title={`${group.name} / ${group.shown.name}: ${pct === null ? 'no reading yet' : `${pct}%`} · ${group.shown.detail}`}
+            {...tooltipAttrs(`${group.name} / ${group.shown.name}: ${pct === null ? 'no reading yet' : `${pct}%`} · ${group.shown.detail}`, undefined, true)}
           >
             <QuotaRing pct={pct} />
             <span>{group.tag}</span>

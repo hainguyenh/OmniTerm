@@ -3,7 +3,7 @@ import type { ExternalSession } from "@/bindings";
 import { call, commands } from "@/platform/ipc";
 import { useTx } from "@/platform/i18n";
 import { useProject } from "@/platform/project";
-import { Icon, IconButton, SearchField, Spinner, T, copyText } from "@/ui";
+import { Icon, IconButton, SearchField, Spinner, T, copyText, tooltipAttrs } from "@/ui";
 import { age, providerIcon } from "./model";
 import { folderName, groupByFolder } from "./externalGroups";
 import { SessionFolders } from "./SessionFolders";
@@ -99,7 +99,7 @@ export function ExternalSessionHistory() {
         <ul className={styles.list}>
           {groups.map((group) => (
             <li key={group.key} className={styles.group}>
-              <h4 className={styles.folder} title={group.path ?? undefined}>
+              <h4 className={styles.folder} {...tooltipAttrs(group.path, undefined, true)}>
                 {group.path ? folderName(group.path) : <T>Other</T>}
               </h4>
               <ul className={styles.rows}>
@@ -112,8 +112,8 @@ export function ExternalSessionHistory() {
                     <li key={key} className={styles.row}>
                       <Icon name={providerIcon(session.provider)} size={16} />
                       <div className={styles.description}>
-                        <span title={session.title}>{session.title}</span>
-                        <small title={session.sessionId}>
+                        <span {...tooltipAttrs(session.title, undefined, true)}>{session.title}</span>
+                        <small {...tooltipAttrs(session.sessionId, undefined, true)}>
                           {provider}
                           {session.source && <> · <T>{desktop ? "Desktop" : "CLI"}</T></>}
                           {(session.updatedMs ?? 0) > 0 && ` · ${age(session.updatedMs ?? 0)}`}

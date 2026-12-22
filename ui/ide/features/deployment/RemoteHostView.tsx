@@ -14,6 +14,7 @@ import {
   Tree,
   fileIconName,
   showContextMenu,
+  tooltipAttrs,
   type MenuItem,
 } from "@/ui";
 import { resolveServer, serverLabel } from "./model";
@@ -146,7 +147,7 @@ export function RemoteHostView() {
         />
       </div>
       {tree.root && (
-        <div className={styles.rootPath} title={tree.root}>
+        <div className={styles.rootPath} {...tooltipAttrs(tree.root, undefined, true)}>
           {tree.root}
         </div>
       )}

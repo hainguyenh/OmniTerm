@@ -30,8 +30,6 @@ describe('createAlwaysAwakeAPI', () => {
     const payload = { enabled: true, mode: 'timed', expiresAtMs: 5 } as never
     await api.setState(payload)
     expect(invoke).toHaveBeenLastCalledWith('set_state', payload)
-    await api.disable()
-    expect(invoke).toHaveBeenLastCalledWith('disable')
   })
 
   it('delivers state events until unsubscribed', async () => {

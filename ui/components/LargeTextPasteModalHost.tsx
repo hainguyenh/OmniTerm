@@ -8,6 +8,7 @@ import {
   subscribeLargeTextPaste,
   type LargeTextPasteRequest,
 } from '../utils/largeTextPasteStore'
+import { Tooltip } from './Tooltip'
 
 const LargeTextPasteModal: React.FC<{ request: LargeTextPasteRequest }> = ({ request }) => {
   const { charCount, lineCount, preview } = request
@@ -94,25 +95,27 @@ const LargeTextPasteModal: React.FC<{ request: LargeTextPasteRequest }> = ({ req
           >
             Cancel
           </button>
-          <button
-            type="button"
-            onClick={() => resolveLargeTextPaste('paste')}
-            className="px-3.5 py-1.5 rounded-xl border border-theme-border text-theme-fg hover:border-theme-accent hover:text-theme-accent transition-colors text-xs font-medium flex items-center gap-1.5"
-            title="Paste raw text directly into the terminal (Ctrl+Enter)"
-          >
-            <TerminalIcon className="w-3.5 h-3.5" />
-            Paste Directly
-          </button>
-          <button
-            type="button"
-            autoFocus
-            onClick={() => resolveLargeTextPaste('attach')}
-            className="px-3.5 py-1.5 rounded-xl bg-theme-accent hover:brightness-110 text-theme-accent-fg transition-colors text-xs font-semibold flex items-center gap-1.5 shadow-sm"
-            title="Save as document and paste path (Enter)"
-          >
-            <Paperclip className="w-3.5 h-3.5" />
-            Attach as Document
-          </button>
+          <Tooltip content="Paste raw text directly into the terminal (Ctrl+Enter)" placement="top">
+            <button
+              type="button"
+              onClick={() => resolveLargeTextPaste('paste')}
+              className="px-3.5 py-1.5 rounded-xl border border-theme-border text-theme-fg hover:border-theme-accent hover:text-theme-accent transition-colors text-xs font-medium flex items-center gap-1.5"
+            >
+              <TerminalIcon className="w-3.5 h-3.5" />
+              Paste Directly
+            </button>
+          </Tooltip>
+          <Tooltip content="Save as document and paste path (Enter)" placement="top">
+            <button
+              type="button"
+              autoFocus
+              onClick={() => resolveLargeTextPaste('attach')}
+              className="px-3.5 py-1.5 rounded-xl bg-theme-accent hover:brightness-110 text-theme-accent-fg transition-colors text-xs font-semibold flex items-center gap-1.5 shadow-sm"
+            >
+              <Paperclip className="w-3.5 h-3.5" />
+              Attach as Document
+            </button>
+          </Tooltip>
         </div>
       </div>
     </div>

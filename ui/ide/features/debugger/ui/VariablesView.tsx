@@ -3,7 +3,7 @@ import { writeClipboardText } from "@/platform/clipboard";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import clsx from "clsx";
 import { call, commands, type DebugSessionId, type Variable } from "@/platform/ipc";
-import { Dialog, Icon, Tree, acquirePopup, showContextMenu, type MenuItem, type TreeHandle } from "@/ui";
+import { Dialog, Icon, Tree, acquirePopup, showContextMenu, tooltipAttrs, type MenuItem, type TreeHandle } from "@/ui";
 import { formatMessage, tx } from "@/platform/i18n";
 import { activeEditor } from "@/editor/api";
 import { notifications } from "@/workbench/contributions";
@@ -425,7 +425,7 @@ function VarEditRow({
         autoComplete="off"
         aria-label={`New value of ${node.name}`}
         aria-invalid={!!error || undefined}
-        title={error ?? undefined}
+        {...tooltipAttrs(error ?? undefined, undefined, true)}
         onFocus={(e) => e.currentTarget.select()}
         onChange={(e) => onChange(e.target.value)}
         onClick={(e) => e.stopPropagation()}
@@ -498,14 +498,14 @@ function VarRow({
       ) : (
         <>
           {node.typeName && <span className={styles.type}>{`{${node.typeName}}`}</span>}
-          <span ref={valueRef} className={clsx(styles.value, kind && styles[kind])} title={node.value}>
+          <span ref={valueRef} className={clsx(styles.value, kind && styles[kind])} {...tooltipAttrs(node.value, undefined, true)}>
             {oneLine(node.value)}
           </span>
           {overflow && (
             <button
               type="button"
               className={styles.showValue}
-              title={tx("Show")}
+              {...tooltipAttrs(tx("Show"), undefined, true)}
               onClick={(e) => {
                 e.stopPropagation();
                 onShowValue(node);

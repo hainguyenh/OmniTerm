@@ -8,7 +8,7 @@ import { executeAction } from "@/platform/actions";
 import { call, commands, isTauri } from "@/platform/ipc";
 import { defaultPreset, PRESET_TITLES } from "@/platform/keymap";
 import { useProject } from "@/platform/project";
-import { Checkbox, Select, type SelectOption, T } from "@/ui";
+import { Checkbox, Select, tooltipAttrs, type SelectOption, T } from "@/ui";
 import { notifications } from "@/workbench/contributions";
 import { ACCENT_PRESETS, DEFAULT_ACCENT, themeSelectOptions, useThemeChoices } from "@/workbench/theme";
 import { reopenEnabled, setReopenPreference, useSession } from "./session";
@@ -138,7 +138,7 @@ export function CustomizePage() {
                 role="radio"
                 aria-checked={shown.accent === p.value}
                 aria-label={p.label}
-                title={p.label}
+                {...tooltipAttrs(p.label, undefined, true)}
                 className={styles.swatch}
                 style={{ "--swatch": p.value } as CSSProperties}
                 onClick={() => update("accent", p.value, () => setGlobalSetting("appearance.accent", p.value))}

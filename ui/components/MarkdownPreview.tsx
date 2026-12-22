@@ -5,6 +5,7 @@ import remarkGfm from 'remark-gfm'
 import { MarkdownExplorerOutline } from '../ide/features/viewers/markdown/MarkdownExplorer'
 import explorerStyles from '../ide/features/viewers/markdown/MarkdownExplorer.module.css'
 import { onMarkdownLinkClick } from './markdownLinks'
+import { Tooltip } from './Tooltip'
 
 /**
  * Rendered Markdown (with Mermaid fenced blocks) for the file editor's Preview mode.
@@ -122,7 +123,11 @@ const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({ content, onFallback, 
     // The classic renderer remains unchanged. The new workbench reader
     // never fetches a document-supplied image URL.
     ...(explorer && {
-      img: ({ alt }: { alt?: string }) => <span title="Image not loaded in the offline preview">{alt}</span>,
+      img: ({ alt }: { alt?: string }) => (
+        <Tooltip content="Image not loaded in the offline preview" placement="top">
+          <span>{alt}</span>
+        </Tooltip>
+      ),
     }),
   }), [code, explorer])
 

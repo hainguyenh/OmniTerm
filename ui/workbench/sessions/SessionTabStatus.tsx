@@ -1,4 +1,5 @@
 import { useSessionBridge } from './sessionBridge'
+import { tooltipAttrs } from '../../ide/ui/Tooltip'
 
 const LABEL = { connecting: 'Connecting', busy: 'Running', connected: 'Idle', closed: 'Exited', error: 'Exited' } as const
 
@@ -16,7 +17,7 @@ export function SessionTabStatus({ sessionId }: { sessionId: string }) {
     <span
       role="img"
       aria-label={LABEL[state]}
-      title={LABEL[state]}
+      {...tooltipAttrs(LABEL[state], undefined, true)}
       data-session-status={state}
       style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: color }}
     />

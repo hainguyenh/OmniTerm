@@ -1,4 +1,5 @@
 /** The Settings dialog and its built-in pages load when the dialog first opens. */
+import { useEffect } from "react";
 import { lazyComponent } from "@/ui";
 import { useSettingsDialog } from "../model/staging";
 
@@ -23,6 +24,10 @@ const ProjectStructure = lazyComponent(() =>
 
 export function LazySettingsDialog() {
   const open = useSettingsDialog((s) => s.open);
+  // The dialog stays open when the workbench is mounted again, which has dropped the pages.
+  useEffect(() => {
+    if (open) void loadBuiltinPages();
+  }, [open]);
   return open ? <Dialog /> : null;
 }
 
