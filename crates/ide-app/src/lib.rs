@@ -33,6 +33,7 @@ pub mod theme_frame;
 #[cfg(target_os = "macos")]
 pub mod titlebar;
 pub mod updates;
+pub mod web;
 pub mod window_groups;
 #[cfg(any(windows, test))]
 pub mod window_work_area;

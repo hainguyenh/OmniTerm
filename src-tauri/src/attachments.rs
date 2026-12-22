@@ -34,7 +34,7 @@ pub struct AttachmentListing {
     files: Vec<AttachmentInfo>,
 }
 
-fn attachments_dir<R: Runtime>(
+pub(crate) fn attachments_dir<R: Runtime>(
     app: &AppHandle<R>,
     session_id: Option<&str>,
 ) -> Result<PathBuf, String> {
@@ -51,7 +51,7 @@ fn attachments_dir<R: Runtime>(
     Ok(dir)
 }
 
-fn stamp() -> u128 {
+pub(crate) fn stamp() -> u128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_millis())

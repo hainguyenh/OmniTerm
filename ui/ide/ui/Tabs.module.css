@@ -276,6 +276,19 @@
   opacity: 1;
 }
 
+/* A phone browser: the close button is wide enough for a finger, and never faint. */
+:global([data-layout="phone"]) .editor .closeSlot {
+  width: 36px;
+  margin-right: 0;
+}
+:global([data-layout="phone"]) .editor .closeSlot .close {
+  width: 100%;
+  opacity: 1;
+}
+:global([data-layout="phone"]) .closeSlot .modified {
+  left: 4px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tab,
   .close,

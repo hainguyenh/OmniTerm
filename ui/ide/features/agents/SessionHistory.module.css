@@ -132,3 +132,32 @@
 .line:focus-within .remove {
   opacity: 1;
 }
+
+/* A phone browser: the title gets a line of its own and the list scrolls with the page. */
+:global([data-layout="phone"]) .results {
+  max-height: none;
+  overflow: visible;
+}
+:global([data-layout="phone"]) .row {
+  display: grid;
+  grid-template-columns: 14px auto auto 1fr;
+  gap: 2px 8px;
+  padding: 8px 7px;
+}
+:global([data-layout="phone"]) .title {
+  grid-column: 2 / -1;
+}
+:global([data-layout="phone"]) .title + * {
+  grid-column-start: 2;
+}
+:global([data-layout="phone"]) .row .detail {
+  max-width: none;
+}
+:global([data-layout="phone"]) .age {
+  min-width: 0;
+  text-align: left;
+}
+/* No hover to reveal it. */
+:global([data-layout="phone"]) .remove {
+  opacity: 0.6;
+}

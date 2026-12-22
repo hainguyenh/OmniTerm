@@ -2,6 +2,7 @@ import type { RemoteTarget } from "./ipc";
 import { isTauri } from "./ipc";
 import { usePlatform } from "./platformInfo";
 import { useRemote } from "./remote";
+import { webSupports } from "../../web/webMode";
 
 function wslSharePath(path: string, target: RemoteTarget | null): string {
   if (target?.kind !== "wsl" || !path.startsWith("/")) return path;
@@ -49,6 +50,8 @@ export function revealInFileManagerLabel(os = usePlatform.getState().os): string
  * Windows through their `\\wsl.localhost` share.
  */
 export function canRevealInFileManager(target = windowTarget(), os = usePlatform.getState().os): boolean {
+  // A browser cannot show a folder on the computer it is browsing from.
+  if (!webSupports("plugin:opener|reveal_item_in_dir")) return false;
   return target === null || (target.kind === "wsl" && os === "windows");
 }
 

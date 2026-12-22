@@ -33,6 +33,7 @@ import {
 import { isSameOrInside } from "./paths";
 import { isDefaultRoot } from "./rootToggle";
 import { tx } from "@/platform/i18n";
+import { webSupports } from "../../../web/webMode";
 
 /** Keys handled by the project view itself (the default keymap has no entries for them). */
 export const LOCAL_KEYS: Record<string, string> = {
@@ -226,6 +227,7 @@ export function contextMenuItems(nodes: ProjectNode[]): MenuItem[] {
       run: () => files.forEach((f) => void openFile(f.path)),
     },
     inProject &&
+      webSupports("lsp_references") &&
       singleFile && {
         id: "findUsages",
         label: "Find Usages",
@@ -411,7 +413,7 @@ export function contextMenuItems(nodes: ProjectNode[]): MenuItem[] {
       }),
     );
 
-  if (inProject && single?.dir && !single.root && !single.placeholder) {
+  if (webSupports("settings_set") && inProject && single?.dir && !single.root && !single.placeholder) {
     const current = directoryRole(single.path);
     const roles: Array<[FolderRole, string, string]> = [
       ["source", "Sources Root", "folder-source"],

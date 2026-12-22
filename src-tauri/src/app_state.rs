@@ -4,6 +4,7 @@
 use crate::{
     adhoc::AdhocRegistry, agent_quota::AgentQuotaState, always_awake::AlwaysAwakeState, ide,
     pty::PtyManager, rdp_embed::RdpSessionManager, terminal_window::DetachRegistry,
+    web_access::WebAccessState,
 };
 
 /// Registers the state shared by every window. The platform-specific launcher state is left to the
@@ -17,5 +18,7 @@ pub(crate) fn manage_state<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tau
         .manage(RdpSessionManager::new())
         .manage(AlwaysAwakeState::new())
         .manage(AgentQuotaState::new())
+        .manage(WebAccessState::default())
+        .manage(crate::external_agents::ExternalAgentsState::default())
         .manage(crate::update_coordinator::UpdatesCoordinator::default())
 }

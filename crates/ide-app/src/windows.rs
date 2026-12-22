@@ -286,10 +286,12 @@ pub enum AuxKind {
     Settings,
     Comparison,
     Deployment,
+    /// A browser ([`crate::web`]): `web-<parent>-<n>`, with no webview window behind it.
+    Web,
 }
 
 impl AuxKind {
-    const ALL: [AuxKind; 3] = [AuxKind::Settings, AuxKind::Comparison, AuxKind::Deployment];
+    const ALL: [AuxKind; 4] = [AuxKind::Settings, AuxKind::Comparison, AuxKind::Deployment, AuxKind::Web];
 
     /// Label prefix, and the key of the one remembered geometry shared by every window of the kind.
     pub fn name(self) -> &'static str {
@@ -297,12 +299,13 @@ impl AuxKind {
             AuxKind::Settings => "settings",
             AuxKind::Comparison => "comparison",
             AuxKind::Deployment => "deployment",
+            AuxKind::Web => "web",
         }
     }
 
     /// Several per project window (`<kind>-<parent>-<n>`), else one (`<kind>-<parent>`).
     fn multiple(self) -> bool {
-        self == AuxKind::Comparison
+        matches!(self, AuxKind::Comparison | AuxKind::Web)
     }
 
     /// Shows the project's documents: gets its parent's events and edits made in sibling windows,
@@ -2214,6 +2217,9 @@ mod tests {
         assert_eq!(auxiliary("settings-main"), Some((AuxKind::Settings, "main")));
         assert_eq!(auxiliary("comparison-project-2-14"), Some((AuxKind::Comparison, "project-2")));
         assert_eq!(auxiliary("deployment-project-2"), Some((AuxKind::Deployment, "project-2")));
+        assert_eq!(auxiliary("web-main-3"), Some((AuxKind::Web, "main")));
+        assert_eq!(auxiliary("web-main"), None);
+        assert!(AuxKind::Web.shares_documents() && !AuxKind::Web.modal());
         for label in ["main", "project-1", "comparison-main", "comparison-main-x", "settings-", "settingsmain"] {
             assert_eq!(auxiliary(label), None, "{label}");
         }

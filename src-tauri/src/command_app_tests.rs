@@ -12,7 +12,14 @@ fn app_and_plugin_commands_cover_safe_no_side_effect_paths() {
 
     let listed = omni_plugin_list(app.clone());
     let ids: Vec<&str> = listed.iter().filter_map(|row| row["id"].as_str()).collect();
-    assert_eq!(ids, ["omniterm.agent-quota", "omniterm.always-awake"]);
+    assert_eq!(
+        ids,
+        [
+            "omniterm.agent-quota",
+            "omniterm.always-awake",
+            "omniterm.web-access"
+        ]
+    );
 
     handle_second_instance(&app, &["omniterm".to_string()]);
     handle_second_instance(

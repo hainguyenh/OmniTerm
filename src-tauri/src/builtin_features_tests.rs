@@ -12,16 +12,41 @@ fn fresh_app() -> tauri::App<tauri::test::MockRuntime> {
 }
 
 #[test]
-fn both_features_are_listed_and_on_by_default() {
+fn every_feature_is_listed_and_only_web_access_starts_off() {
     let _guard = crate::test_support::lock();
     let app = fresh_app();
     let rows = descriptors(app.handle());
     let ids: Vec<&str> = rows.iter().filter_map(|row| row["id"].as_str()).collect();
-    assert_eq!(ids, [features::AGENT_QUOTA, features::ALWAYS_AWAKE]);
-    assert!(rows
-        .iter()
-        .all(|row| row["enabled"] == json!(true) && row["source"] == json!("bundled")));
+    assert_eq!(
+        ids,
+        [
+            features::AGENT_QUOTA,
+            features::ALWAYS_AWAKE,
+            features::WEB_ACCESS
+        ]
+    );
+    for row in &rows {
+        assert_eq!(row["source"], json!("bundled"));
+        assert_eq!(row["enabled"], json!(row["id"] != features::WEB_ACCESS));
+    }
     assert!(is_enabled(app.handle(), features::AGENT_QUOTA));
+    assert!(!is_enabled(app.handle(), features::WEB_ACCESS));
+}
+
+#[test]
+fn web_access_stays_off_until_its_server_can_start() {
+    let _guard = crate::test_support::lock();
+    let app = fresh_app();
+    app.manage(crate::web_access::WebAccessState::default());
+    let sign_in = app.path().app_data_dir().expect("app data dir");
+    let _ = std::fs::remove_file(sign_in.join("web-access.json"));
+    let error = set_enabled(app.handle(), features::WEB_ACCESS, true).expect_err("not set up");
+    assert!(error.contains("password"), "{error}");
+    assert!(!is_enabled(app.handle(), features::WEB_ACCESS));
+    let row = set_enabled(app.handle(), features::WEB_ACCESS, false)
+        .expect("saved")
+        .expect("a built-in feature");
+    assert_eq!(row["enabled"], json!(false));
 }
 
 #[test]

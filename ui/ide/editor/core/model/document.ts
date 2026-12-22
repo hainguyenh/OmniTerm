@@ -199,7 +199,8 @@ export function saveCleanupChanges(
 }
 
 export class DocModel {
-  readonly doc: DocId;
+  /** The backend's id; it changes only when `DocumentManager.rejoin` reopens the file. */
+  doc: DocId;
   /** File path, or the URI of a virtual (read-only, language-server provided) document. */
   readonly path: string;
   readonly virtual: boolean;
@@ -602,6 +603,8 @@ export class DocModel {
   save(reason: "explicit" | "auto" | "exact"): Promise<void> {
     const run = async () => {
       if (this.closed || this.meta.readOnly || !this.meta.dirty) return;
+      // Auto-save waits while the user has yet to choose between this buffer and the file.
+      if (reason === "auto" && this.manager.saveGuard?.holds(this)) return;
       const slot = this.primarySlot();
       if (reason === "explicit") {
         for (const p of _saveParticipants()) {
@@ -635,7 +638,14 @@ export class DocModel {
       }
       await this.sync.whenIdle();
       if (this.closed) return;
-      await this.manager.backend.save(this.doc);
+      try {
+        await this.manager.backend.save(this.doc);
+      } catch (error) {
+        const refusal = this.manager.saveGuard?.refused(this, reason, error);
+        if (!refusal) throw error;
+        if (reason === "auto") return;
+        throw refusal;
+      }
       this.modified.clear();
       this.setMeta({ dirty: false });
       _emitEditorEvent({ type: "docSaved", doc: this.doc, path: this.path });
@@ -651,9 +661,27 @@ export class DocModel {
   }
 }
 
+/** For a client whose save can be refused because the file changed under the buffer (Web Access). */
+export interface SaveGuard {
+  /** The user has not chosen a version yet. */
+  holds(model: DocModel): boolean;
+  /** The error to show for a refused save; null when `error` is something else. */
+  refused(model: DocModel, reason: "explicit" | "auto" | "exact", error: unknown): SaveRefusedError | null;
+}
+
+/** A refused save. Its notice has a key: each new try replaces it, and the user's choice removes it. */
+export class SaveRefusedError extends Error {
+  constructor(
+    message: string,
+    readonly noticeKey: string,
+  ) {
+    super(message);
+  }
+}
+
 export interface ManagerHost {
   settings(): Settings | null | undefined;
-  notify(n: { level: "info" | "warning" | "error"; title: string; body?: string }): void;
+  notify(n: { level: "info" | "warning" | "error"; title: string; body?: string; key?: string }): void;
 }
 
 export class DocumentManager {
@@ -667,6 +695,7 @@ export class DocumentManager {
   readonly byId = new Map<DocId, DocModel>();
   private opening = new Map<string, Promise<DocModel>>();
   contributionsVersion = 0;
+  saveGuard: SaveGuard | null = null;
   private disposers: Array<() => void> = [];
 
   constructor(
@@ -677,6 +706,46 @@ export class DocumentManager {
 
   settings() {
     return this.host.settings();
+  }
+
+  /** The connection is lost (Web Access): edits stay here until `rejoin`. */
+  suspend() {
+    for (const model of this.byPath.values()) model.sync.suspend();
+  }
+
+  /** After a reconnect: reopens every document and carries the unsaved edits over. */
+  async rejoin(): Promise<void> {
+    for (const model of [...this.byPath.values()]) {
+      const unsent = !model.sync.idle;
+      const dirty = model.getMeta().dirty || unsent;
+      try {
+        const info = await (model.virtual ? this.backend.openVirtual(model.path) : this.backend.open(model.path));
+        this.byId.delete(model.doc);
+        model.doc = info.id;
+        this.byId.set(info.id, model);
+        const local = model.sync.localText.toString();
+        // Edits the server held but has since lost (the desktop app restarted) come back as its text.
+        const lost = dirty && !unsent && !info.dirty && local !== info.text;
+        const mixed = model.sync.rejoin(info);
+        model.setMeta({ dirty: info.dirty || unsent });
+        if (mixed || lost)
+          this.notify({
+            level: "warning",
+            title: tx("Check this file"),
+            body: tx`${model.path} changed while this browser was disconnected.`,
+          });
+      } catch (error) {
+        // Gone again: nothing is lost yet, and the next reconnect starts over with every document.
+        if ((error as { kind?: unknown } | null)?.kind === "disconnected") return;
+        logError(`document ${model.path}: could not be reopened`, error);
+        if (dirty)
+          this.notify({
+            level: "error",
+            title: tx("Unsaved edits are not saved"),
+            body: tx`${model.path} could not be reopened. Copy your changes before closing it.`,
+          });
+      }
+    }
   }
 
   notify(n: Parameters<ManagerHost["notify"]>[0]) {
@@ -766,7 +835,8 @@ export class DocumentManager {
           console.warn(`autosave of ${model.path} failed`, e);
         }
       }
-      if (model.inUse()) return;
+      // A refused auto-save keeps the model: closing it would drop the only view of the edits.
+      if (model.inUse() || (files?.autoSave !== false && this.saveGuard?.holds(model))) return;
       await model.sync.whenIdle();
       if (model.inUse()) return;
       model.dispose();
@@ -807,7 +877,12 @@ export class DocumentManager {
     );
     if (errors.length) {
       const e = errors[0];
-      this.notify({ level: "error", title: "Could not save", body: e instanceof Error ? e.message : String(e) });
+      this.notify({
+        level: "error",
+        title: "Could not save",
+        body: e instanceof Error ? e.message : String(e),
+        ...(e instanceof SaveRefusedError && { key: e.noticeKey }),
+      });
       if (reason === "explicit")
         throw errors.length === 1 ? e : new AggregateError(errors, e instanceof Error ? e.message : String(e));
     }

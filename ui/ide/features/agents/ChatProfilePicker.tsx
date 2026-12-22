@@ -7,6 +7,7 @@ import type { ClaudeProfileChoice } from "../../../utils/sessionQuickStart";
 import { providerIcon } from "./model";
 import { sameDraftProfile, type ChatProfileSelection } from "./profileIdentity";
 import { wrapperProfileChoices } from "./wrapperProfileChoices";
+import { webSupports } from "../../../web/webMode";
 
 interface Props {
   provider: string;
@@ -27,7 +28,7 @@ const UNAVAILABLE = "unavailable";
 export function ChatProfilePicker({ provider, profiles, terminals = [], profileId, profileBindingKey, disabled, canCreate, onChange }: Props) {
   const tx = useTx();
   const [creating, setCreating] = useState(false);
-  const allowCreation = provider === "claude" && canCreate;
+  const allowCreation = provider === "claude" && canCreate && webSupports("create_claude_profile");
   const choices = wrapperProfileChoices(provider, profiles, terminals, tx);
   if (provider !== "claude" && !choices.length && profileId == null) return null;
   const selected = choices.find((choice) => choice.kind === "profile"

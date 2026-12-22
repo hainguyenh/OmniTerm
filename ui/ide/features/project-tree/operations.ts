@@ -5,6 +5,7 @@
 import { writeClipboardText } from "@/platform/clipboard";
 import { createElement, Fragment } from "react";
 import { askUsagesDetected, fileUsages, viewUsages } from "@/editor/refactor";
+import { webSupports } from "../../../web/webMode";
 import { executeAction, getAction } from "@/platform/actions";
 import { canRevealInFileManager, fileManagerName, fileManagerPath, revealInFileManager } from "@/platform/fileManager";
 import { maybeEditorService, notifications } from "@/workbench/contributions";
@@ -457,7 +458,7 @@ export async function deleteSelection(nodes: ProjectNode[] = selectedNodes()) {
   const folders = nodes.filter((n) => n.dir && paths.includes(n.path)).length;
   const files = nodes.filter((n) => !n.dir && paths.includes(n.path)).map((n) => n.path);
   // IDEA's Delete dialog: "Safe delete (with usage search)", remembered.
-  const searchable = files.length > 0 && files.length <= SAFE_DELETE_MAX_FILES;
+  const searchable = webSupports("lsp_references") && files.length > 0 && files.length <= SAFE_DELETE_MAX_FILES;
   const answer = await confirmChecked({
     title: "Delete",
     ok: "Delete",

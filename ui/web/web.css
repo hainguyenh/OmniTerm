@@ -1,0 +1,596 @@
+/* The browser's layout. Loaded only with the browser's root, so the desktop is not touched. */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+.web-shell,
+.web-start {
+  position: fixed;
+  inset: 0 auto auto 0;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: var(--web-height, 100dvh);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  box-sizing: border-box;
+  background: var(--theme-bg);
+  color: var(--theme-fg);
+  overflow: hidden;
+}
+
+.web-start {
+  align-items: center;
+  justify-content: center;
+}
+
+.web-banner {
+  flex: none;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--theme-sidebar-bg);
+  font-size: 13px;
+  text-align: center;
+}
+
+.web-banner a {
+  display: inline-block;
+  padding: 4px 8px;
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.web-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.web-rail,
+.web-bottom {
+  display: flex;
+  flex: none;
+  background: var(--theme-sidebar-bg);
+}
+
+.web-rail {
+  flex-direction: column;
+  width: 84px;
+  border-right: 1px solid var(--border);
+}
+
+.web-bottom {
+  gap: 4px;
+  padding: 6px 8px 10px;
+  border-top: 1px solid var(--border);
+}
+
+.web-rail button,
+.web-bottom button {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  border: 0;
+  background: none;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+
+.web-bottom button {
+  flex: 1;
+  min-width: 0;
+}
+
+.web-rail button[aria-current],
+.web-bottom button[aria-current] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.web-bottom button[aria-current] {
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.web-rail button[aria-current] {
+  box-shadow: inset 2px 0 var(--accent);
+}
+
+/* A screen takes the focus when it opens, so that the keyboard starts there: no frame around it. */
+.web-side:focus,
+.web-work:focus,
+.web-plugins:focus {
+  outline: none;
+}
+
+.web-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 300px;
+  min-width: 0;
+  min-height: 0;
+  border-right: 1px solid var(--border);
+  overflow: auto;
+}
+
+.web-work,
+.web-plugins {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.web-work > * {
+  flex: 1;
+  min-height: 0;
+}
+
+.web-plugins {
+  padding: 8px;
+  overflow: auto;
+}
+
+[data-layout='phone'] .web-side {
+  width: auto;
+  flex: 1;
+  border-right: 0;
+}
+
+/* The editor keeps its size while another screen covers it, so terminals are not squeezed. */
+.web-work[data-hidden] {
+  visibility: hidden;
+}
+
+[data-layout='phone'] .web-work[data-hidden] {
+  position: absolute;
+  inset: 0;
+}
+
+[data-layout] .web-work[data-hidden]:not(:only-child) {
+  position: absolute;
+  inset: 0;
+}
+
+.web-sessions,
+.web-files,
+.web-git {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* The part of a screen that scrolls, and the one that stays in reach. */
+.web-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 10px;
+  overflow: auto;
+}
+
+.web-dock {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px;
+}
+
+.web-scroll + .web-dock,
+.web-tree + .web-dock {
+  border-top: 1px solid var(--border);
+}
+
+.web-tree {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.web-sessions section + section {
+  margin-top: 10px;
+}
+
+.web-sessions h2 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+
+.web-scroll ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.web-toolbar,
+.web-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.web-spacer {
+  flex: 1;
+}
+
+.web-sessions button,
+.web-row,
+.web-choice button,
+.web-commit button,
+.web-terminal-ended button {
+  min-height: 36px;
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--theme-sidebar-bg);
+  color: inherit;
+  font: inherit;
+}
+
+.web-sessions .web-icon {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+}
+
+.web-sessions .web-primary,
+.web-sessions .web-icon[aria-expanded='true'],
+.web-commit .web-primary {
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.web-sessions button:disabled,
+.web-commit button:disabled {
+  opacity: 0.5;
+}
+
+.web-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.web-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.web-choice {
+  display: flex;
+  gap: 4px;
+}
+
+.web-choice button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.web-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  margin-bottom: 6px;
+  text-align: left;
+}
+
+.web-row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.web-row-title,
+.web-row-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.web-row-detail {
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+.web-status {
+  flex: none;
+  font-size: 12px;
+}
+
+.web-status[data-status='working'] {
+  color: var(--accent);
+}
+
+.web-status[data-status='waiting'] {
+  color: var(--warning, #d29922);
+  font-weight: 600;
+}
+
+.web-empty {
+  padding: 12px;
+  text-align: center;
+  opacity: 0.7;
+}
+
+.web-row mark {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  color: inherit;
+}
+
+.web-check,
+.web-change {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.web-check {
+  margin-bottom: 6px;
+}
+
+.web-change label {
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.web-scroll .web-commit-files {
+  padding-left: 16px;
+}
+
+.web-commit {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.web-commit textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--theme-bg);
+  color: inherit;
+  font: inherit;
+  resize: none;
+}
+
+.web-branch {
+  display: flex;
+  flex: 1;
+  gap: 4px;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+  font-size: 12px;
+  opacity: 0.8;
+}
+
+.web-branch > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.web-status[data-kind='added'],
+.web-status[data-kind='untracked'] {
+  color: var(--success, #3fb950);
+}
+
+.web-status[data-kind='deleted'],
+.web-status[data-kind='conflicted'] {
+  color: var(--danger, #f85149);
+}
+
+/* The tree cuts a long name at the screen's edge instead of scrolling sideways; the whole name is
+   in its tooltip. */
+.web-files [data-content-width] {
+  display: none;
+}
+
+.web-files [role='treeitem'] {
+  width: 100%;
+  overflow: hidden;
+}
+
+.web-terminal {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.web-terminal-screen {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Another viewer's grid: the whole of it, reached by scrolling. */
+.terminal-pane > [data-size-follow] {
+  overflow: auto;
+  touch-action: pan-y;
+}
+
+.web-terminal-ended {
+  display: flex;
+  flex: none;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.web-keys {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 4px 2px;
+  overflow-x: auto;
+  border-top: 1px solid var(--border);
+  background: var(--theme-sidebar-bg);
+  touch-action: pan-x;
+}
+
+.web-keys button {
+  flex: 1 0 40px; /* All nine fit a 390px phone; narrower ones scroll. */
+  min-height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--theme-bg);
+  color: inherit;
+  font-size: 13px;
+}
+
+.web-keys button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.web-plugin-details {
+  padding: 12px;
+}
+
+/* A narrow editor banner wraps, and stays above the buttons that float over the editor. */
+.web-work [role='status'] {
+  position: relative;
+  z-index: 30;
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.web-work [role='status'] > span {
+  white-space: normal;
+}
+
+/* Below a desktop width the first line of a file reaches under the buttons that float there:
+   it starts below them. */
+[data-layout]:not([data-layout='desktop']) [data-editor-host] .cm-content {
+  padding-top: 32px;
+}
+
+/* Notifications leave room for tool window stripes, which a phone does not have. */
+[data-layout='phone'] [aria-live='polite'] {
+  right: 8px;
+}
+
+/* A finger: larger targets, nothing revealed by hover only, no zoom on focusing a field.
+   Scoped to :root, not the shell, so menus and dialogs drawn in <body> are covered too. */
+@media (pointer: coarse) {
+  :root input,
+  :root textarea,
+  :root select,
+  :root [contenteditable='true'],
+  :root .cm-content {
+    font-size: 16px !important; /* iOS zooms into any smaller focused field. */
+  }
+
+  /* xterm sizes its own helper field to the cursor. */
+  :root .xterm-helper-textarea {
+    font-size: inherit !important;
+  }
+
+  /* Tree rows are virtualised: their height is set in webFeatures, not here. */
+  :root button,
+  :root [role='button'],
+  :root [role='menuitem'],
+  :root [role='tab'] {
+    min-height: 40px;
+  }
+
+  :root button {
+    min-width: 40px;
+  }
+
+  /* The frames these fields are drawn in grow with them. */
+  :root {
+    --h-field: 40px !important;
+  }
+
+  /* A switch keeps its shape; its label is what a finger presses. */
+  :root button[role='switch'] {
+    min-width: 0;
+    min-height: 0;
+  }
+
+  :root label:has(button[role='switch']) {
+    min-width: 42px;
+    min-height: 40px;
+  }
+
+  [data-layout]:not([data-layout='desktop']) [data-editor-host] .cm-content {
+    padding-top: 48px;
+  }
+
+  .web-banner a {
+    padding: 11px 8px;
+  }
+
+  :root input:not([type='checkbox'], [type='radio']),
+  :root select {
+    min-height: 40px;
+  }
+
+  /* A box is pressed through its label, and alone that is only as large as the drawn square. */
+  :root label:has(input[type='checkbox'], input[type='radio']) {
+    justify-content: center;
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  :root label.web-check:has(input) {
+    justify-content: flex-start;
+  }
+
+  /* The app's tab strips are shorter than a finger: grow them with their tabs. */
+  :root :has(> [role='tablist']) {
+    height: auto;
+    min-height: 46px;
+  }
+
+  :root [role='tablist'] > :has(> [role='tab']) {
+    height: 40px;
+    max-height: none;
+  }
+
+  :root [data-tab-close] {
+    width: 40px;
+    margin-right: 0;
+  }
+
+  /* Close Tab shows on hover only on the desktop. */
+  :root [data-tab-close] button {
+    opacity: 1;
+  }
+}

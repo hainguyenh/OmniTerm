@@ -7,8 +7,10 @@ import { PluginCard } from './PluginCard'
 interface PluginManagerProps {
   showAlert: UseDialogReturn['showAlert']
   showConfirm: UseDialogReturn['showConfirm']
-  /** The action that opens a plugin's settings page, when it has one. */
+  /** The action that opens a plugin's settings page, when it has one that can be shown now. */
   configureAction?: (pluginId: string) => (() => void) | undefined
+  /** Whether a plugin must be set up on its settings page before it can be switched on. */
+  needsSetup?: (pluginId: string) => Promise<boolean>
   /** Show only this plugin (the Plugins dialog's details pane). */
   onlyPluginId?: string
 }
@@ -18,6 +20,7 @@ export default function PluginManager({
   showAlert,
   showConfirm,
   configureAction,
+  needsSetup,
   onlyPluginId,
 }: PluginManagerProps) {
   const [plugins, setPlugins] = useState<PluginDescriptor[]>([])
@@ -40,6 +43,15 @@ export default function PluginManager({
 
   const toggle = useCallback(async (plugin: PluginDescriptor) => {
     const enable = !plugin.enabled
+    const configure = configureAction?.(plugin.id)
+    if (enable && configure && await needsSetup?.(plugin.id)) {
+      const setUp = await showConfirm(
+        `“${plugin.name}” needs a username and password before it can be switched on.`,
+        { title: 'Set up plugin', confirmLabel: 'Set Up', tone: 'info' },
+      )
+      if (setUp) configure()
+      return
+    }
     const confirmed = await showConfirm(
       `${enable ? 'Enable' : 'Disable'} “${plugin.name}”? Its features will update immediately.`,
       {
@@ -61,7 +73,7 @@ export default function PluginManager({
     } finally {
       setBusyId(null)
     }
-  }, [showAlert, showConfirm])
+  }, [configureAction, needsSetup, showAlert, showConfirm])
 
   const shown = onlyPluginId ? plugins.filter(plugin => plugin.id === onlyPluginId) : plugins
   return (
@@ -77,7 +89,7 @@ export default function PluginManager({
               key={plugin.id}
               plugin={plugin}
               busy={busyId === plugin.id}
-              onConfigure={plugin.enabled ? configureAction?.(plugin.id) : undefined}
+              onConfigure={configureAction?.(plugin.id)}
               onToggle={() => { void toggle(plugin) }}
             />
           ))}

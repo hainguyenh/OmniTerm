@@ -10,6 +10,7 @@ pub const IDE_EVENT: &str = "ide://event";
 pub fn document_edit_peers(app: &AppHandle, source: &str) -> Vec<String> {
     let owner = crate::state::AppState::owner_window(source);
     let mut peers = crate::windows::document_windows(app, owner);
+    peers.extend(crate::web::labels_of(owner));
     peers.push(owner.to_owned());
     peers.retain(|label| label != source);
     peers
@@ -25,14 +26,16 @@ pub fn emit_document_edit(
 ) {
     let event = IdeEvent::DocPatched { doc, base_version, version, changes, workspace_edit: false };
     for label in peers {
-        if let Err(e) = app.emit_to(label, IDE_EVENT, &event) {
+        if crate::web::is_web(&label) {
+            crate::web::event(Some(&label), &event);
+        } else if let Err(e) = app.emit_to(label, IDE_EVENT, &event) {
             tracing::warn!("failed to broadcast document edit: {e}");
         }
     }
 }
 
-/// Forwards events to one window (`Some(label)`, plus its auxiliary windows that show its
-/// project's documents) or to all windows.
+/// Forwards events to one window (`Some(label)`, plus its auxiliary windows and browsers that
+/// show its project's documents) or to all windows and browsers.
 pub struct TauriSink {
     pub app: AppHandle,
     pub window: Option<String>,
@@ -75,6 +78,7 @@ impl EventSink for TauriSink {
                 }
             });
         }
+        crate::web::event(self.window.as_deref(), &event);
         let result = match &self.window {
             Some(label) => {
                 for target in crate::windows::document_windows(&self.app, label)

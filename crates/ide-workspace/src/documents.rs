@@ -651,21 +651,90 @@ impl Documents {
             if !st.dirty || st.uri.is_some() {
                 return Ok(());
             }
-            let text = st.doc.text_for_save();
-            let mtime = if st.native_to_ascii {
-                ide_vfs::save_properties_text(&st.path, &text)?
-            } else {
-                ide_vfs::save_text(&st.path, &text, &st.encoding, st.has_bom)?
-            };
-            st.disk_mtime = mtime;
-            st.disk_len = disk_len(&st.path);
-            self.set_dirty(doc, st, false);
-            if st.observed {
-                let text = st.doc.text();
-                for o in self.observers() {
-                    o.saved(doc, &st.path, &text);
-                }
+            self.write_locked(doc, st)
+        })
+    }
+
+    fn write_locked(&self, doc: DocId, st: &mut DocState) -> IdeResult<()> {
+        let text = st.doc.text_for_save();
+        let mtime = if st.native_to_ascii {
+            ide_vfs::save_properties_text(&st.path, &text)?
+        } else {
+            ide_vfs::save_text(&st.path, &text, &st.encoding, st.has_bom)?
+        };
+        st.disk_mtime = mtime;
+        st.disk_len = disk_len(&st.path);
+        self.set_dirty(doc, st, false);
+        if st.observed {
+            let text = st.doc.text();
+            for o in self.observers() {
+                o.saved(doc, &st.path, &text);
             }
+        }
+        Ok(())
+    }
+
+    /// The file as it reads now, in the document's codec.
+    fn on_disk(&self, st: &DocState) -> IdeResult<ide_vfs::LoadedText> {
+        let loaded = Self::load_with_defaults(&st.path, &self.file_defaults())?;
+        if loaded.binary || st.encoding == "utf-8" {
+            return Ok(loaded);
+        }
+        Self::load_as(&st.path, &st.encoding, st.native_to_ascii)
+    }
+
+    /// Writes the buffer over whatever the file holds now, on purpose: also when the buffer is
+    /// clean or the file is gone. `keep` gets the text about to be replaced first; when that
+    /// cannot be read as text, or `keep` fails, the file is left alone.
+    pub fn overwrite(&self, doc: DocId, keep: impl FnOnce(&Path, &str) -> IdeResult<()>) -> IdeResult<()> {
+        self.with_doc(doc, |st| {
+            if st.read_only || st.uri.is_some() {
+                return Err(read_only_error(&st.path));
+            }
+            if st.path.try_exists()? {
+                if std::fs::metadata(&st.path)?.permissions().readonly() {
+                    return Err(read_only_error(&st.path));
+                }
+                let disk = self.on_disk(st)?;
+                if disk.binary || disk.too_large {
+                    return Err(IdeError::invalid(format!(
+                        "{} now holds content that cannot be kept in local history",
+                        st.path.display()
+                    )));
+                }
+                keep(&st.path, &disk.text)?;
+            } else if let Some(folder) = st.path.parent() {
+                std::fs::create_dir_all(folder)?;
+            }
+            self.write_locked(doc, st)
+        })
+    }
+
+    /// Replaces the buffer with what the file holds, dropping unsaved changes; every view gets
+    /// the change as a patch. `keep` gets the text being dropped, when it differs.
+    pub fn revert(&self, doc: DocId, keep: impl FnOnce(&Path, &str)) -> IdeResult<()> {
+        self.with_doc(doc, |st| {
+            if st.uri.is_some() || st.binary || ide_vfs::is_archive_path(&st.path) {
+                return Err(read_only_error(&st.path));
+            }
+            let loaded = self.on_disk(st)?;
+            if loaded.binary || loaded.too_large {
+                return Err(IdeError::invalid(format!("{} is no longer a text file", st.path.display())));
+            }
+            let dropped = st.doc.text_for_save();
+            if dropped != loaded.text {
+                keep(&st.path, &dropped);
+            }
+            st.native_to_ascii = self.file_defaults().native_to_ascii_for(&st.path);
+            st.disk_mtime = loaded.mtime_ms;
+            st.disk_len = disk_len(&st.path);
+            st.encoding = loaded.encoding;
+            st.has_bom = loaded.has_bom;
+            st.large = loaded.large;
+            let configured = st.editorconfig.as_ref().and_then(|ec| ec.end_of_line);
+            st.doc.set_line_ending(configured.unwrap_or_else(|| LineEnding::detect(&loaded.text)));
+            self.replace_locked(doc, st, &loaded.text)?;
+            self.set_dirty(doc, st, false);
             Ok(())
         })
     }

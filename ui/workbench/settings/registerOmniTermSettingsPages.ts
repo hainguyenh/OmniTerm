@@ -1,6 +1,7 @@
 import { lazyComponent } from '../../ide/ui'
 import { registerSettingsPage } from '../../ide/workbench/contributions'
 import { diag } from '../../diag'
+import { isWebClient, WEB_ACCESS_PAGE_ID } from '../../features/web-access/webAccessAPI'
 
 import { agentSettingsPage, OMNITERM_SETTINGS_PAGES } from './settingsPageIds'
 
@@ -116,6 +117,17 @@ export function registerOmniTermSettingsPages(): () => void {
       component: lazyComponent(() => pages().then((m) => m.AboutPage)),
     }),
   ]
+
+  // Not behind the feature switch: the page sets the username and password the server needs first.
+  if (!isWebClient()) {
+    disposers.push(registerSettingsPage({
+      id: WEB_ACCESS_PAGE_ID,
+      title: 'Web Access',
+      order: 12,
+      keywords: ['web', 'browser', 'phone', 'tablet', 'remote', 'network', 'password', 'https'],
+      component: lazyComponent(() => import('../../features/web-access/WebAccessSettings').then((m) => m.WebAccessSettings)),
+    }))
+  }
 
   let live = true
   const resyncs: Array<() => void> = []

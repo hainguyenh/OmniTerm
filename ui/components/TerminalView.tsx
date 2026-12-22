@@ -3,13 +3,12 @@ import React, { useEffect, useRef } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
-import { noteSubmittedInput, onAgentLaunch } from '../utils/agentLaunchSignal'
+import { noteSubmittedInput } from '../utils/agentLaunchSignal'
 import { interceptPaneInput } from '../utils/paneInputHold'
 import { registerPaneConsole } from '../utils/paneConsoles'
 import { registerPaneScreen } from '../utils/paneScreens'
-import { imagePasteModeFor, latchAgent } from '../utils/agentRegistry'
+import { latchAgent } from '../utils/agentRegistry'
 import { parseAgentTitle } from '../utils/agentTitle'
-import { getPanePresence } from '../utils/agentPresenceStore'
 import { findSessionByTabId } from '../utils/agentSessionStorage'
 import { createCoalescer } from '../utils/coalesce'
 import { createWebglController } from '../utils/webglController'
@@ -35,6 +34,9 @@ import { createFontRemeasurer } from '../utils/terminalFontRemeasure'
 import { observeTerminalResize } from '../utils/terminalResize'
 import { installImeInput } from '../utils/imeInput'
 import { installTerminalInterruptReset } from '../utils/terminalInterruptReset'
+import { createViewerTerminal } from '../terminal/viewerTerminal'
+import { isWeb } from '../web/webMode'
+import { usePaneAgent } from './usePaneAgent'
 import TerminalViewLinkMenuHost from './TerminalViewLinkMenuHost'
 import PastedImageViewerHost from './PastedImageViewerHost'
 import SessionUnavailableOverlay from './SessionUnavailableOverlay'
@@ -44,7 +46,7 @@ import { useTerminalAppearance } from './useTerminalAppearance'
 
 export { DEFAULT_MONO_STACK }
 
-const TerminalView: React.FC<TerminalViewProps> = ({ id, connection, onStatus, onRestart, onMetrics, onActivity, onExit, onTitleChange, onCwdChange, theme, darkMode, look, fontSize, smartColors, fontFamilyMono, onFontSizeChange, mode = 'connect', active = true, layoutEpoch, shortcuts, enterModes }) => {
+const TerminalView: React.FC<TerminalViewProps> = ({ id, connection, onStatus, onRestart, onMetrics, onActivity, onExit, onTitleChange, onCwdChange, theme, darkMode, look, fontSize, smartColors, fontFamilyMono, onFontSizeChange, mode = 'connect', active = true, layoutEpoch, shortcuts, enterModes, onUnavailable }) => {
   const terminalRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
   const [sessionUnavailable, setSessionUnavailable] = React.useState(false)
@@ -74,32 +76,11 @@ const TerminalView: React.FC<TerminalViewProps> = ({ id, connection, onStatus, o
   const smartColorsRef = useRef(smartColors)
   smartColorsRef.current = smartColors
 
-  // The agent currently running in this pane (from OSC title, connection command, or process presence).
-  // Decides the image-paste strategy per agent — read at paste time so an agent launched inside
-  // an existing shell applies without a remount.
-  const resolveCurrentAgent = (fallback: string | null) =>
-    fallback ??
-    findSessionByTabId(id)?.agent ??
-    parseAgentTitle((connection as { localCommand?: string }).localCommand)?.agentName ??
-    parseAgentTitle((connection as { command?: string }).command)?.agentName ??
-    getPanePresence(id)?.agent ??
-    null
-  const initialAgent = parseAgentTitle(connection.name)?.agentName ??
-    parseAgentTitle(connection.shell)?.agentName ??
-    resolveCurrentAgent(null)
-  const agentNameRef = useRef<string | null>(initialAgent)
-  const currentAgent = () => resolveCurrentAgent(agentNameRef.current)
-  const canInsertImagePaths = () => imagePasteModeFor(currentAgent()) === 'insert-path'
-
-  useEffect(() => {
-    return onAgentLaunch((sessionId, agent) => {
-      if (sessionId === id) agentNameRef.current = latchAgent(agentNameRef.current, agent)
-    })
-  }, [id])
+  const { agentNameRef, currentAgent, canInsertImagePaths } = usePaneAgent(id, connection)
 
   // Stable refs so callbacks don't re-trigger the main effect.
-  const cbs = useRef({ onStatus, onRestart, onMetrics, onActivity, onTitleChange, onCwdChange, onExit, onFontSizeChange })
-  cbs.current = { onStatus, onRestart, onMetrics, onActivity, onTitleChange, onCwdChange, onExit, onFontSizeChange }
+  const cbs = useRef({ onStatus, onRestart, onMetrics, onActivity, onTitleChange, onCwdChange, onExit, onFontSizeChange, onUnavailable })
+  cbs.current = { onStatus, onRestart, onMetrics, onActivity, onTitleChange, onCwdChange, onExit, onFontSizeChange, onUnavailable }
 
   useEffect(() => {
     setSessionUnavailable(false)
@@ -124,6 +105,8 @@ const TerminalView: React.FC<TerminalViewProps> = ({ id, connection, onStatus, o
     if (!terminalRef.current) return
 
     const isLocal = connection.type === 'LOCAL'
+    // A browser is a second viewer of a session the desktop owns.
+    const web = isWeb()
     cwdRef.current ??= connection.localCwd ?? findSessionByTabId(id)?.cwd ?? null
 
     const term = new Terminal(createTerminalOptions({
@@ -191,23 +174,28 @@ const TerminalView: React.FC<TerminalViewProps> = ({ id, connection, onStatus, o
     let lastRows = -1
     let lastClientWidth = -1
     let lastClientHeight = -1
+    const viewer = createViewerTerminal({ id, term, element: terminalRef.current, refit: () => safeFit(true) })
     const safeFit = (force = false) => {
       const el = terminalRef.current
       if (!el || el.clientWidth === 0 || el.clientHeight === 0) return
+      // A browser's hidden pane must not take the size from whoever is looking at the session.
+      if (web && !activeRef.current) return
 
       const pixelSizeChanged = el.clientWidth !== lastClientWidth || el.clientHeight !== lastClientHeight
       lastClientWidth = el.clientWidth
       lastClientHeight = el.clientHeight
 
       try {
-        fitAddon.fit()
+        const follows = viewer.sharing.follows() === true
+        if (!follows) fitAddon.fit()
         if (activeRef.current) webglController.load()
-        if (!force && term.cols === lastCols && term.rows === lastRows) {
+        if (follows || (!force && term.cols === lastCols && term.rows === lastRows)) {
           if (pixelSizeChanged) term.refresh(0, term.rows - 1)
           return
         }
         lastCols = term.cols
         lastRows = term.rows
+        viewer.sharing.sent(term.cols, term.rows)
         api.resize({ cols: term.cols, rows: term.rows })
       } catch {
         fitCoalescer.schedule()
@@ -226,7 +214,7 @@ const TerminalView: React.FC<TerminalViewProps> = ({ id, connection, onStatus, o
     const stopGuard = createTerminalStopGuard({
       term, isLocal, getAgent: currentAgent, name: connection.name, isCurrent: () => termRef.current === term, sendData,
     })
-    term.onData(stopGuard.handleInput)
+    term.onData(viewer.input(stopGuard.handleInput))
     // Selection auto-copy + paste. The key bindings that reach these live in the handler below.
     // The indirection exists because the highlighter a paste has to quiet lives in the stream below,
     // which cannot be created until this pane's fit/resize plumbing is in place.
@@ -352,7 +340,10 @@ const TerminalView: React.FC<TerminalViewProps> = ({ id, connection, onStatus, o
     const stream = attachTerminalStream({
       term, api, id, isLocal, host: connection.host, mode,
       onStatus: (s) => cbs.current.onStatus?.(s),
-      onUnavailable: () => setSessionUnavailable(true),
+      onUnavailable: () => {
+        setSessionUnavailable(true)
+        cbs.current.onUnavailable?.()
+      },
       onExit: (code) => {
         stopGuard.noteExit()
         if (recentlyInterrupted(id, Date.now())) {
@@ -390,6 +381,7 @@ const TerminalView: React.FC<TerminalViewProps> = ({ id, connection, onStatus, o
       fitCoalescer.cancel()
       remeasureCoalescer.cancel()
       disposeResizeObserver()
+      viewer.dispose()
       clipboard.dispose()
       plainLinkDisposable.dispose()
       titleDisposable.dispose()

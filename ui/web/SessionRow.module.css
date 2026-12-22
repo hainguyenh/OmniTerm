@@ -1,0 +1,16 @@
+.item {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.item .open {
+  flex: 1;
+  margin-bottom: 0;
+}
+.item .rename {
+  flex: none;
+  align-self: stretch;
+  width: 40px;
+  height: auto;
+  padding: 0;
+}

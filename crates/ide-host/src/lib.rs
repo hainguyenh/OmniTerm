@@ -5,6 +5,7 @@
 #![recursion_limit = "256"]
 
 pub mod data_dirs;
+mod disk_baseline;
 pub mod environment;
 mod formatter;
 pub mod index_scope;
@@ -23,6 +24,7 @@ pub mod rpc;
 pub mod shell_env;
 pub mod trust;
 
+pub use disk_baseline::DiskBaseline;
 pub use project::{Project, apply_git_executable, apply_workspace_edit, history_retention};
 
 use ide_core::{CancellationToken, IdeError, IdeResult, RequestId, SharedSink};

@@ -30,6 +30,8 @@ pub struct Project {
     pub languages: Arc<LanguageRegistry>,
     pub settings: Arc<SettingsStore>,
     pub documents: Arc<Documents>,
+    /// The files as the open documents last saw them.
+    pub disk: Arc<crate::DiskBaseline>,
     pub(crate) plugin_diagnostics: Arc<crate::plugins::diagnostics::Diagnostics>,
     pub history: Arc<LocalHistory>,
     /// Undo stack of file move / rename refactorings.
@@ -317,6 +319,8 @@ impl Host {
         }
         let syntax = Arc::new(SyntaxCache::new(self.syntax()));
         documents.add_observer(Arc::new(SyntaxObserver(syntax.clone())));
+        let disk = Arc::new(crate::DiskBaseline::default());
+        documents.add_observer(disk.clone());
         documents.add_observer(Arc::new(LspObserver(lsp.clone())));
         documents.add_observer(Arc::new(HistoryObserver(history.clone())));
         documents.add_observer(Arc::new(DeployObserver {
@@ -542,6 +546,7 @@ impl Host {
             languages,
             settings,
             documents,
+            disk,
             history,
             moves: FileMoves::new(),
             index,
@@ -641,6 +646,8 @@ impl Host {
         agents.set_mcp_servers_hook(Box::new(move || {
             ide_agent::mcp::servers_from_settings(&Default::default(), &mcp_settings.effective().agents.mcp_servers)
         }));
+        let suggestions = settings.clone();
+        agents.set_suggestions_hook(Box::new(move || suggestions.effective().agents.prompt_suggestions));
         let settings = settings.clone();
         agents.set_session_folders_hook(Box::new(move || settings.effective().agents.session_folders));
         (db, http_history, agents)
@@ -681,6 +688,8 @@ impl Host {
         lsp.set_servers_hook(Box::new(|_, _| Vec::new()));
         let syntax = Arc::new(SyntaxCache::new(self.syntax()));
         documents.add_observer(Arc::new(SyntaxObserver(syntax.clone())));
+        let disk = Arc::new(crate::DiskBaseline::default());
+        documents.add_observer(disk.clone());
         documents.add_observer(Arc::new(HistoryObserver(history.clone())));
         let watcher = light_watcher(&dir, &sink, &documents, &history)?;
         let project_key = project_key(&dir);
@@ -699,6 +708,7 @@ impl Host {
             languages,
             settings,
             documents,
+            disk,
             history,
             moves: FileMoves::new(),
             index,

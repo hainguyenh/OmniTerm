@@ -64,6 +64,11 @@ function isOutOfSync(e: unknown): boolean {
   return typeof e === "object" && e !== null && (e as { kind?: string }).kind === "outOfSync";
 }
 
+/** The connection to the server is gone (Web Access): the request has no answer. */
+function isDisconnected(e: unknown): boolean {
+  return typeof e === "object" && e !== null && (e as { kind?: string }).kind === "disconnected";
+}
+
 export function toTextChanges(cs: ChangeSet): TextChange[] {
   const out: TextChange[] = [];
   cs.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
@@ -99,6 +104,8 @@ export class DocSync {
   private pendingRemote: RemotePatch[] = [];
   private flushScheduled = false;
   private resyncing = false;
+  /** No server to send to: local changes wait for `rejoin`. */
+  private suspended = false;
   private generation = 0;
   private disposed = false;
   private idleWaiters: Array<() => void> = [];
@@ -136,7 +143,7 @@ export class DocSync {
 
   /** Sends buffered changes now if nothing is in flight. */
   flush() {
-    if (this.disposed || this.inflight || !this.buffer || this.resyncing) return;
+    if (this.disposed || this.suspended || this.inflight || !this.buffer || this.resyncing) return;
     this.inflight = this.buffer;
     this.buffer = null;
     this.inflightStale = false;
@@ -155,6 +162,50 @@ export class DocSync {
     if (this.disposed || patch.version <= this.serverVersion) return;
     this.pendingRemote.push(patch);
     this.drainRemote();
+  }
+
+  /** Holds every change here: the connection is lost, and with it the server's answer. */
+  suspend() {
+    this.suspended = true;
+    clearTimeout(this.graceTimer);
+  }
+
+  /**
+   * Continues on the server's document after a reconnect, sending what it has not got. True when
+   * the document changed meanwhile under unsent edits, which the user should look over.
+   */
+  rejoin(snap: { text: string; version: number }): boolean {
+    if (this.disposed) return false;
+    // Replies still due from the old connection are not about this document any more.
+    this.generation++;
+    clearTimeout(this.graceTimer);
+    this.suspended = false;
+    this.resyncing = false;
+    this.inflightStale = false;
+    this.rebases = 0;
+    this.pendingRemote = [];
+    const server = Text.of(snap.text.split("\n"));
+    // The edit arrived and only its answer was lost.
+    if (this.inflight && server.eq(this.inflight.apply(this.confirmed))) {
+      this.confirmed = server;
+      this.inflight = null;
+    }
+    if (server.eq(this.localText)) {
+      this.confirmed = server;
+      this.serverVersion = snap.version;
+      this.inflight = null;
+      this.buffer = null;
+      this.resolveIdle();
+      return false;
+    }
+    const pending = !!this.inflight || !!this.buffer;
+    const changed = !server.eq(this.confirmed);
+    const changes = minimalChanges(this.confirmed.toString(), snap.text);
+    this.applyRemoteNow({ baseVersion: this.serverVersion, version: snap.version, changes });
+    this.inflightStale = false;
+    this.resend();
+    this.resolveIdle();
+    return pending && changed;
   }
 
   dispose() {
@@ -202,6 +253,10 @@ export class DocSync {
   }
 
   private onReject(error: unknown) {
+    if (isDisconnected(error)) {
+      this.suspended = true;
+      return;
+    }
     if (!isOutOfSync(error)) {
       this.host.onError?.(error);
       this.hardResync(error);
@@ -233,6 +288,7 @@ export class DocSync {
   private resend() {
     this.resyncing = false;
     this.inflightStale = false;
+    if (this.suspended) return;
     if (!this.inflight) {
       this.flush();
       return;
@@ -251,8 +307,12 @@ export class DocSync {
     try {
       snap = await this.transport.snapshot();
     } catch (e) {
-      this.host.onError?.(e);
       this.resyncing = false;
+      if (isDisconnected(e)) {
+        this.suspended = true;
+        return;
+      }
+      this.host.onError?.(e);
       this.resolveIdle(true);
       return;
     }
@@ -312,6 +372,11 @@ export class DocSync {
       snap = await this.transport.snapshot();
     } catch (e) {
       if (gen !== this.generation) return;
+      if (isDisconnected(e)) {
+        this.suspended = true;
+        this.resyncing = false;
+        return;
+      }
       this.host.onError?.(e);
       this.inflight = null;
       this.buffer = null;

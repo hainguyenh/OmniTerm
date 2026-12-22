@@ -97,6 +97,11 @@ fn shipped_builtins(themes: Vec<serde_json::Value>) -> Vec<serde_json::Value> {
 
 #[tauri::command]
 pub async fn list_themes<R: Runtime>(app: AppHandle<R>) -> Result<Vec<serde_json::Value>, String> {
+    all_themes(&app)
+}
+
+/// Every theme the app offers: the built-in ones, then the user's own.
+pub(crate) fn all_themes<R: Runtime>(app: &AppHandle<R>) -> Result<Vec<serde_json::Value>, String> {
     // 1. Built-in themes: start with the compiled-in copies so any bundle or single-exe build
     //    always includes them, then layer any shipped files from `resource_dir()/builtinThemes`.
     let disk_builtin = match app.path().resource_dir() {
@@ -107,7 +112,7 @@ pub async fn list_themes<R: Runtime>(app: AppHandle<R>) -> Result<Vec<serde_json
 
     // 2. The user's own themes. Unlike the built-ins, this root is created if absent — failing to
     //    create it is a real error, because it is where `save_theme` is about to write.
-    let user = read_theme_dir(&get_themes_dir(&app)?);
+    let user = read_theme_dir(&get_themes_dir(app)?);
 
     Ok(merge_theme_roots(builtin, user))
 }

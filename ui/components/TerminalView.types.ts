@@ -9,6 +9,8 @@ export interface TerminalViewProps {
   onStatus?: (status: SessionStatus) => void
   /** Called when an attached session no longer exists and this pane needs a fresh session. */
   onRestart?: () => void
+  /** The session this pane attached to no longer exists. */
+  onUnavailable?: () => void
   /** Live session metrics (latency + remote CPU/RAM/disk) pushed from the main process. */
   onMetrics?: (m: SessionMetrics) => void
   /**
