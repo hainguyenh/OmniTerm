@@ -26,6 +26,7 @@ import {
 } from '../sessions/sessionClose'
 import { SESSION_KIND, sessionInput } from '../sessions/sessionInput'
 import { registerSessionKind } from '../sessions/registerSessionKind'
+import { useSessionNames } from '../sessions/sessionNames'
 import { dockSession, isDocked, resetTerminalDock } from '../terminalDock/terminalDockStore'
 
 const holder = vi.hoisted(() => ({ controller: null as unknown, stop: vi.fn(async () => false) }))
@@ -161,6 +162,10 @@ describe('session editor kind', () => {
     const kind = useContributions.getState().editorKinds.get(SESSION_KIND)!
     expect(kind.title(sessionInput('a'))).toBe('claude // repo')
     expect(kind.title(sessionInput('gone'))).toBe('Terminal')
+    // A name the user gave comes first.
+    useSessionNames.setState({ names: { a: 'Build box' } })
+    expect(kind.title(sessionInput('a'))).toBe('Build box')
+    useSessionNames.setState({ names: {} })
     expect(kind.title({ kind: SESSION_KIND, key: 'bad' })).toBe('Terminal')
     expect(kind).toMatchObject({ restorable: true, keepAlive: true, exemptFromTabLimit: true })
   })

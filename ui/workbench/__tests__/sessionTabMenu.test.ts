@@ -73,6 +73,7 @@ describe('session tab menu', () => {
   it('offers every action of a running local shell', () => {
     publish(info('a'))
     expect(labels(sessionTabMenuItems('a'))).toEqual([
+      'Rename…',
       'Terminal Theme',
       'Stop Current Process',
       'Clear Terminal',
@@ -132,7 +133,7 @@ describe('session tab menu', () => {
     expect(labels(ssh)).not.toContain('Open Folder in Explorer')
     find(ssh, 'Clear Terminal').run?.()
     expect(connect.sshInput).toHaveBeenCalledWith('s', '\x0c')
-    expect(labels(sessionTabMenuItems('r'))).toEqual(['Terminal Theme'])
+    expect(labels(sessionTabMenuItems('r'))).toEqual(['Rename…', 'Terminal Theme'])
   })
 
   it('shows the agent bookmark state and toggles it', () => {

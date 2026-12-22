@@ -265,13 +265,21 @@ fn a_renderer_save_never_overwrites_the_built_in_feature_state() {
     let off = json!({ "disabledBuiltinFeatures": ["omniterm.always-awake"] });
     write_settings_raw(app.handle(), merge_shallow(&defaults(), &off)).expect("seed the settings");
     // A window that read its copy before the toggle saves the whole object back.
-    let stale = json!({ "fontSize": 19, "disabledBuiltinFeatures": [] });
+    let stale = json!({
+        "fontSize": 19,
+        "disabledBuiltinFeatures": [],
+        "enabledBuiltinFeatures": ["omniterm.web-access"],
+    });
     tauri::async_runtime::block_on(save_settings(app.handle().clone(), stale)).expect("save");
     let stored = read_settings(app.handle());
     assert_eq!(stored["fontSize"], json!(19));
     assert_eq!(
         stored["disabledBuiltinFeatures"],
         json!(["omniterm.always-awake"])
+    );
+    assert_ne!(
+        stored["enabledBuiltinFeatures"],
+        json!(["omniterm.web-access"])
     );
     let _ = std::fs::remove_file(path);
 }
@@ -291,4 +299,26 @@ fn writing_over_a_settings_path_that_is_a_directory_reports_the_failure() {
     assert!(result
         .expect_err("a directory cannot be overwritten")
         .starts_with("Failed to write settings file"));
+}
+
+#[test]
+fn only_its_own_switch_lets_browsers_control_agents_outside_omniterm() {
+    let _guard = crate::test_support::lock();
+    let app = crate::test_support::mock_app();
+    let path = settings_path(app.handle()).unwrap();
+    let _ = std::fs::remove_file(&path);
+    let save = |patch: Value| {
+        tauri::async_runtime::block_on(save_settings(app.handle().clone(), patch)).expect("save");
+        read_settings(app.handle())
+    };
+    assert_eq!(
+        save(json!({ "outsideAgentsInBrowser": true }))["outsideAgentsInBrowser"],
+        json!(true)
+    );
+    save(json!({ "outsideAgentsInBrowser": false }));
+    // A window that read its copy while it was on saves the whole object back.
+    let stored = save(json!({ "fontSize": 19, "outsideAgentsInBrowser": true }));
+    assert_eq!(stored["fontSize"], json!(19));
+    assert_eq!(stored["outsideAgentsInBrowser"], json!(false));
+    let _ = std::fs::remove_file(path);
 }

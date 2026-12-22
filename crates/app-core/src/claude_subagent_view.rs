@@ -4,7 +4,7 @@
 //! ever opened for reading. Nothing here talks to the agent's terminal or process.
 
 use crate::claude_subagents::subagent_path;
-use crate::claude_transcript::render_subagent_chunk;
+use crate::claude_transcript::{render_session_chunk, render_subagent_chunk};
 use app_protocol::claude_session::SubAgentTranscriptChunk;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Seek, SeekFrom};
@@ -27,6 +27,24 @@ pub fn read_subagent_chunk(
 ) -> io::Result<SubAgentTranscriptChunk> {
     let path = subagent_path(transcript, agent_id)
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "sub-agent transcript not found"))?;
+    read_chunk(&path, offset, speaker, render_subagent_chunk)
+}
+
+/// The same for a session's own conversation, without its sub-agents'.
+pub fn read_session_chunk(
+    transcript: &Path,
+    offset: u64,
+    speaker: Option<&str>,
+) -> io::Result<SubAgentTranscriptChunk> {
+    read_chunk(transcript, offset, speaker, render_session_chunk)
+}
+
+fn read_chunk(
+    path: &Path,
+    offset: u64,
+    speaker: Option<&str>,
+    render: impl Fn(&str, Option<&str>) -> (String, Option<String>),
+) -> io::Result<SubAgentTranscriptChunk> {
     let mut file = File::open(path)?;
     let len = file.metadata()?.len();
     // A file shorter than where the viewer stopped was replaced: begin again.
@@ -49,7 +67,7 @@ pub fn read_subagent_chunk(
         raw.extend_from_slice(&line);
     }
     let next_offset = start + consumed;
-    let (text, speaker) = render_subagent_chunk(&String::from_utf8_lossy(&raw), speaker);
+    let (text, speaker) = render(&String::from_utf8_lossy(&raw), speaker);
     Ok(SubAgentTranscriptChunk {
         text,
         next_offset,

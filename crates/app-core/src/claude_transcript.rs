@@ -127,10 +127,23 @@ pub fn render_transcript(jsonl: &str, session_id: &str) -> String {
 /// `speaker` returned with the previous slice, so a reply split across slices keeps one heading.
 /// Returns the text and who spoke last.
 pub fn render_subagent_chunk(jsonl: &str, speaker: Option<&str>) -> (String, Option<String>) {
+    render_chunk(jsonl, speaker, true)
+}
+
+/// The same for the session's own file, whose sub-agent records are left out.
+pub fn render_session_chunk(jsonl: &str, speaker: Option<&str>) -> (String, Option<String>) {
+    render_chunk(jsonl, speaker, false)
+}
+
+fn render_chunk(
+    jsonl: &str,
+    speaker: Option<&str>,
+    include_sidechain: bool,
+) -> (String, Option<String>) {
     let mut writer = Writer {
         out: String::new(),
         speaker: speaker.and_then(Speaker::from_key),
-        include_sidechain: true,
+        include_sidechain,
     };
     render_lines(&mut writer, jsonl);
     (writer.out, writer.speaker.map(|s| s.key().to_string()))

@@ -5,6 +5,7 @@ import { confirmSessionClose, onSessionTabClosed } from './sessionClose'
 import { SESSION_KIND, parseSessionInput } from './sessionInput'
 import { registerSessionTabFeatures } from './registerSessionTabFeatures'
 import { registerAgentTabIcons, sessionIconName } from './sessionIcons'
+import { followSessionNames, sessionNameOf, useSessionNames } from './sessionNames'
 import { registerSessionPlaces } from './sessionPlaces'
 import { SessionTab } from './SessionTab'
 import { SessionTabStatus } from './SessionTabStatus'
@@ -22,7 +23,7 @@ export function registerSessionKind(): () => void {
     component: SessionTab,
     title: (input) => {
       const id = parseSessionInput(input)
-      return sessionTabTitle(id ? sessionById(id) : undefined, agentProfileOf(id))
+      return sessionNameOf(id) ?? sessionTabTitle(id ? sessionById(id) : undefined, agentProfileOf(id))
     },
     icon: (input) => sessionIconName(parseSessionInput(input)),
     trailing: (input) => {
@@ -46,6 +47,8 @@ export function registerSessionKind(): () => void {
     names = next
     notifyTabTitlesChanged()
   })
+  const stopNames = followSessionNames()
+  const stopTitles = useSessionNames.subscribe(() => notifyTabTitlesChanged())
   const stopFeatures = registerSessionTabFeatures()
   const stopIcons = registerAgentTabIcons()
   const stopPlaces = registerSessionPlaces()
@@ -53,6 +56,8 @@ export function registerSessionKind(): () => void {
     stopPlaces()
     stopIcons()
     stopFeatures()
+    stopTitles()
+    stopNames()
     unsubscribe()
     unregister()
   }

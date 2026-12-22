@@ -52,6 +52,9 @@ fn main() {
     {
         std::process::exit(app_core::agent_quota::run_guard_mode(&args));
     }
+    if args.iter().any(|arg| arg == app_lib::MIRROR_FLAG) {
+        std::process::exit(app_lib::run_console_mirror(&args));
+    }
     if args.iter().any(|arg| arg == "--sessiond") {
         let result = state_dir_arg(&args).and_then(session_core::run_daemon);
         if result.is_err() {
