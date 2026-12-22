@@ -1,5 +1,42 @@
 # Changelog
 
+## [v0.2.2] — 2026-12-23
+
+### Added
+- **Web Access**: Use OmniTerm in a browser on this computer, or on a phone, tablet or another computer. It is a built-in feature, off by default: set a username and password under **Settings → System Settings → Web Access**, choose a port or keep 7681, then switch it on. While it is on, a button on the right sidebar opens its settings. Anyone who signs in can use the terminals, chats and files on this computer, so share the password with care.
+  - **Chats and terminals**: A chat is shared live with the desktop, and a permission answered in one clears in the other. Open the desktop's terminals beside each other, type in them with a key bar on touch screens, or ask the desktop to start a new one. Closing a tab in the browser leaves the terminal running.
+  - **Files and plugins**: Browse, edit and save the open project's files. When a file changed on disk in the meantime, choose **Load Disk Version** or **Overwrite Disk Version**; the replaced text stays in Local History. If the session ends while edits may be unsaved, the page stays open so you can copy them. Plugins can be switched on and off.
+  - **Search and Git**: Find a file by name or text in files, and expand or collapse all folders. The Git screen shows what changed, opens a diff, commits the files you tick and lists the latest commits.
+  - **Phone and tablet**: Screens, fields and buttons are laid out for a finger, with tabs, search, the main buttons and a bar of icons at the bottom where the thumb is. A phone shows one pane: tabs of split panes come together, and a chat's sidebar opens in place of the conversation. The sign-in page uses the theme OmniTerm has on the desktop.
+  - **Security**: Other devices connect over HTTPS only, with a self-signed certificate whose fingerprint Settings shows. The password is stored as a one-way hash, repeated wrong passwords lock that device out for one minute and then longer each time, up to an hour, and the desktop tells you, and a browser may only run the commands on a fixed list. Switching the feature off closes the port and disconnects every device.
+- **Running elsewhere**: The Agents tab and the browser's Sessions list show Claude, Codex and Antigravity agents that OmniTerm did not start. **Take Control** opens a live copy of the agent's terminal without stopping the agent. Claude agents also get a chat view; permission prompts are answered in the terminal view. Windows only, and not for agents running as administrator.
+- **Outside agents in Web Access**: Off by default. Turn on **Let browsers control agents started outside OmniTerm** under **Settings → System Settings → Web Access** to let a signed-in browser list them and type into their terminals. While it is on, whoever signs in can read and type into those terminals.
+- **Rename sessions**: Rename a chat or terminal from the desktop or the browser. An empty name gives a terminal its original name back.
+- **Rewind**: Return a chat to an earlier message. Choose **Conversation & Files** to restore the files the agent changed as well, or **Conversation Only**.
+- **Before the first message**: The New Task screen lists `/` commands and skills for the selected project and Claude profile, and lets you set the effort.
+- **Quote in chat**: Select text in a chat and press Ctrl+Q to quote it in your message.
+- **Suggested prompts**: Show Claude's suggested next prompt as faint text and press Tab to accept it. Off by default in Settings.
+- **System notifications**: Send notices to the operating system instead of in-app balloons under **Settings → Notifications**. Off by default. On Windows this needs an installed copy; a portable copy explains why the setting is locked.
+- **Unread badge**: The taskbar, dock or launcher icon shows the number of unread notifications, up to 9+.
+- **Attach any file**: The attach button in chat takes every file type, not only images, and has a matching icon and size.
+
+### Changed
+- **Always Awake**: The dialog looks and behaves like Settings, without a blurred background. It starts with an **Always awake** switch and an **Allow screen sleep** switch (on by default, so the screen may now turn off). A switch at the bottom left turns everything off and keeps the configuration, and nothing applies until you save. The active mode now also counts working chats and has no end time; only **Always during schedule** uses the schedule.
+- **Settings**: Search and **Show advanced settings** moved from above the page list to the footer, beside new buttons that expand or collapse all groups. Built-in features have their own icons, and the keyboard shortcut pages use the app's own buttons and switches.
+- **Sessions panel**: Open chats are listed beside terminal sessions and count in the badge. A chat shown in a terminal pane has one row.
+- **Chat header**: New Session and Rewind share one row with the other session controls. New Session starts in the current chat's folder.
+- **Working state**: Chats show as working while the agent works on its own, also after a quota hold, suspend or resume. Working and idle chats look different.
+- **Tooltips**: OmniTerm's own tooltip replaces the system's title bubble everywhere. Long text wraps.
+- **Session rows**: Each session row shows its folder.
+- **New Task**: The project list is searchable, on desktop and phone.
+
+### Fixed
+- **Plugins**: A built-in feature that cannot be switched on says why. Web Access without a username and password leads to its settings page.
+- **Dialogs**: The confirm button is red only for a warning; otherwise it has the primary color.
+- Scrolling up in a reopened chat loads its older messages, up to the first one.
+- Backspace in a `/` command edits it one letter at a time.
+- The chat composer fits phone screens better.
+
 ## [v0.2.1] — 2026-12-16
 
 ### Added
