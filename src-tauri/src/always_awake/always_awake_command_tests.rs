@@ -26,7 +26,9 @@ fn set_state_rejects_an_expiry_that_has_already_passed() {
         1,
     ))
     .expect_err("a past expiry is not a schedule");
-    assert!(error.contains("future"), "unexpected message: {error}");
+    // Elsewhere the platform is refused before the schedule is looked at.
+    let reason = if cfg!(windows) { "future" } else { "Windows" };
+    assert!(error.contains(reason), "unexpected message: {error}");
     assert!(
         !fixture.state_file().exists(),
         "a rejected schedule is not persisted"

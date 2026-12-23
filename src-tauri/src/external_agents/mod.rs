@@ -6,8 +6,11 @@
 //! process can be attached to one console only. Closing the mirror ends the helper and nothing else.
 
 pub mod commands;
+// Only the Windows console host uses these; their tests run everywhere.
+#[cfg(any(windows, test))]
 mod console_frame;
 mod console_host;
+#[cfg(any(windows, test))]
 mod console_keys;
 mod mirror;
 mod scan;

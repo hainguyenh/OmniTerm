@@ -479,8 +479,14 @@ async fn a_refused_save_can_be_dropped_for_the_disk_version_in_every_view() {
     let info = rig.call("web-main-1", "doc_reload", json!({ "doc": doc })).await.unwrap();
     assert_eq!((info["text"].as_str(), info["dirty"].as_bool()), (Some("theirs\n"), Some(false)));
     assert_eq!(ops::doc::snapshot(&rig.desktop.host, "main", doc).await.unwrap().text, "theirs\n");
-    assert_eq!(browser.event_types(), ["docPatched", "docDirty"]);
-    let desk = rig.desk.lock().clone();
+    // Language servers, the index and the file watcher report in the background at any time.
+    let mut told = browser.event_types();
+    told.retain(|kind| kind.starts_with("doc"));
+    assert_eq!(told, ["docPatched", "docDirty"]);
+    let mut desk = rig.desk.lock().clone();
+    desk.retain(|event| {
+        matches!(event, IdeEvent::DocPatched { .. } | IdeEvent::DocDirty { .. } | IdeEvent::DocLanguage { .. })
+    });
     assert!(matches!(desk[..], [IdeEvent::DocPatched { .. }, IdeEvent::DocDirty { dirty: false, .. }]), "{desk:?}");
     assert!(rig.history("src/main.py").contains(&"# mine\nprint('needle')\n".to_owned()));
 

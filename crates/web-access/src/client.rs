@@ -140,14 +140,17 @@ impl Client {
             if self.inner.gone.is_cancelled() {
                 return false;
             }
-            let admitted =
-                self.inner
-                    .results
-                    .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |waiting| {
-                        (waiting < QUEUE_LIMIT / 2).then(|| waiting + cost)
-                    });
-            if admitted.is_ok() {
-                return self.send(message, Kind::Result);
+            let mut waiting = self.inner.results.load(Ordering::SeqCst);
+            while waiting < QUEUE_LIMIT / 2 {
+                match self.inner.results.compare_exchange_weak(
+                    waiting,
+                    waiting + cost,
+                    Ordering::SeqCst,
+                    Ordering::SeqCst,
+                ) {
+                    Ok(_) => return self.send(message, Kind::Result),
+                    Err(current) => waiting = current,
+                }
             }
             tokio::select! {
                 () = freed => {}
