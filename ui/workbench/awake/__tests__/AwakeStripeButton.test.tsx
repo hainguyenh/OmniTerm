@@ -35,7 +35,7 @@ describe('AwakeStripeButton', () => {
     expect(screen.getByRole('button', { name: 'Always Awake (waiting)' }).getAttribute('aria-pressed')).toBe('true')
     act(() => publishAwakeIndicator({ available: true, enabled: true, keepingAwake: true }))
     const active = screen.getByRole('button', { name: 'Always Awake (active)' })
-    expect(active.querySelector('.omt-awake-stripe-dot')).not.toBeNull()
+    expect(active.querySelector('.omt-stripe-button-dot')).not.toBeNull()
   })
 
   it('publishing the same state again does not notify the store', () => {

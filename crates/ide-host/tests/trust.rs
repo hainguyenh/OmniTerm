@@ -583,3 +583,31 @@ async fn file_references_require_trust_and_stay_in_the_selected_project_without_
     assert_eq!(matches[0].path.0, root.join("src/Example.ts"));
     host.close_project("main");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn draft_commands_require_trust_and_a_folder_of_this_project() {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = dunce::canonicalize(tmp.path()).unwrap();
+    let root = base.join("project");
+    let foreign = base.join("outside");
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::create_dir(&foreign).unwrap();
+    let host = host(&base.join("app"), false);
+    host.open_project("main", &root).unwrap();
+    // Codex: listing its commands starts no CLI.
+    let lookup = |folder: Option<&Path>| {
+        let root = folder.map(|p| p.to_path_buf().into());
+        ide_host::ops::agent::commands(&host, "main", "codex".into(), None, root, None, None)
+    };
+    assert_eq!(lookup(Some(&root)).await.unwrap_err().kind, ide_core::error::ErrorKind::Unavailable);
+    assert_eq!(lookup(None).await.unwrap_err().kind, ide_core::error::ErrorKind::Unavailable);
+    host.set_project_trust(&root, true, false).await.unwrap();
+    for rejected in [foreign, base.clone(), root.join("src"), root.join("src").join("..")] {
+        let error = lookup(Some(&rejected)).await.unwrap_err();
+        assert_eq!(error.kind, ide_core::error::ErrorKind::InvalidInput, "{rejected:?}");
+    }
+    for accepted in [Some(root.as_path()), None] {
+        assert_eq!(lookup(accepted).await.unwrap()[0].name, "compact");
+    }
+    host.close_project("main");
+}

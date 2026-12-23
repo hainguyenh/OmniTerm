@@ -126,3 +126,12 @@ fn default_manager_starts_unconfigured_and_empty() {
     assert!(manager.sessions.is_empty());
     assert!(manager.client().is_err());
 }
+
+impl PtyManager {
+    /// A manager on a daemon a test started itself (`web_access`).
+    pub(crate) fn with_client(client: SessionDaemonClient) -> Self {
+        let manager = Self::new();
+        let _ = manager.client.set(client);
+        manager
+    }
+}

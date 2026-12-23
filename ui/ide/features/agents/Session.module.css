@@ -7,7 +7,7 @@
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  padding-top: calc(var(--h-control) + 8px);
+  grid-template-rows: auto minmax(0, 1fr);
   background: var(--bg-app);
   color: var(--fg);
   font-size: var(--fs-ui);
@@ -31,7 +31,6 @@
 }
 .docked {
   grid-template-columns: minmax(0, 1fr);
-  padding-top: 0;
   overflow: hidden;
 }
 .docked .conversation {
@@ -64,6 +63,49 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* The one header row of a chat. Its text truncates; the buttons never shrink. */
+.headerRow {
+  grid-column: 1 / -1;
+}
+/* An editor's own actions (Split Right, maximize) float over the row's end. */
+.session:not(.docked) > .headerRow {
+  padding-inline-end: calc(2 * var(--h-control) + 24px);
+}
+.headerButtons {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+.activityMark {
+  box-sizing: border-box;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--fg-subtle);
+}
+[data-activity="working"] > .activityMark {
+  background: var(--accent);
+  animation: activityPulse 1.2s ease-in-out infinite alternate;
+}
+[data-activity="waiting"] > .activityMark {
+  background: var(--warning);
+}
+[data-activity="suspended"] > .activityMark {
+  border: 2px solid var(--fg-subtle);
+  background: transparent;
+}
+@keyframes activityPulse {
+  to {
+    opacity: 0.3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-activity="working"] > .activityMark {
+    animation: none;
+  }
 }
 .muted {
   color: var(--fg-subtle);
@@ -968,6 +1010,11 @@
     order: 1;
     justify-content: flex-end;
   }
+}
+/* A phone browser has no room to say that a reading is missing. */
+:global([data-layout="phone"]) .meter[data-unread],
+:global([data-layout="phone"]) .meters:not(:has(> :not([data-unread]))) {
+  display: none;
 }
 .meter {
   display: inline-flex;

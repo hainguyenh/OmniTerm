@@ -1,6 +1,6 @@
 [package]
 name = "omniterm"
-version = "0.2.1"
+version = "0.2.2"
 description = "OmniTerm: a multi-window terminal hub"
 authors = ["OmniTerm Contributors"]
 license = "Apache-2.0"
@@ -21,12 +21,19 @@ embed-resource = "3"
 tempfile = "3"
 tauri = { version = "2", features = ["test"] }
 portable-pty = "0.8"
+# A browser for the Web Access tests; both are what the server itself runs on.
+tokio-tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 
 [dependencies]
 omniterm-core = { path = "../crates/app-core" }
 omniterm-protocol = { path = "../crates/app-protocol" }
 omniterm-session-core = { path = "../crates/session-core" }
 omniterm-session-protocol = { path = "../crates/session-protocol" }
+# The Web Access server (crates/web-access); `web_access/` is its desktop side.
+web_server = { package = "omniterm-web-access", path = "../crates/web-access" }
+# A browser's uploads arrive as base64.
+base64.workspace = true
 # Workbench file access through the IDE module crates (crates/ide-*).
 ide-core.workspace = true
 ide-vfs.workspace = true
@@ -107,6 +114,9 @@ windows = { version = "0.58", features = [
     "Win32_Graphics_Gdi",
     "Win32_UI_WindowsAndMessaging",
     "Win32_System_JobObjects",
+    # Joining the console of an agent started elsewhere; see external_agents/console_host.rs.
+    "Win32_System_Console",
+    "Win32_Storage_FileSystem",
     "Win32_System_Threading",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_Power",

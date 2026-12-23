@@ -10,6 +10,7 @@ import { showHint } from "@/editor/lsp/hint";
 import { activeSession, useExecutionPoint } from "../state";
 import { onWorkflowSettingsChange, workflowSettings } from "@/platform/workflowSettings";
 import { tx } from "@/platform/i18n";
+import { setTooltip } from "@/ui/Tooltip";
 import { identifiersIn, inlineValue } from "../values";
 import { valueHint } from "./valueTooltip";
 import styles from "./editor.module.css";
@@ -43,7 +44,7 @@ class InlineValues extends WidgetType {
       const piece = document.createElement("span");
       piece.className = styles.inlineValuePart!;
       piece.textContent = part.text;
-      piece.title = `${part.name} = ${part.variable.value}`;
+      setTooltip(piece, `${part.name} = ${part.variable.value}`, true);
       piece.addEventListener("mousedown", (e) => {
         e.preventDefault();
         e.stopPropagation();

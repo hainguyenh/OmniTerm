@@ -1,7 +1,7 @@
 /** Settings › Editor › Postfix Completion. */
 import { useMemo, useState } from "react";
 import clsx from "clsx";
-import { Checkbox, T } from "@/ui";
+import { Checkbox, tooltipAttrs, T } from "@/ui";
 import { POSTFIX_GROUPS, POSTFIX_TEMPLATES } from "../postfix/model";
 import { setPostfixTemplateEnabled, updatePostfixSettings, usePostfixSettings } from "../postfix/store";
 import styles from "./Settings.module.css";
@@ -63,7 +63,7 @@ export function PostfixPage() {
               aria-label={tx`Enable .${t.key}`}
             />
             <span className={styles.mono}>.{t.key}</span>
-            <span className={styles.itemDetail} title={t.description}>
+            <span className={styles.itemDetail} {...tooltipAttrs(t.description, undefined, true)}>
               {t.description}
             </span>
           </div>

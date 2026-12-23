@@ -8,6 +8,7 @@ import { syntaxTree } from "@codemirror/language";
 import type { EditorDocContext } from "@/editor/api";
 import { findColors, formatColor, isMarkupLanguage, parseComputed, type ColorMatch, type Rgba } from "./colors";
 import { openColorPicker } from "./ColorPicker";
+import { setTooltip } from "@/ui/Tooltip";
 import styles from "./ColorPreview.module.css";
 
 /** Longer lines (minified style sheets) are not scanned. */
@@ -54,7 +55,8 @@ class Swatch extends GutterMarker {
   override toDOM() {
     const el = document.createElement("span");
     el.className = this.editable ? `${styles.swatch} ${styles.editable}` : `${styles.swatch}`;
-    el.title = this.color.text;
+    setTooltip(el, this.color.text, true);
+    el.setAttribute("aria-label", this.color.text);
     const fill = document.createElement("span");
     fill.style.background = this.color.text;
     el.append(fill);

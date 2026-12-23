@@ -14,18 +14,22 @@ mod test_data_cleanup_ipc;
 mod worktree_cleanup;
 mod worktree_cleanup_ipc;
 pub use app_utils::handle_second_instance;
+pub use external_agents::{run_console_mirror, MIRROR_FLAG};
 mod attachments;
+mod external_agents;
 mod launcher;
 mod native_file_drop;
 mod os_actions;
 mod plugin_commands;
 pub use plugin_commands::*;
+mod session_names;
 mod settings;
 mod settings_transfer;
 mod themes;
 mod update_coordinator;
 mod update_manager;
 mod update_progress;
+mod web_access;
 mod window_control;
 
 mod app_state;
@@ -98,7 +102,9 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_os::init());
+        .plugin(tauri_plugin_os::init())
+        // System notifications, sent from Rust only.
+        .plugin(ide_app::commands::system_notify::notification_plugin());
     // Native updater. The plugin REQUIRES a valid `plugins.updater` object at initialization —
     // registered unconditionally it panics every build whose conf lacks one ("invalid type: null").
     // Release builds inject that config via scripts/configure-tauri-updater.mjs from
@@ -143,6 +149,9 @@ pub fn run() {
                     .level_for("notify", log::LevelFilter::Info)
                     .level_for("mio", log::LevelFilter::Info)
                     .level_for("tao", log::LevelFilter::Info)
+                    // At trace level these log every Web Access message, bodies included.
+                    .level_for("tungstenite", log::LevelFilter::Info)
+                    .level_for("tokio_tungstenite", log::LevelFilter::Info)
                     .build(),
             )?;
 
@@ -184,6 +193,9 @@ pub fn run() {
             if let Err(error) = app.state::<PtyManager>().configure(app.handle()) {
                 log::warn!("[setup] session daemon client did not initialize: {error}");
             }
+            // Web Access serves only while its feature is on, and never in the coverage run.
+            let bridge = std::sync::Arc::new(web_access::DesktopIde(app.handle().clone()));
+            web_access::setup(app.handle(), bridge, smoke_test);
             // Always Awake starts its own poller on the plugin's first `get_state`, so a build with
             // the plugin absent never runs it. See always_awake::ensure_poller.
 
@@ -230,6 +242,8 @@ pub fn run() {
             // reaping sessions during teardown and emitting fold-back events at a main window that
             // is itself closing.
             if matches!(event, RunEvent::Exit) {
+                // Close the port and every browser before the backend they use goes away.
+                web_access::shutdown(app);
                 // Runs, terminals, language servers and debug sessions of the workbench must not
                 // outlive the app.
                 idea_host::on_exit(app);

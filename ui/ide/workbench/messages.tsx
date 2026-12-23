@@ -18,6 +18,9 @@ export interface MessageButton {
   label: string;
   /** The default button (Enter); at most one. */
   primary?: boolean;
+  disabled?: boolean;
+  /** Takes the initial focus without being the default button. */
+  autoFocus?: boolean;
 }
 
 export interface MessageRequest {
@@ -137,7 +140,8 @@ function MessageDialog({ message }: { message: Pending }) {
   const declared: DialogButton[] = message.buttons.map((b) => ({
     label: b.label,
     role: b.primary ? "default" : b.id === "cancel" ? "cancel" : "extra",
-    autoFocus: b.primary,
+    autoFocus: b.primary || b.autoFocus,
+    disabled: b.disabled,
     onClick: () => done(b.id),
   }));
   const withCancel = message.cancel !== false && !message.buttons.some((b) => b.id === "cancel");

@@ -34,6 +34,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot};
 use translate::{Translator, Update};
 
+use crate::UNPROMPTED_UPDATE;
 use crate::provider::ProviderSpec;
 
 /// How long the CLI gets to answer a control request.
@@ -60,6 +61,7 @@ pub(crate) fn connect(
     client: Arc<dyn Handler>,
     on_stderr: Box<dyn Fn(String) + Send + Sync>,
     processes: &ide_jsonrpc::session::SessionProcesses,
+    suggest: Arc<crate::SuggestionsFn>,
 ) -> std::io::Result<Peer> {
     let config = Config {
         program: super::newest_install(&spec.command),
@@ -69,6 +71,7 @@ pub(crate) fn connect(
         config_dir: cli::config_dir(&spec.env),
         pending_dir: std::env::temp_dir().join("omniterm-claude"),
         cwd: cwd.to_path_buf(),
+        suggest,
     };
     let shim = Shim::new(config, Arc::new(cli::Process(processes.clone())), Arc::from(on_stderr));
     Ok(super::serve(shim, client))
@@ -76,6 +79,7 @@ pub(crate) fn connect(
 
 /// What discovery found: ACP `availableCommands`, `configOptions` for the configured model,
 /// and each model's effort option by model value (`None`: none).
+#[derive(Clone)]
 pub(crate) struct Discovered {
     pub commands: Vec<Value>,
     pub options: Value,
@@ -83,14 +87,18 @@ pub(crate) struct Discovered {
 }
 
 /// Discover the slash commands and the model, mode and effort options without a prompt,
-/// ACP session, or pending session file.
+/// ACP session, or pending session file. A named profile is checked as a session of it is.
 pub(crate) async fn discover(spec: ProviderSpec, cwd: PathBuf) -> Result<Discovered, String> {
     tokio::time::timeout(Duration::from_secs(5), async move {
         let spec = tokio::task::spawn_blocking(move || (spec.resolve_for_launch(&cwd), cwd));
         let (spec, cwd) = spec.await.map_err(|e| e.to_string())?;
+        let named_profile = spec.profile_launch_binding.is_some();
+        if let Some(binding) = &spec.profile_launch_binding {
+            binding.verify()?;
+        }
         let mut args = spec.args;
         args.extend(Start::New { id: uuid::Uuid::new_v4().to_string() }.args());
-        let launch = Launch { program: spec.command, args, cwd, env: spec.env, named_profile: false };
+        let launch = Launch { program: spec.command, args, cwd, env: spec.env, named_profile };
         let mut io = cli::Process::default().launch(&launch, Arc::new(|_| {})).map_err(|e| e.to_string())?;
         let _stop = io.kill.clone().drop_guard();
         let mut lines = BufReader::new(io.stdout).lines();
@@ -156,6 +164,8 @@ struct Config {
     /// Pending starts of sessions not written yet.
     pub pending_dir: PathBuf,
     pub cwd: PathBuf,
+    /// Whether the user wants suggested prompts, asked at every launch.
+    pub suggest: Arc<crate::SuggestionsFn>,
 }
 
 pub(super) struct Shim {
@@ -170,6 +180,8 @@ pub(super) struct Shim {
     /// The client shows subagents as sessions (`clientCapabilities.subagents`).
     subagents: AtomicBool,
     closed: AtomicBool,
+    /// Whether the CLI knows `--prompt-suggestions`, once asked.
+    suggests: tokio::sync::OnceCell<bool>,
 }
 
 struct Session {
@@ -194,6 +206,8 @@ struct State {
     tr: Translator,
     probe: context::Probe,
     turn: Option<Turn>,
+    /// Claude Code works on its own, with no turn of ours (see [`UNPROMPTED_UPDATE`]).
+    unprompted: bool,
     /// A stop that came while no turn ran.
     cancel_at: Option<Instant>,
     /// When the usage limit the CLI last reported as reached resets.
@@ -289,6 +303,7 @@ impl Shim {
             sessions: Mutex::new(HashMap::new()),
             subagents: AtomicBool::new(false),
             closed: AtomicBool::new(false),
+            suggests: tokio::sync::OnceCell::new(),
         })
     }
 
@@ -378,6 +393,7 @@ impl Shim {
                 tr: Translator::new(id, cwd.clone(), self.subagents.load(Ordering::Acquire)),
                 probe: context::Probe::default(),
                 turn: None,
+                unprompted: false,
                 cancel_at: None,
                 limit_resets_ms: None,
                 terminal_only: Vec::new(),
@@ -400,6 +416,19 @@ impl Shim {
         let out = cmd.arg("--version").envs(ide_core::process::shell_env()).output().ok()?;
         let text = ide_core::output_encoding::decode_tool_output(&out.stdout);
         text.split_whitespace().next().filter(|v| out.status.success() && !v.is_empty()).map(str::to_owned)
+    }
+
+    /// Whether this connection's CLI can suggest the next prompt: an older one would not start
+    /// with the flag.
+    async fn suggests_prompts(&self) -> bool {
+        *self
+            .suggests
+            .get_or_init(|| async {
+                let (cli, program) = (self.cli.clone(), self.config.program.clone());
+                let asked = tokio::task::spawn_blocking(move || cli.supports(&program, cli::PROMPT_SUGGESTIONS));
+                matches!(tokio::time::timeout(Duration::from_secs(10), asked).await, Ok(Ok(true)))
+            })
+            .await
     }
 
     fn handle(self: &Arc<Self>, method: &str, params: Value) -> RpcResult {
@@ -592,6 +621,11 @@ impl Shim {
 }
 
 impl State {
+    /// Ends the CLI's own work, if it was doing some: the update that says so.
+    fn end_unprompted(&mut self, session: &str) -> Option<Update> {
+        std::mem::take(&mut self.unprompted).then(|| unprompted(session, false))
+    }
+
     /// Whether the process ever ran a turn (its transcript exists).
     fn titled_or_prompted(&self) -> bool {
         self.titled || self.tr.used.is_some()
@@ -655,6 +689,7 @@ impl Session {
         let proc = {
             let mut st = self.st.lock();
             st.settings.ultracode = None;
+            st.unprompted = false;
             st.proc.take()
         };
         if let Some(p) = proc {
@@ -694,10 +729,20 @@ impl Session {
 
     async fn launch(self: &Arc<Self>, start: Start) -> Result<Arc<Proc>, String> {
         let shim = self.shim().ok_or("closed")?;
+        // Asked first, so that nothing waits between the profile check and the launch.
+        let wanted = (shim.config.suggest)()
+            && !settings::suggestions_turned_off(&shim.config.env, shim.config.config_dir.as_deref(), &self.cwd);
+        let suggests = wanted && shim.suggests_prompts().await;
         if let Some(binding) = &shim.config.profile_launch_binding {
             binding.verify()?;
         }
-        if let Some(old) = self.st.lock().proc.take() {
+        let (old, ended) = {
+            let mut st = self.st.lock();
+            (st.proc.take(), st.end_unprompted(&self.id))
+        };
+        // The client may still hold that report for a session it is loading.
+        shim.notify(ended.into_iter().collect());
+        if let Some(old) = old {
             old.kill.cancel();
             old.end();
         }
@@ -706,11 +751,17 @@ impl Session {
             args.extend(["--mcp-config".to_owned(), config.to_string_lossy().into_owned()]);
         }
         args.extend(start.args());
+        if suggests {
+            args.extend([cli::PROMPT_SUGGESTIONS.to_owned(), "true".to_owned()]);
+        }
+        let mut env = shim.config.env.clone();
+        // Without it `session_state_changed`, which ends work whose result never comes, is not sent.
+        env.push(("CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS".to_owned(), "1".to_owned()));
         let launch = Launch {
             program: shim.config.program.clone(),
             args,
             cwd: self.cwd.clone(),
-            env: shim.config.env.clone(),
+            env,
             named_profile: shim.config.profile_launch_binding.is_some(),
         };
         let io = shim
@@ -943,7 +994,7 @@ impl Session {
         let proc = self.ensure().await.map_err(internal)?;
         let uuid = new_uuid(false);
         let message = user_message(prompt, &uuid, false);
-        let rx = {
+        let (rx, ended) = {
             let mut st = self.st.lock();
             if st.turn.is_some() {
                 return Err(invalid("a turn is already running"));
@@ -960,8 +1011,12 @@ impl Session {
                 st.turn = None;
                 return Err(internal("Claude Code is not running"));
             }
-            rx
+            // From here on the turn says what the CLI does, its own work included.
+            (rx, st.end_unprompted(&self.id))
         };
+        if let Some(shim) = self.shim() {
+            shim.notify(ended.into_iter().collect());
+        }
         Ok(rx.await.unwrap_or_else(|_| TurnEnd::Fail { message: "Claude Code exited.".into(), data: None }))
     }
 
@@ -993,24 +1048,35 @@ impl Session {
         Err(internal("Claude Code did not acknowledge the steer"))
     }
 
-    fn cancel(&self) {
-        let proc = {
+    fn cancel(self: &Arc<Self>) {
+        let (proc, own) = {
             let mut st = self.st.lock();
+            let unprompted = st.unprompted;
             match st.turn.as_mut() {
                 Some(t) => {
                     t.cancelled = true;
-                    st.proc.clone()
+                    (st.proc.clone(), false)
                 }
+                // The CLI's own work: interrupted too, with no prompt to hold the stop for.
+                None if unprompted => (st.proc.clone(), true),
                 None => {
                     st.cancel_at = Some(Instant::now());
-                    None
+                    (None, false)
                 }
             }
         };
         if let (Some(proc), Some(shim)) = (proc, self.shim()) {
+            let session = self.clone();
             shim.rt.spawn(async move {
                 if let Err(e) = proc.control(json!({ "subtype": "interrupt", "cancel_queued": true })).await {
                     tracing::debug!("interrupting claude: {e}");
+                }
+                // Its result normally says the work ended; without one the task would stay at work.
+                if own {
+                    let ended = session.st.lock().end_unprompted(&session.id);
+                    if let Some(shim) = session.shim() {
+                        shim.notify(ended.into_iter().collect());
+                    }
                 }
             });
         }
@@ -1064,6 +1130,7 @@ impl Session {
                 return;
             }
             st.settings.ultracode = None;
+            st.unprompted = false;
             st.tr.stop_children()
         };
         let Some(shim) = self.shim() else { return };
@@ -1144,6 +1211,7 @@ impl Session {
                         if st.turn.as_ref().is_some_and(|t| t.cancelled) {
                             finished = st.turn.take().map(|t| (t, TurnEnd::Stop("cancelled")));
                         }
+                        updates.extend(st.end_unprompted(&self.id));
                     }
                     _ => updates.extend(st.tr.on_message(&msg)),
                 },
@@ -1209,6 +1277,20 @@ impl Session {
                         let end = turn_end(&turn, &msg, st.limit_resets_ms);
                         finished = Some((turn, end));
                     }
+                    // A batch of background completions answers with empty results ahead of the real one.
+                    if msg.get("num_turns").and_then(Value::as_u64) != Some(0) {
+                        updates.extend(st.end_unprompted(&self.id));
+                    }
+                }
+                "stream_event" => {
+                    // The main conversation asks the model with no turn of ours: Claude Code
+                    // works on its own, as after a background task finished. Only the start of
+                    // a reply counts, not what trails a turn that ended or was stopped.
+                    if st.turn.is_none() && !st.unprompted && starts_reply(&msg) {
+                        st.unprompted = true;
+                        updates.push(unprompted(&self.id, true));
+                    }
+                    updates.extend(st.tr.on_message(&msg));
                 }
                 _ => updates.extend(st.tr.on_message(&msg)),
             }
@@ -1406,6 +1488,16 @@ fn join_answers(items: &[&str]) -> String {
         )
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+fn unprompted(session: &str, working: bool) -> Update {
+    Update { session: session.to_owned(), update: json!({ "sessionUpdate": UNPROMPTED_UPDATE, "working": working }) }
+}
+
+/// Whether `msg`, a `stream_event`, starts a reply of the main conversation.
+fn starts_reply(msg: &Value) -> bool {
+    msg.get("parent_tool_use_id").is_none_or(Value::is_null)
+        && msg.pointer("/event/type").and_then(Value::as_str) == Some("message_start")
 }
 
 /// Whether `result` ends `turn`: it answers the turn's last message, or (stopped) any of

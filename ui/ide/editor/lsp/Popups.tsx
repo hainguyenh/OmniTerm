@@ -17,6 +17,7 @@ import {
   fuzzyMatch,
   selectableText,
   T,
+  tooltipAttrs,
 } from "@/ui";
 import { basename, relativePath, useProject } from "@/platform/project";
 import { editorService } from "@/workbench/contributions";
@@ -217,13 +218,13 @@ function ListPopup({ popup }: { popup: Extract<LspPopup, { kind: "list" }> }) {
               return (
                 <div
                   className={clsx(styles.item, item.disabled && styles.disabled, item.emphasis && styles.emphasis)}
-                  title={item.disabled ?? undefined}
+                  {...tooltipAttrs(item.disabled, undefined, true)}
                 >
                   {popup.numbered && <span className={styles.mnemonic}>{n > 0 && n <= 9 ? n : ""}</span>}
                   <ItemIcon item={item} />
                   <HighlightedText className={styles.label} text={item.label} indices={match} tone="accent" />
                   {item.preview && (
-                    <span className={styles.preview} title={item.preview}>
+                    <span className={styles.preview} {...tooltipAttrs(item.preview, undefined, true)}>
                       {item.preview}
                     </span>
                   )}
@@ -613,7 +614,7 @@ function PreviewDialog({ popup }: { popup: Extract<LspPopup, { kind: "preview" }
             <li key={e.path} className={styles.previewRow}>
               <Icon name={fileIconName(basename(e.path), e.path)} size={14} className={styles.itemIcon} />
               <span className={styles.previewName}>{basename(e.path)}</span>
-              <span className={styles.previewPath} title={relativePath(root, e.path)}>
+              <span className={styles.previewPath} {...tooltipAttrs(relativePath(root, e.path), undefined, true)}>
                 {relativePath(root, e.path)}
               </span>
               <span className={styles.spacer} />
@@ -740,7 +741,7 @@ export function UsagesStatus() {
   const text = useUsagesStatus((s) => s.text);
   if (!text) return null;
   return (
-    <span className={styles.statusMessage} role="status" title={text}>
+    <span className={styles.statusMessage} role="status" {...tooltipAttrs(text, undefined, true)}>
       {text}
     </span>
   );

@@ -152,13 +152,10 @@ pub fn fill_profile_env(system: &mut System, rows: &mut [ProcRow], targets: &[u3
     }
 }
 
-/// Rows for the machine-wide census of Claude sessions (`agent_census.rs`): names for every
-/// process, command lines for script hosts and for main Claude processes, and the profile
-/// environment of the main Claude processes only. Returns the main processes whose environment
-/// could not be read (another user's, or an elevated one): their profile is unknown.
-pub fn census_rows(system: &mut System) -> (Vec<ProcRow>, HashSet<u32>) {
+/// Every process by name alone; command lines and environments are filled in for the few that matter.
+pub fn process_rows(system: &mut System) -> Vec<ProcRow> {
     ProcTable::snapshot(system);
-    let mut rows: Vec<ProcRow> = system
+    system
         .processes()
         .values()
         .map(|process| ProcRow {
@@ -169,7 +166,15 @@ pub fn census_rows(system: &mut System) -> (Vec<ProcRow>, HashSet<u32>) {
             cmd: Vec::new(),
             env: Vec::new(),
         })
-        .collect();
+        .collect()
+}
+
+/// Rows for the machine-wide census of Claude sessions (`agent_census.rs`): names for every
+/// process, command lines for script hosts and for main Claude processes, and the profile
+/// environment of the main Claude processes only. Returns the main processes whose environment
+/// could not be read (another user's, or an elevated one): their profile is unknown.
+pub fn census_rows(system: &mut System) -> (Vec<ProcRow>, HashSet<u32>) {
+    let mut rows = process_rows(system);
     let hosts = super::agent_detect::script_host_pids(&rows);
     fill_command_lines(system, &mut rows, &hosts);
     let mains: Vec<u32> = super::agent_census::claude_mains(&rows)

@@ -3,6 +3,7 @@ import { shortcutLabel } from "@/platform/keymap";
 import { useProject } from "@/platform/project";
 import { T } from "@/ui";
 import { IdleCat } from "@/ui/IdleCat";
+import { isWeb } from "../../web/webMode";
 import { useWorkbenchSlots } from "./contributions";
 import { ErrorBoundary, Slot } from "./ErrorBoundary";
 import styles from "./EditorArea.module.css";
@@ -27,11 +28,14 @@ const LIGHT_EDIT_HINTS: Hint[] = [
 export function EmptyEditor() {
   const actions = useActions((s) => s.actions);
   const lightEdit = useProject((s) => s.lightEdit);
+  const all = lightEdit ? LIGHT_EDIT_HINTS : HINTS;
+  // A browser mounts only some features and cannot take dropped files: name only what works there.
+  const hints = isWeb() ? all.filter((h) => h.action && actions.has(h.action)) : all;
   return (
     <div className={styles.empty}>
       <IdleCat />
       <dl className={styles.hints}>
-        {(lightEdit ? LIGHT_EDIT_HINTS : HINTS).map((h) => {
+        {hints.map((h) => {
           const keys = h.action ? (shortcutLabel(h.action) ?? h.fallback) : undefined;
           const runnable = !!h.action && actions.has(h.action);
           return (

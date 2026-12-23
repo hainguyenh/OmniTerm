@@ -45,15 +45,15 @@ export interface Schedule {
 
 /**
  * Which schedule a stored deadline came from. The end of today is recognised exactly; any other
- * deadline still ahead is a custom one and is shown as such. With nothing running, the panel opens
- * on Custom at its 08:00-tomorrow default.
+ * deadline still ahead is a custom one and is shown as such, also while the plugin is off. With no
+ * deadline ahead, the panel opens on Custom at its 08:00-tomorrow default.
  */
 export function scheduleFromStatus(status: AlwaysAwakeStatus, now = Date.now()): Schedule {
-  const running = status.enabled && status.expiresAtMs > now
-  if (running && status.expiresAtMs === endOfToday(new Date(now))) {
+  const ahead = status.expiresAtMs > now
+  if (ahead && status.expiresAtMs === endOfToday(new Date(now))) {
     return { duration: 'today', hours: DEFAULT_HOURS, customAt: defaultCustomExpiry(new Date(now)) }
   }
-  return { duration: 'custom', hours: DEFAULT_HOURS, customAt: running ? status.expiresAtMs : defaultCustomExpiry(new Date(now)) }
+  return { duration: 'custom', hours: DEFAULT_HOURS, customAt: ahead ? status.expiresAtMs : defaultCustomExpiry(new Date(now)) }
 }
 
 /** Whether a typed number of hours can be saved: more than nothing, at most a week. */

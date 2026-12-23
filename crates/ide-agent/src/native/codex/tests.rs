@@ -1270,3 +1270,62 @@ fn account_windows_report_actual_durations_and_ignore_missing_readings() {
     assert_eq!(result["limits"][1]["window"], "secondary (60 min)");
     assert!(usage_windows(&json!({"primary":{}})).is_none());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_codex_starts_on_its_own_is_announced() {
+    let note = |method: &str, extra: Value| {
+        let mut params = json!({"threadId": "s"});
+        params.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        (false, json!({"method": method, "params": params}))
+    };
+    let transcript = Transcript {
+        meta: Value::Null,
+        frames: vec![
+            (true, json!({"id": 1, "method": "initialize"})),
+            (false, json!({"id": 1, "result": {}})),
+            (true, json!({"method": "initialized"})),
+            (true, json!({"id": 2, "method": "model/list"})),
+            (false, json!({"id": 2, "result": {"data": []}})),
+            (true, json!({"id": 3, "method": "thread/resume"})),
+            (false, json!({"id": 3, "result": {"thread": {"id": "s", "cwd": "/work", "turns": []}, "cwd": "/work"}})),
+            (true, json!({"id": 4, "method": "skills/list"})),
+            (false, json!({"id": 4, "error": {"code": -32601, "message": "unsupported"}})),
+            note("turn/started", json!({"turn": {"id": "own"}})),
+            note("item/agentMessage/delta", json!({"itemId": "i", "delta": "Carrying on"})),
+            note("turn/completed", json!({"turn": {"id": "own", "status": "completed"}})),
+        ],
+    };
+    let (ours, theirs) = tokio::io::duplex(1 << 16);
+    let client = Arc::new(Client::default());
+    let acp = attach(client.clone(), |events| {
+        let (read, write) = tokio::io::split(ours);
+        Ok(Peer::connect_framed(read, write, events, Framing::Lines))
+    })
+    .unwrap();
+    let (read, write) = tokio::io::split(theirs);
+    let player = tokio::spawn(async move { play(&transcript, read, write).await });
+    request(&acp, "initialize", json!({})).await.unwrap();
+    request(&acp, "session/load", json!({"sessionId": "s", "cwd": "/work"})).await.unwrap();
+    let _streams = player.await.unwrap();
+    let kinds = || {
+        client
+            .of("s")
+            .iter()
+            .filter(|u| u["sessionUpdate"] != "available_commands_update")
+            .map(|u| (u["sessionUpdate"].as_str().unwrap_or_default().to_owned(), u["working"].clone()))
+            .collect::<Vec<_>>()
+    };
+    let expected = [
+        ("omniterm_unprompted".to_owned(), json!(true)),
+        ("agent_message_chunk".to_owned(), Value::Null),
+        ("omniterm_unprompted".to_owned(), json!(false)),
+    ];
+    let _ = tokio::time::timeout(Duration::from_secs(5), async {
+        while kinds().len() < expected.len() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    assert_eq!(kinds(), expected);
+    acp.kill();
+}

@@ -8,13 +8,17 @@ import { useEditorHeaderSlot, useEditorShown } from "@/workbench/contributions";
 import styles from "./ChatSidebar.module.css";
 import mcpStyles from "./SessionMcp.module.css";
 
-/** The chat's header actions: `actions` (such as Open Terminal Here), then the sidebar toggle. */
-export function ChatSidebarToggle({ id, open, onToggle, buttonRef, actions }: {
+/**
+ * The chat's header actions: `actions` (such as Open Terminal Here), then the sidebar toggle.
+ * `inline` keeps them where they are rendered (a chat's own header row) instead of the editor's slot.
+ */
+export function ChatSidebarToggle({ id, open, onToggle, buttonRef, actions, inline = false }: {
   id: string;
   open: boolean;
   onToggle: () => void;
   buttonRef?: Ref<HTMLButtonElement>;
   actions?: ReactNode;
+  inline?: boolean;
 }) {
   const slot = useEditorHeaderSlot();
   const shown = useEditorShown();
@@ -34,6 +38,7 @@ export function ChatSidebarToggle({ id, open, onToggle, buttonRef, actions }: {
       />
     </>
   );
+  if (inline) return button;
   return slot ? createPortal(button, slot) : <div className={styles.inlineActions}>{button}</div>;
 }
 

@@ -73,6 +73,8 @@ interface AppSettings {
   largePaste?: { promptChars?: number; attachChars?: number }
   /** Whether the Git integration utility is enabled (Activity bar Git button and the session footer branch chip). */
   gitUtilEnabled?: boolean
+  /** Whether browsers signed in to Web Access may control agents started outside OmniTerm. */
+  outsideAgentsInBrowser?: boolean
   /** Terminal Ctrl+C rules; validated by ui/terminal/ctrlCSettings.ts. */
   terminalCtrlC?: unknown
   /** Terminal color scheme, contrast, bold and link colors; validated by ui/terminal/terminalLook.ts. */
@@ -133,10 +135,18 @@ interface LocalSshSession {
   port?: string
 }
 
-interface AlwaysAwakeStatus {
+interface AlwaysAwakeConfig {
+  /** The overall switch: off, nothing below applies, and all of it is kept. */
   enabled: boolean
+  /** Awake without a condition or an end; the mode and the deadline do not apply. */
+  alwaysAwake: boolean
+  /** The screen may turn off while the computer stays awake. */
+  allowScreenSleep: boolean
   mode: AlwaysAwakeMode
   expiresAtMs: number
+}
+
+interface AlwaysAwakeStatus extends AlwaysAwakeConfig {
   activeSessionCount: number
   keepingAwake: boolean
   supported: boolean
@@ -333,8 +343,7 @@ interface Window {
     alwaysAwake: {
       info: () => Promise<boolean>
       getState: () => Promise<AlwaysAwakeStatus>
-      setState: (payload: { enabled: boolean; mode: AlwaysAwakeMode; expiresAtMs: number }) => Promise<AlwaysAwakeStatus>
-      disable: () => Promise<AlwaysAwakeStatus>
+      setState: (payload: AlwaysAwakeConfig) => Promise<AlwaysAwakeStatus>
       onState: (cb: (state: AlwaysAwakeStatus) => void) => () => void
     }
     windowControl: {

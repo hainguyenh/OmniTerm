@@ -2,6 +2,7 @@ import { tx } from "@/platform/i18n";
 import { navigateTo, locationItems } from "@/editor/lsp/navigation";
 import { openPopup } from "@/editor/lsp/popupStore";
 import { gutterIconMarkup, isIconName } from "@/ui/icons";
+import { setTooltip } from "@/ui/Tooltip";
 import type { Location } from "@/platform/ipc";
 
 async function openTargets(targets: Location[], element: HTMLElement) {
@@ -23,8 +24,9 @@ export function navigationButton(targets: Location[], icon: string, tooltip?: st
   button.type = "button";
   button.className = "cm-plugin-mapping-button";
   const places = targets.map((t) => `${t.path.split("/").pop()}:${t.range.start.line + 1}`);
-  button.title = (tooltip ? [tooltip, ...places] : places).join("\n");
-  button.setAttribute("aria-label", tx`Go to mapping: ${button.title}`);
+  const title = (tooltip ? [tooltip, ...places] : places).join("\n");
+  setTooltip(button, title, true);
+  button.setAttribute("aria-label", tx`Go to mapping: ${title}`);
   button.innerHTML = gutterIconMarkup(isIconName(icon) ? icon : "arrow-right") ?? "";
   button.onclick = (event) => {
     event.preventDefault();

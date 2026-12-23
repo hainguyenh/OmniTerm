@@ -1,3 +1,4 @@
+import './web/boot'
 import ReactDOM from 'react-dom/client'
 import type { ReactElement } from 'react'
 import App from './App.tsx'
@@ -8,6 +9,7 @@ import { initTauriBridge } from './omnitermAPI'
 import { silenceConsole } from './diag'
 import { guardExternalLinks } from './utils/externalLinkGuard'
 import { auxiliaryWindow } from './ide/platform/auxWindow'
+import { isWeb } from './web/webMode'
 import './ide/styles/global.css'
 import './index.css'
 import './terminalPaper.css'
@@ -40,6 +42,11 @@ if (isOverlay) {
 const aux = isOverlay ? null : auxiliaryWindow()
 
 async function rootView(): Promise<ReactElement> {
+  // A page served by Web Access shows its own layout of the same screens.
+  if (isWeb()) {
+    const { WebApp } = await import('./web/WebApp')
+    return <WebApp />
+  }
   if (isOverlay) return <OverlayBar />
   if (!aux) return <App />
   const { mountAuxiliaryWindow } = await import('./workbench/auxiliaryWindow')

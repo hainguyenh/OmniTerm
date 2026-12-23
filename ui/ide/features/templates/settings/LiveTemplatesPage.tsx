@@ -1,7 +1,7 @@
 /** Settings › Editor › Live Templates. */
 import { useMemo, useState } from "react";
 import clsx from "clsx";
-import { Button, Checkbox, IconButton, Input, T } from "@/ui";
+import { Button, Checkbox, IconButton, Input, tooltipAttrs, T } from "@/ui";
 import { bodyVariables, type LiveTemplate, type TemplateVariable } from "../live/model";
 import {
   isModifiedBuiltin,
@@ -113,7 +113,7 @@ export function LiveTemplatesPage() {
                     <span className={clsx(styles.itemLabel, isModifiedBuiltin(t.id) && styles.modified)}>
                       {t.abbrev}
                     </span>
-                    <span className={styles.itemDetail} title={t.description}>
+                    <span className={styles.itemDetail} {...tooltipAttrs(t.description, undefined, true)}>
                       {t.description}
                     </span>
                   </div>

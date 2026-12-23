@@ -32,6 +32,7 @@ import {
   SplitPanel,
   Tree,
   showContextMenu,
+  tooltipAttrs,
   type MenuItem,
 } from "@/ui";
 import { pluginsBackend } from "../backend";
@@ -569,7 +570,7 @@ function TableBody({
             key={c}
             role="gridcell"
             className={styles.cell}
-            title={cells[c]}
+            {...tooltipAttrs(cells[c], undefined, true)}
             onDoubleClick={() => table.editable && setEditing({ row: r, column: c })}
           >
             {editing?.row === r && editing.column === c ? (
@@ -608,7 +609,7 @@ function TableBody({
                 key={i}
                 role="columnheader"
                 className={table.sortable ? `${styles.cell} ${styles.headerCell}` : styles.cell}
-                title={c}
+                {...tooltipAttrs(c, undefined, true)}
                 aria-sort={sorted ? (sort.descending ? "descending" : "ascending") : undefined}
                 tabIndex={table.sortable ? 0 : undefined}
                 onClick={table.sortable ? () => sortColumn(i) : undefined}

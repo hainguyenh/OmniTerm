@@ -457,6 +457,8 @@ mod tests {
             sent_ms: Some(sent),
             done_ms: None,
             steered: false,
+            files: vec![],
+            checkpoint: None,
         };
         let mut t = Timeline::default();
         t.push(user(1.0));
@@ -478,6 +480,8 @@ mod tests {
             sent_ms: Some(sent),
             done_ms: None,
             steered,
+            files: vec![],
+            checkpoint: None,
         };
         let mut t = Timeline::default();
         t.push(user(1.0, false));

@@ -107,7 +107,7 @@ describe('complete Tauri bridge behavior', () => {
     state.invoke.mockRejectedValueOnce(new Error('offline'))
     await expect(api.plugin.list()).resolves.toEqual([])
     state.invoke.mockRejectedValueOnce(new Error('offline'))
-    await expect(api.plugin.setEnabled('p1', true)).resolves.toBeNull()
+    await expect(api.plugin.setEnabled('p1', true)).rejects.toThrow('offline')
   })
 
   it('covers SSH handlers, metrics, RDP lifecycle and compatibility no-ops', async () => {

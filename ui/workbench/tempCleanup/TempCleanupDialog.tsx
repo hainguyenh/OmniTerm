@@ -2,6 +2,7 @@ import { useState } from 'react'
 
 import { Button, Checkbox, Dialog, Select, type DialogButton } from '../../ide/ui'
 import { Spinner } from '../../ide/ui/Spinner'
+import { tooltipAttrs } from '../../ide/ui/Tooltip'
 import { progressText } from '../cleanupJob'
 import { formatBytes } from '../sessions/sessionCleanupModel'
 
@@ -176,7 +177,7 @@ export function TempCleanupDialog({ onClose }: { onClose: () => void }) {
                 <th className="px-2 py-1 font-normal">Kind</th>
                 <th className="w-[80px] px-2 py-1 text-right font-normal">Entries</th>
                 <th className="w-[90px] px-2 py-1 text-right font-normal">Size</th>
-                <th className="w-[130px] px-2 py-1 text-right font-normal" title="What Delete removes at the chosen idle time">
+                <th className="w-[130px] px-2 py-1 text-right font-normal" {...tooltipAttrs('What Delete removes at the chosen idle time', undefined, true)}>
                   Idle {idleLabel}
                 </th>
                 <th className="w-[110px] px-2 py-1 text-right font-normal">Newest</th>
@@ -193,7 +194,7 @@ export function TempCleanupDialog({ onClose }: { onClose: () => void }) {
                       onChange={(on) => toggle(group.key, on)}
                     />
                   </td>
-                  <td className="truncate px-2 py-1" title={group.key}>{group.key}</td>
+                  <td className="truncate px-2 py-1" {...tooltipAttrs(group.key, undefined, true)}>{group.key}</td>
                   <td className="px-2 py-1 text-right">{group.entries}</td>
                   <td className="px-2 py-1 text-right">{formatBytes(group.bytes)}</td>
                   <IdleCell group={group} days={days} />

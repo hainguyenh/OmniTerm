@@ -3,6 +3,8 @@ import type { ComponentType } from 'react'
 import { registerHostPluginSource } from '../../ide/features/plugins/pluginsDialogStore'
 import type { HostPlugin, HostPluginSource } from '../../ide/features/plugins/pluginsDialogStore'
 
+import { builtinPluginIcon } from './builtinPluginIcons'
+
 export interface BuiltinFeatureAPI {
   list(): Promise<PluginDescriptor[]>
   setEnabled(id: string, enabled: boolean): Promise<unknown>
@@ -17,6 +19,7 @@ export function toHostPlugin(plugin: PluginDescriptor): HostPlugin {
     name: plugin.name,
     description: plugin.description ?? '',
     version: plugin.version,
+    icon: builtinPluginIcon(plugin.id),
     enabled: plugin.enabled,
     builtin: plugin.source === 'bundled',
     error: plugin.status === 'error' || plugin.status === 'incompatible' ? (plugin.error ?? plugin.status) : undefined,

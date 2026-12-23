@@ -18,7 +18,7 @@ import { editorPrefs } from "@/platform/editorSettings";
 import { tx } from "@/platform/i18n";
 import { bindingsFor, normalizeBinding, registerKeyClaim, strokeOf } from "@/platform/keymap";
 import { useProject } from "@/platform/project";
-import { Button, EmptyState, Icon, IconButton, fileIconName } from "@/ui";
+import { Button, EmptyState, Icon, IconButton, fileIconName, tooltipAttrs } from "@/ui";
 import logStyles from "@/ui/LogPane.module.css";
 import { notifyEditorDocumentChanged, type EditorDocumentLifecycle, type EditorInput } from "@/workbench/contributions";
 import { errorText, usePlugins } from "../store";
@@ -635,7 +635,7 @@ function PluginContentEditorBody({ input, initialData }: { input: EditorInput; i
               textOverflow: "ellipsis",
               whiteSpace: "nowrap",
             }}
-            title={status.text}
+            {...tooltipAttrs(status.text, undefined, true)}
           >
             {status.text}
           </span>

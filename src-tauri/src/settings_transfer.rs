@@ -111,12 +111,20 @@ pub async fn import_settings<R: Runtime>(
     let mut report = serde_json::Map::new();
 
     if let Some(patch) = incoming_settings {
+        let stored = read_settings(&app);
         let base = if replace {
             crate::settings::defaults()
         } else {
-            read_settings(&app)
+            stored.clone()
         };
-        crate::settings::write_settings_raw(&app, merge_shallow(&base, &patch))?;
+        let mut merged = merge_shallow(&base, &patch);
+        app_core::builtin_features::keep_opt_ins(&stored, &mut merged);
+        // Only the person at this computer lets browsers at the agents outside OmniTerm.
+        let key = crate::external_agents::BROWSER_SETTING;
+        if stored[key] != json!(true) {
+            merged[key] = json!(false);
+        }
+        crate::settings::write_settings_raw(&app, merged)?;
         report.insert("appSettings".into(), json!(1));
     }
 

@@ -9,6 +9,7 @@ import { HEADER_LOADING_ART, PACE_SLOTS, resolvePaceArt, usePaceCustomArt } from
 import type { ArtSize, ArtSpeed, DisplayConfig, PaceTier } from './quotaConfig'
 import { PACE_TIERS } from './quotaConfig'
 import { CompactSwitch, Segmented, SubHeading } from './settingsControls'
+import { Tooltip } from '../../components/Tooltip'
 
 /** Tier names and the used ÷ limit range each one covers (quotaPolicy.headerLoadingTier). */
 const TIERS: Record<PaceTier, { label: string; range: string }> = {
@@ -177,28 +178,30 @@ function PaceSlotCard({ tier, mode, customUrl, onRefresh }: {
         <img src={customUrl ?? HEADER_LOADING_ART[tier][mode]} alt={alt} className="art-preview-panel__image max-h-7" />
       </div>
       <div className="flex items-center justify-center gap-1 w-full pt-1 border-t border-theme-border">
-        <button
-          type="button"
-          aria-label={`Upload ${alt}`}
-          title={`Upload ${alt}`}
-          onClick={() => void upload()}
-          disabled={uploading}
-          className="inline-flex items-center gap-1 rounded border border-theme-border px-1 py-0.5 text-[9px] hover:border-theme-accent disabled:opacity-50"
-        >
-          <ImagePlus className="h-2.5 w-2.5" />
-          <span>{uploading ? '…' : customUrl ? 'Replace' : 'Upload'}</span>
-        </button>
-        {customUrl && (
+        <Tooltip content={`Upload ${alt}`} placement="top">
           <button
             type="button"
-            aria-label={`Remove custom ${alt}`}
-            title={`Remove custom ${alt}`}
-            onClick={() => void remove()}
+            aria-label={`Upload ${alt}`}
+            onClick={() => void upload()}
             disabled={uploading}
-            className="inline-flex items-center rounded border border-theme-border p-0.5 text-theme-dim hover:border-theme-error hover:text-theme-error disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded border border-theme-border px-1 py-0.5 text-[9px] hover:border-theme-accent disabled:opacity-50"
           >
-            <Trash2 className="h-2.5 w-2.5" />
+            <ImagePlus className="h-2.5 w-2.5" />
+            <span>{uploading ? '…' : customUrl ? 'Replace' : 'Upload'}</span>
           </button>
+        </Tooltip>
+        {customUrl && (
+          <Tooltip content={`Remove custom ${alt}`} placement="top">
+            <button
+              type="button"
+              aria-label={`Remove custom ${alt}`}
+              onClick={() => void remove()}
+              disabled={uploading}
+              className="inline-flex items-center rounded border border-theme-border p-0.5 text-theme-dim hover:border-theme-error hover:text-theme-error disabled:opacity-50"
+            >
+              <Trash2 className="h-2.5 w-2.5" />
+            </button>
+          </Tooltip>
         )}
       </div>
     </div>

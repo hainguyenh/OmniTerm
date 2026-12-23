@@ -5,6 +5,7 @@ import { Popup } from "./Popup";
 import { List, listNavigate } from "./List";
 import { tx, useGivenTx } from "@/platform/i18n";
 import { SearchField } from "./Input";
+import { tooltipAttrs } from "./Tooltip";
 import styles from "./Select.module.css";
 
 export interface SelectOption<V extends string = string> {
@@ -240,18 +241,18 @@ export function SelectListbox<V extends string = string>({
         onActivate={(o) => choose(o)}
         focusable={false}
         hoverSelects
-        rowHeight={24}
+        rowHeight={window.matchMedia?.("(pointer: coarse)").matches ? 40 : 24}
         aria-label={given(aria["aria-label"])}
         className={clsx(styles.list, listClassName)}
         renderItem={(o) => (
           <span className={clsx(styles.option, o.disabled && styles.disabled)}>
             <span className={styles.check}>{o.value === value && <Icon name="check" size={12} />}</span>
             {o.icon && <Icon name={o.icon} size={14} />}
-            <span className={clsx(styles.optionLabel, o.detail && styles.withDetail)} title={labelOf(o)}>
+            <span className={clsx(styles.optionLabel, o.detail && styles.withDetail)} {...tooltipAttrs(labelOf(o), undefined, true)}>
               {labelOf(o)}
             </span>
             {o.detail && (
-              <span className={styles.detail} title={o.detail}>
+              <span className={styles.detail} {...tooltipAttrs(given(o.detail), undefined, true)}>
                 {given(o.detail)}
               </span>
             )}

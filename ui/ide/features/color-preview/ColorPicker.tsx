@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import type { EditorView } from "@codemirror/view";
 import { RgbaColorPicker } from "react-colorful";
 import { useTx } from "@/platform/i18n";
-import { IconButton, Popup } from "@/ui";
+import { IconButton, Popup, tooltipAttrs } from "@/ui";
 import { fromHex, toHex8, type Rgba } from "./colors";
 import styles from "./ColorPicker.module.css";
 
@@ -263,7 +263,7 @@ function Picker({ id, request }: { id: number; request: PickerRequest }) {
             <button
               key={hex}
               type="button"
-              title={hex.toUpperCase()}
+              {...tooltipAttrs(hex.toUpperCase(), undefined, true)}
               aria-label={`${t("Recent color")} ${hex.toUpperCase()}`}
               aria-pressed={hex.toLowerCase() === toHex8(value)}
               className={styles.recentColor}

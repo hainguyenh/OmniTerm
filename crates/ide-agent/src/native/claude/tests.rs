@@ -81,6 +81,7 @@ impl Harness {
             config_dir: Some(config_dir.clone()),
             pending_dir: pending_dir.clone(),
             cwd: cwd.clone(),
+            suggest: Arc::new(|| true),
         };
         let shim = Shim::new(config, cli.clone(), Arc::new(|line| eprintln!("[claude] {line}")));
         let client = super::super::serve(shim, Arc::new(TestClient { seen: seen.clone(), answers: answers.clone() }));
@@ -1569,6 +1570,7 @@ async fn retained_shim_cannot_relaunch_a_rebound_profile_for_a_config_change() {
             config_dir: Some(path.clone()),
             pending_dir: root.join("pending"),
             cwd: root.to_path_buf(),
+            suggest: Arc::new(|| true),
         },
         cli.clone(),
         Arc::new(|_| {}),
@@ -1702,6 +1704,7 @@ async fn ultracode_uses_only_the_live_session_flag_and_respects_denial() {
             config_dir: None,
             pending_dir: dir.path().join("pending"),
             cwd: dir.path().into(),
+            suggest: Arc::new(|| true),
         },
         cli.clone(),
         Arc::new(|_| {}),
@@ -1734,4 +1737,583 @@ async fn ultracode_uses_only_the_live_session_flag_and_respects_denial() {
         [json!({"ultracode":true}), json!({"ultracode":false}), json!({"ultracode":true}), json!({"ultracode":true})]
     );
     session.stop();
+}
+
+#[test]
+fn prompt_suggestions_are_passed_on_and_malformed_ones_dropped() {
+    let mut t = Translator::new("root", PathBuf::from("/p"), true);
+    let out = t.on_message(&json!({"type": "prompt_suggestion", "suggestion": " run the tests\n",
+        "uuid": "u", "session_id": "cli-session"}));
+    assert_eq!(
+        out,
+        [Update {
+            session: "root".into(),
+            update: json!({"sessionUpdate": crate::SUGGESTION_UPDATE, "suggestion": "run the tests"}),
+        }]
+    );
+    for suggestion in [json!(null), json!(""), json!("  \n"), json!(7), json!(["run"]), json!({"text": "run"})] {
+        let msg = json!({"type": "prompt_suggestion", "suggestion": suggestion});
+        assert!(t.on_message(&msg).is_empty(), "{msg}");
+    }
+    assert!(t.on_message(&json!({"type": "prompt_suggestion"})).is_empty());
+}
+
+/// A CLI that knows `--prompt-suggestions`, playing a recording.
+struct Suggesting(Arc<Replay>);
+
+impl Cli for Suggesting {
+    fn supports(&self, _: &str, flag: &str) -> bool {
+        flag == "--prompt-suggestions"
+    }
+
+    fn launch(&self, launch: &Launch, on_stderr: OnStderr) -> std::io::Result<cli::CliIo> {
+        self.0.launch(launch, on_stderr)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn prompt_suggestions_are_asked_for_only_from_a_cli_that_knows_the_flag() {
+    for supported in [true, false] {
+        // The recorded start of a session, then the message that follows a turn.
+        let mut process = load_fixture("simple").remove(0);
+        process.truncate(5);
+        process.push(Frame::Cli(json!({"type": "prompt_suggestion", "suggestion": "run the tests"})));
+        let replay = Arc::new(Replay {
+            processes: Mutex::new(VecDeque::from([process])),
+            sent: Arc::default(),
+            launched: Mutex::default(),
+            errors: Arc::default(),
+        });
+        let cli: Arc<dyn Cli> = if supported { Arc::new(Suggesting(replay.clone())) } else { replay.clone() };
+        let (dir, cwd) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let h = Harness::connect(cli, dir.path().into(), dir.path().join("p"), cwd.path().into(), Vec::new()).await;
+        let s = h.new_session().await;
+        h.settle().await;
+        let args = replay.launched.lock()[0].clone();
+        assert_eq!(args.windows(2).any(|w| w == ["--prompt-suggestions", "true"]), supported, "{args:?}");
+        if supported {
+            let shown = h.updates(&s, crate::SUGGESTION_UPDATE);
+            assert_eq!(shown.len(), 1, "{shown:?}");
+            assert_eq!(shown[0]["suggestion"], "run the tests");
+        }
+    }
+}
+
+// ---------- work outside a turn, played by hand through the task runtime ----------
+
+/// A CLI the test plays by hand: control requests succeed, everything else is what it says.
+#[derive(Default)]
+struct Scripted {
+    /// `None` ends the process.
+    say: Mutex<Option<mpsc::UnboundedSender<Option<Value>>>>,
+    sent: Arc<Mutex<Vec<Value>>>,
+    launched: Mutex<Vec<Vec<String>>>,
+    env: Mutex<Vec<(String, String)>>,
+    suggests: bool,
+}
+
+impl Cli for Scripted {
+    fn supports(&self, _: &str, _: &str) -> bool {
+        self.suggests
+    }
+
+    fn launch(&self, launch: &Launch, _: OnStderr) -> std::io::Result<cli::CliIo> {
+        self.launched.lock().push(launch.args.clone());
+        *self.env.lock() = launch.env.clone();
+        let (shim_in, cli_in) = tokio::io::duplex(1 << 20);
+        let (mut cli_out, shim_out) = tokio::io::duplex(1 << 20);
+        let (say, mut said) = mpsc::unbounded_channel::<Option<Value>>();
+        *self.say.lock() = Some(say.clone());
+        let kill = CancellationToken::new();
+        let (sent, token) = (self.sent.clone(), kill.clone());
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(cli_in).lines();
+            loop {
+                tokio::select! {
+                    line = lines.next_line() => {
+                        let Ok(Some(line)) = line else { break };
+                        let Ok(msg) = serde_json::from_str::<Value>(&line) else { continue };
+                        if msg["type"] == "control_request" {
+                            let _ = say.send(Some(json!({"type": "control_response", "response": {
+                                "subtype": "success", "request_id": msg["request_id"], "response": {}}})));
+                        }
+                        sent.lock().push(msg);
+                    }
+                    Some(msg) = said.recv() => {
+                        let Some(msg) = msg else { break };
+                        if cli_out.write_all(format!("{msg}\n").as_bytes()).await.is_err() {
+                            break;
+                        }
+                    }
+                    _ = token.cancelled() => break,
+                }
+            }
+        });
+        Ok(cli::CliIo { stdin: Box::pin(shim_in), stdout: Box::pin(shim_out), kill })
+    }
+}
+
+/// One Claude task of a real [`crate::AgentManager`] whose CLI is [`Scripted`].
+struct Chat {
+    mgr: crate::AgentManager,
+    id: String,
+    cli: Arc<Scripted>,
+    _dir: tempfile::TempDir,
+}
+
+impl Chat {
+    /// Creates the task and waits until its prompt reached the CLI.
+    async fn start(prompt: &str) -> Self {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let cli = Arc::new(Scripted::default());
+        let agents = dir.path().join("agents");
+        // Nothing here runs an installed CLI.
+        let missing = dir.path().join("missing-claude").to_string_lossy().into_owned();
+        crate::provider::set_builtin_command(&agents, "claude", Some(&missing)).expect("provider");
+        let (fake, root, program) = (cli.clone(), dir.path().to_path_buf(), missing.clone());
+        let connector: crate::Connector = Arc::new(move |_, cwd, client, on_stderr, _| {
+            let config = Config {
+                program: program.clone(),
+                args: Vec::new(),
+                env: Vec::new(),
+                profile_launch_binding: None,
+                config_dir: Some(root.join("claude")),
+                pending_dir: root.join("pending"),
+                cwd: cwd.to_path_buf(),
+                suggest: Arc::new(|| true),
+            };
+            let shim = Shim::new(config, fake.clone(), Arc::from(on_stderr));
+            Ok(super::super::serve(shim, client))
+        });
+        let mgr = crate::AgentManager::with_connector(
+            crate::AgentPaths {
+                project_root: dir.path().to_path_buf(),
+                store_dir: dir.path().join("store"),
+                worktrees_dir: dir.path().join("worktrees"),
+                models_file: dir.path().join("models.json"),
+                custom_agents_dir: Some(agents),
+                home_dir: Some(dir.path().to_path_buf()),
+            },
+            tokio::runtime::Handle::current(),
+            connector,
+        );
+        let task = mgr
+            .create(crate::NewAgentTask {
+                project_root: None,
+                prompt: agent_prompt(prompt),
+                provider: "claude".into(),
+                config: Vec::new(),
+                isolation: crate::Isolation::Local,
+                base: None,
+            })
+            .await
+            .expect("task");
+        let chat = Self { mgr, id: task.id, cli, _dir: dir };
+        chat.prompted(1).await;
+        chat
+    }
+
+    fn say(&self, msg: Value) {
+        self.cli.say.lock().as_ref().expect("a process").send(Some(msg)).expect("the process is up");
+    }
+
+    fn exit(&self) {
+        self.cli.say.lock().as_ref().expect("a process").send(None).expect("the process is up");
+    }
+
+    fn sent(&self, kind: &str) -> Vec<Value> {
+        self.cli.sent.lock().iter().filter(|m| m["type"] == kind).cloned().collect()
+    }
+
+    /// Waits for the `n`th prompt to reach the CLI; returns its uuid.
+    async fn prompted(&self, n: usize) -> String {
+        eventually("the prompt", || self.sent("user").len() >= n).await;
+        self.sent("user")[n - 1]["uuid"].as_str().expect("uuid").to_owned()
+    }
+
+    fn task(&self) -> crate::AgentTask {
+        self.mgr.task(&self.id).expect("task").state.lock().task.clone()
+    }
+
+    async fn status(&self, expected: crate::AgentStatus) {
+        eventually(&format!("{expected:?}"), || self.task().status == expected).await;
+    }
+
+    /// Gives the frames said so far time to arrive, then expects `expected`.
+    async fn stays(&self, expected: crate::AgentStatus) {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(self.task().status, expected);
+    }
+
+    fn live(&self) -> bool {
+        self.mgr.task(&self.id).expect("task").live.lock().as_ref().is_some_and(|l| !l.peer.is_closed())
+    }
+
+    /// Ends the turn of prompt `n` well.
+    async fn finish(&self, n: usize) {
+        let uuid = self.prompted(n).await;
+        self.say(json!({"type": "result", "subtype": "success", "is_error": false, "num_turns": 1,
+            "stop_reason": "end_turn", "origin": {"kind": "human"}, "user_message_uuids": [uuid]}));
+    }
+
+    /// Claude Code starts a model request of its own and says something.
+    fn carry_on(&self) {
+        self.say(message_start(None));
+        self.say(answer("m-own", "Carrying on"));
+    }
+
+    fn replies(&self) -> String {
+        self.mgr
+            .entries(&self.id, None)
+            .expect("entries")
+            .iter()
+            .filter_map(|e| match e {
+                crate::AgentEntry::Agent { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// A failed assertion would otherwise hang the test: the open prompt holds a blocking thread.
+impl Drop for Chat {
+    fn drop(&mut self) {
+        self.mgr.shutdown();
+    }
+}
+
+async fn eventually(what: &str, mut done: impl FnMut() -> bool) {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !done() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
+}
+
+fn agent_prompt(text: &str) -> crate::AgentPrompt {
+    crate::AgentPrompt { text: text.into(), ..Default::default() }
+}
+
+fn message_start(parent: Option<&str>) -> Value {
+    json!({"type": "stream_event", "parent_tool_use_id": parent,
+        "event": {"type": "message_start", "message": {"id": "m-own"}}})
+}
+
+fn answer(id: &str, text: &str) -> Value {
+    json!({"type": "assistant", "parent_tool_use_id": null,
+        "message": {"id": id, "content": [{"type": "text", "text": text}]}})
+}
+
+/// The result of a turn Claude Code started itself (a finished background task).
+fn own_result(num_turns: u32) -> Value {
+    json!({"type": "result", "subtype": "success", "is_error": false, "num_turns": num_turns,
+        "origin": {"kind": "task-notification"}})
+}
+
+fn ask_to_run() -> Value {
+    json!({"type": "control_request", "request_id": "ask-1", "request": {
+        "subtype": "can_use_tool", "tool_name": "Bash", "tool_use_id": "t-ask", "input": {"command": "ls"}}})
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resumed_chat_shows_working_while_claude_continues_on_its_own() {
+    use crate::AgentStatus::{Limited, Ready, Running};
+    let chat = Chat::start("do it").await;
+    let uuid = chat.prompted(1).await;
+    chat.say(json!({"type": "result", "subtype": "success", "is_error": true, "api_error_status": 429,
+        "result": "You've hit your usage limit.", "origin": {"kind": "human"}, "user_message_uuids": [uuid]}));
+    chat.status(Limited).await;
+    chat.mgr.set_paused(&chat.id, true).expect("suspend");
+    chat.mgr.set_paused(&chat.id, false).expect("resume");
+    chat.status(Ready).await;
+
+    chat.carry_on();
+    chat.status(Running).await;
+    chat.say(own_result(1));
+    chat.status(Ready).await;
+    assert_eq!(chat.replies(), "Carrying on");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn output_that_trails_a_turn_does_not_leave_the_task_working() {
+    use crate::AgentStatus::Ready;
+    let chat = Chat::start("do it").await;
+    chat.finish(1).await;
+    chat.status(Ready).await;
+    chat.say(answer("m-late", "late"));
+    chat.say(json!({"type": "stream_event", "parent_tool_use_id": null,
+        "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": " words"}}}));
+    chat.say(message_start(Some("toolu_child")));
+    chat.say(json!({"type": "rate_limit_event", "rate_limit_info": {"status": "allowed"}}));
+    chat.say(json!({"type": "system", "subtype": "api_retry", "attempt": 1}));
+    chat.say(json!({"type": "system", "subtype": "background_tasks_changed",
+        "tasks": [{"task_id": "b1", "task_type": "local_bash"}]}));
+    chat.say(json!({"type": "system", "subtype": "session_state_changed", "state": "running"}));
+    chat.say(json!({"type": "prompt_suggestion", "suggestion": "run the tests"}));
+    chat.say(own_result(0));
+    chat.stays(Ready).await;
+    assert_eq!(chat.task().suggestion.as_deref(), Some("run the tests"));
+    assert_eq!(chat.replies(), "late words");
+
+    // A stopped turn: what the interrupted request still writes changes nothing.
+    chat.mgr.prompt(&chat.id, agent_prompt("again"), false).await.expect("prompt");
+    let uuid = chat.prompted(2).await;
+    chat.mgr.cancel(&chat.id, None).expect("stop");
+    chat.say(json!({"type": "command_lifecycle", "command_uuid": uuid, "state": "cancelled"}));
+    chat.status(Ready).await;
+    chat.say(answer("m-cut", "cut off"));
+    chat.stays(Ready).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_ends_work_claude_started_on_its_own() {
+    use crate::AgentStatus::{Ready, Running};
+    let chat = Chat::start("do it").await;
+    chat.finish(1).await;
+    chat.status(Ready).await;
+    chat.carry_on();
+    chat.status(Running).await;
+    chat.mgr.cancel(&chat.id, None).expect("stop");
+    chat.status(Ready).await;
+    assert!(chat.sent("control_request").iter().any(|m| m["request"]["subtype"] == "interrupt"));
+    // The stop is spent on that work: the next message is sent and runs.
+    chat.mgr.prompt(&chat.id, agent_prompt("next"), false).await.expect("prompt");
+    chat.finish(2).await;
+    chat.status(Ready).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_claude_exit_or_archive_ends_its_own_work() {
+    use crate::AgentStatus::{Archived, Ready, Running};
+    let chat = Chat::start("do it").await;
+    chat.finish(1).await;
+    chat.status(Ready).await;
+    chat.carry_on();
+    chat.status(Running).await;
+    chat.exit();
+    chat.status(Ready).await;
+
+    chat.mgr.prompt(&chat.id, agent_prompt("again"), false).await.expect("prompt");
+    chat.finish(2).await;
+    chat.status(Ready).await;
+    chat.carry_on();
+    chat.status(Running).await;
+    chat.mgr.archive(&chat.id).expect("archive");
+    chat.stays(Archived).await;
+    chat.mgr.unarchive(&chat.id).expect("unarchive");
+    assert_eq!(chat.task().status, Ready);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn own_work_keeps_the_agent_up_and_releases_as_usual_after_it() {
+    use crate::AgentStatus::{Ready, Running};
+    let chat = Chat::start("do it").await;
+    chat.mgr.set_idle_release(Duration::from_millis(400));
+    // The work starts before the turn's end has settled.
+    chat.finish(1).await;
+    chat.carry_on();
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert!(chat.live(), "the release waits for the work");
+    assert_eq!(chat.task().status, Running);
+    chat.say(own_result(1));
+    chat.status(Ready).await;
+    assert!(chat.live());
+    eventually("the release", || !chat.live()).await;
+    assert_eq!(chat.task().status, Ready);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_sent_during_own_work_waits_for_its_own_result() {
+    use crate::AgentStatus::{Ready, Running};
+    let chat = Chat::start("do it").await;
+    chat.finish(1).await;
+    chat.status(Ready).await;
+    chat.say(json!({"type": "prompt_suggestion", "suggestion": "run the tests"}));
+    eventually("the suggestion", || chat.task().suggestion.is_some()).await;
+    chat.carry_on();
+    chat.status(Running).await;
+    assert_eq!(chat.task().suggestion, None, "it guessed what follows the previous turn");
+    assert!(chat.mgr.rollback(&chat.id, 0, None).await.is_err(), "not under running work");
+    assert!(chat.mgr.fork(&chat.id, None).await.is_err(), "not under running work");
+    assert!(chat.mgr.set_paused(&chat.id, true).is_err(), "suspending has to freeze that work");
+    assert!(!chat.task().paused);
+
+    chat.mgr.prompt(&chat.id, agent_prompt("and then"), false).await.expect("prompt");
+    chat.prompted(2).await;
+    chat.say(own_result(1));
+    chat.stays(Running).await;
+    chat.finish(2).await;
+    chat.status(Ready).await;
+    assert!(chat.task().queue.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn empty_follow_up_results_do_not_end_own_work_and_idle_does() {
+    use crate::AgentStatus::{Ready, Running};
+    let chat = Chat::start("do it").await;
+    assert!(chat.cli.env.lock().contains(&("CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS".into(), "1".into())));
+    chat.finish(1).await;
+    chat.status(Ready).await;
+    chat.carry_on();
+    chat.status(Running).await;
+    chat.say(own_result(0));
+    chat.stays(Running).await;
+    chat.say(json!({"type": "system", "subtype": "session_state_changed", "state": "idle"}));
+    chat.status(Ready).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_permission_answered_outside_a_turn_leaves_no_task_working() {
+    use crate::AgentStatus::{NeedsInput, Ready, Running};
+    let chat = Chat::start("do it").await;
+    chat.finish(1).await;
+    chat.status(Ready).await;
+    let asked = || {
+        let entries = chat.mgr.entries(&chat.id, None).expect("entries");
+        entries.iter().rev().find_map(|e| match e {
+            crate::AgentEntry::Permission { id, chosen: None, .. } => Some(*id),
+            _ => None,
+        })
+    };
+    // Asked with no work of the main conversation, as for a background subagent.
+    chat.say(ask_to_run());
+    chat.status(NeedsInput).await;
+    chat.mgr.respond(&chat.id, asked().expect("the request"), Some("allow".into())).expect("answer");
+    chat.status(Ready).await;
+
+    // Asked by work Claude Code started itself: it goes on after the answer.
+    chat.carry_on();
+    chat.status(Running).await;
+    chat.say(ask_to_run());
+    chat.status(NeedsInput).await;
+    chat.mgr.respond(&chat.id, asked().expect("the request"), Some("allow".into())).expect("answer");
+    chat.status(Running).await;
+    chat.say(own_result(1));
+    chat.status(Ready).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn suggestions_the_user_turned_off_are_not_asked_for() {
+    const ENV: &str = "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION";
+    let off = r#"{"promptSuggestionEnabled": false}"#;
+    let on = r#"{"promptSuggestionEnabled": true}"#;
+    let env_off = r#"{"env": {"CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "false"}}"#;
+    // (launch variable, profile settings, project settings, local settings, asked for)
+    type Case<'a> = (Option<&'a str>, Option<&'a str>, Option<&'a str>, Option<&'a str>, bool);
+    let cases: &[Case] = &[
+        (None, None, None, None, true),
+        (None, Some(on), None, None, true),
+        (None, Some("not json"), None, None, true),
+        (None, Some(off), None, None, false),
+        (None, Some(off), Some(on), None, true),
+        (None, Some(on), Some(off), None, false),
+        (None, None, Some(off), Some(on), true),
+        (None, None, Some(on), Some(off), false),
+        (None, Some(env_off), None, None, false),
+        (Some("false"), None, None, None, false),
+        (Some("0"), Some(on), None, None, false),
+        (Some("no"), None, None, None, false),
+        (Some("OFF"), None, None, None, false),
+        (Some("1"), Some(off), None, None, true),
+        (Some("true"), Some(off), None, None, true),
+        (Some(""), Some(off), None, None, false),
+    ];
+    for (variable, profile, project, local, asked) in cases {
+        let (config_dir, cwd) = (tempfile::tempdir().expect("profile"), tempfile::tempdir().expect("project"));
+        let write = |path: PathBuf, text: &Option<&str>| {
+            if let Some(text) = text {
+                std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+                std::fs::write(path, text).expect("settings");
+            }
+        };
+        write(config_dir.path().join("settings.json"), profile);
+        write(cwd.path().join(".claude/settings.json"), project);
+        write(cwd.path().join(".claude/settings.local.json"), local);
+        let cli = Arc::new(Scripted { suggests: true, ..Scripted::default() });
+        let config = Config {
+            program: "claude-that-is-not-run".into(),
+            args: Vec::new(),
+            env: variable.iter().map(|v| (ENV.to_owned(), (*v).to_owned())).collect(),
+            profile_launch_binding: None,
+            config_dir: Some(config_dir.path().into()),
+            pending_dir: config_dir.path().join("pending"),
+            cwd: cwd.path().into(),
+            suggest: Arc::new(|| true),
+        };
+        let shim = Shim::new(config, cli.clone(), Arc::new(|_| {}));
+        let session = shim.add_session("s", cwd.path().into(), Start::New { id: "s".into() }, false, None);
+        session.ensure().await.expect("start");
+        let args = cli.launched.lock()[0].clone();
+        assert_eq!(
+            args.contains(&"--prompt-suggestions".to_owned()),
+            *asked,
+            "{variable:?} {profile:?} {project:?} {local:?}"
+        );
+        session.stop();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn suggestions_follow_the_choice_in_settings_at_every_launch() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let cli = Arc::new(Scripted { suggests: true, ..Scripted::default() });
+    let wanted = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let choice = wanted.clone();
+    let config = Config {
+        program: "claude-that-is-not-run".into(),
+        args: Vec::new(),
+        env: Vec::new(),
+        profile_launch_binding: None,
+        config_dir: Some(dir.path().into()),
+        pending_dir: dir.path().join("pending"),
+        cwd: dir.path().into(),
+        suggest: Arc::new(move || choice.load(Ordering::Relaxed)),
+    };
+    let shim = Shim::new(config, cli.clone(), Arc::new(|_| {}));
+    let start = Start::New { id: "s".into() };
+    let session = shim.add_session("s", dir.path().into(), start.clone(), false, None);
+    session.launch(start.clone()).await.expect("start");
+    wanted.store(true, Ordering::Relaxed);
+    session.launch(start).await.expect("restart");
+    let asked: Vec<bool> =
+        cli.launched.lock().iter().map(|args| args.contains(&"--prompt-suggestions".to_owned())).collect();
+    assert_eq!(asked, [false, true]);
+    session.stop();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn replacing_the_process_ends_the_work_it_did_on_its_own() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let cli = Arc::new(Scripted::default());
+    let config = Config {
+        program: "claude-that-is-not-run".into(),
+        args: Vec::new(),
+        env: Vec::new(),
+        profile_launch_binding: None,
+        config_dir: Some(dir.path().into()),
+        pending_dir: dir.path().join("pending"),
+        cwd: dir.path().into(),
+        suggest: Arc::new(|| true),
+    };
+    let shim = Shim::new(config, cli.clone(), Arc::new(|_| {}));
+    let seen = Arc::new(Mutex::new(Seen::default()));
+    let client =
+        super::super::serve(shim.clone(), Arc::new(TestClient { seen: seen.clone(), answers: Arc::default() }));
+    let start = Start::New { id: "s".into() };
+    let session = shim.add_session("s", dir.path().into(), start.clone(), false, None);
+    session.ensure().await.expect("start");
+    let reports = || -> Vec<Value> {
+        let seen = seen.lock();
+        let own = seen.updates.iter().filter(|(_, u)| u["sessionUpdate"] == crate::UNPROMPTED_UPDATE);
+        own.map(|(_, u)| u["working"].clone()).collect()
+    };
+    cli.say.lock().as_ref().expect("a process").send(Some(message_start(None))).expect("the process is up");
+    eventually("the work", || reports() == [true]).await;
+    // As dropping the later turns of a copied session does, once it is loaded.
+    session.launch(start).await.expect("relaunch");
+    eventually("its end", || reports() == [true, false]).await;
+    session.stop();
+    client.kill();
 }

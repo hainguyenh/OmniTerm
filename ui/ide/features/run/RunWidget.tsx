@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import clsx from "clsx";
-import { BarButton, Icon, IconButton, Spinner, showContextMenu, type MenuItem } from "@/ui";
+import { BarButton, Icon, IconButton, Spinner, showContextMenu, tooltipAttrs, type MenuItem } from "@/ui";
 import { executeAction } from "@/platform/actions";
 import { useTx } from "@/platform/i18n";
 import { shortcutLabel } from "@/platform/keymap";
@@ -175,7 +175,7 @@ export function RunWidget() {
             <button
               type="button"
               className={clsx(styles.widgetButton, styles.widgetFilled, styles.widgetFilledStop, styles.widgetStopping)}
-              title={tx`Kill process`}
+              {...tooltipAttrs(tx`Kill process`, undefined, true)}
               aria-label={tx`Kill process`}
               onClick={stop}
             >

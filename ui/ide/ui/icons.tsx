@@ -71,6 +71,7 @@ const ICONS = {
   "file-image": "fileTypes/image",
   paperclip: "omniterm/general/paperclip",
   image: "omniterm/general/image",
+  at: "omniterm/general/at",
   "file-config": "fileTypes/config",
   "file-python": "fileTypes/python",
   "file-jupyter": "fileTypes/jupyter",
@@ -364,6 +365,10 @@ const ICONS = {
   "db-yugabyte": "omniterm/database/yugabyte",
   export: "omniterm/general/export",
   web: "omniterm/general/web",
+  "remote-desktop": "omniterm/general/remoteDesktop",
+  "new-chat": "omniterm/general/newChat",
+  "new-terminal": "omniterm/general/newTerminal",
+  "sign-out": "omniterm/general/signOut",
   "browser-chrome": "omniterm/browsers/chrome",
   "browser-chromium": "omniterm/browsers/chromium",
   "browser-firefox": "omniterm/browsers/firefox",
@@ -619,7 +624,9 @@ function iconPath(name: string): string | undefined {
 // the backend (`ide_host::plugins::sanitize_svg`); names are `ext:<source>/<icon>`.
 
 const EXTERNAL_PREFIX = "ext:";
-const EXTERNAL = new Map<string, string>();
+// Kept over a hot reload of this module in development: registrations run once, at activation.
+const EXTERNAL: Map<string, string> = import.meta.hot?.data?.externalIcons ?? new Map<string, string>();
+if (import.meta.hot?.data) import.meta.hot.data.externalIcons = EXTERNAL;
 
 /** Registers icons by name (`ext:…`); the returned function removes them. */
 export function registerExternalIcons(icons: ReadonlyArray<readonly [name: string, svg: string]>): () => void {

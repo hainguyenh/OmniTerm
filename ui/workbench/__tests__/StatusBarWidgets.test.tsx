@@ -113,6 +113,6 @@ describe('StatusBarWidgets', () => {
     render(<StatusBarQuotaChips />)
     const rows = screen.getAllByTestId('quota-footer-profile').map((row) => row.textContent)
     expect(rows).toEqual(['home87%', 'work35%'])
-    expect(screen.getByTestId('status-bar-quota-chips').title).toContain('Claude: 2 active profiles')
+    expect(screen.getByTestId('status-bar-quota-chips').dataset.tooltip).toContain('Claude: 2 active profiles')
   })
 })

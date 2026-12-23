@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { render, screen } from "@testing-library/react";
+import { createRef } from "react";
+import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { Icon } from "@/ui";
-import { buildPageTree } from "../../model/pages";
-import { SettingsTree } from "../SettingsTree";
+import { buildPageTree, type PageNode } from "../../model/pages";
+import { GROUP_ICONS, SettingsTree, type SettingsTreeHandle } from "../SettingsTree";
 
 describe("Settings navigation icons", () => {
   it("inherits the theme color for the Run group without recoloring the Run action", () => {
@@ -31,5 +32,42 @@ describe("Settings navigation icons", () => {
       p.getAttribute("stroke"),
     );
     expect(actionStrokes).toEqual(["#208A3C", "#57965C"]);
+  });
+});
+
+describe("Top-level icons", () => {
+  it("tell the pages apart that can stand at the top level together", () => {
+    const together = [
+      "General", "Log", "Git Utilities", "GitHub", "Backup & Restore", "OmniTerm Shortcuts", "Web Access",
+      "Terminal", "Artwork", "Editor Shortcuts", "Editor", "Agents", "Code", "Plugins", "Updates",
+    ];
+    const icons = together.map((title) => GROUP_ICONS[title]);
+    expect(icons.every(Boolean)).toBe(true);
+    expect(new Set(icons).size).toBe(together.length);
+  });
+});
+
+describe("Expand All and Collapse All", () => {
+  it("open and close every level, also the folder of the selected page", () => {
+    const page = (key: string, children: PageNode[] = []): PageNode => ({ key, title: key, children }) as PageNode;
+    const roots = [page("Editor", [page("Look", [page("Fonts")])]), page("Keymap", [page("Shortcuts")])];
+    const handle = createRef<SettingsTreeHandle>();
+    render(
+      <SettingsTree
+        handleRef={handle}
+        roots={roots}
+        counts={roots}
+        selected="Fonts"
+        ancestors={["Editor", "Look"]}
+        searching={false}
+        dirty={new Set()}
+        onSelect={vi.fn()}
+      />,
+    );
+    const shown = () => screen.getAllByRole("treeitem").map((row) => row.dataset.key);
+    act(() => handle.current!.setAllOpen(false));
+    expect(shown()).toEqual(["Editor", "Keymap"]);
+    act(() => handle.current!.setAllOpen(true));
+    expect(shown()).toEqual(["Editor", "Look", "Fonts", "Keymap", "Shortcuts"]);
   });
 });

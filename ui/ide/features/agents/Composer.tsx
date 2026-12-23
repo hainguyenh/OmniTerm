@@ -1,7 +1,7 @@
 /**
  * The message box of the New Task page and of sessions: `@` file and folder references
  * (project index search), `/` agent commands, ↑ / ↓ history, pasted or dropped images, Shift+Tab to cycle
- * the agent's mode. Its draft lives in the store under `id`.
+ * the agent's mode, Tab to take the agent's suggested message. Its draft lives in the store under `id`.
  */
 import {
   Fragment,
@@ -19,8 +19,10 @@ import clsx from "clsx";
 import type { AgentCommand, AgentConfigOption, AgentImage, SendKey, WhileRunning } from "@/bindings";
 import { call, commands, isTauri } from "@/platform/ipc";
 import { nativeDropPoint } from "@/platform/nativeDrop";
+import { isRemoteWindow } from "@/platform/remote";
 import { invokeLocal } from "@/platform/tauriCore";
 import { useTx } from "@/platform/i18n";
+import { formatBinding, isMacHost } from "@/platform/keymap";
 import { basename } from "@/platform/project";
 import { notifications, OWNS_FILE_DROP } from "@/workbench/contributions";
 import {
@@ -34,6 +36,7 @@ import {
   listNavigate,
   fileIconName,
   registerDropTarget,
+  tooltipAttrs,
 } from "@/ui";
 import {
   IMAGE_EXTENSIONS,
@@ -60,6 +63,8 @@ import { useCompletionAnchor } from "./useCompletionAnchor";
 import { useAgentSettings } from "./agentSettings";
 import styles from "./Composer.module.css";
 import { isImeKey } from "@/platform/ime";
+import { attachBrowserFiles } from "./browserFiles";
+import { isWeb, webSupports } from "../../../web/webMode";
 
 const MAX_PROMPT_HEIGHT = 280;
 
@@ -81,6 +86,8 @@ export interface ComposerProps {
   commands: readonly AgentCommand[];
   /** Sent messages, newest first. */
   history: readonly string[];
+  /** The agent's guess at the next message: ghost text in an empty box, taken with Tab. */
+  suggestion?: string;
   /** Settings; Shift+Tab cycles the mode one. */
   config: readonly AgentConfigOption[];
   onConfig?: (option: string, value: string) => void;
@@ -120,6 +127,12 @@ export function sendKeyAction(
   return (whileRunning === "steer") !== other ? "now" : "queue";
 }
 
+/** The send keys in a placeholder are written for macOS; a browser names its own system's keys. */
+function hostSendKeys(text: string): string {
+  if (!isWeb() || isMacHost()) return text;
+  return text.replace(/⌘(⇧?)↵/, (_, shift: string) => formatBinding(shift ? "Ctrl+Shift+Enter" : "Ctrl+Enter"));
+}
+
 export function Composer(props: ComposerProps) {
   const { id, root, projectRoot } = props;
   const tx = useTx();
@@ -153,25 +166,6 @@ export function Composer(props: ComposerProps) {
     el.scrollTop = el.scrollHeight;
   }, [focus]);
 
-  // Grow with the text, up to a limit.
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, MAX_PROMPT_HEIGHT)}px`;
-  }, [text]);
-
-  // A textarea that scrolls loses content width to its scrollbar: give the underlay the same
-  // width and offset, or a long prompt wraps a line earlier and the painted text drifts.
-  const syncUnderlay = useCallback(() => {
-    const el = ref.current;
-    const underlay = underlayRef.current;
-    if (!el || !underlay) return;
-    underlay.style.right = `${el.offsetWidth - el.clientWidth}px`;
-    underlay.scrollTop = el.scrollTop;
-  }, []);
-  useLayoutEffect(syncUnderlay, [text, syncUnderlay]);
-
   const items: Item[] = useMemo(() => {
     if (!completion) return [];
     if (completion.kind === "file") return fileSearch.items;
@@ -190,6 +184,30 @@ export function Composer(props: ComposerProps) {
   const activeIndex = items[active] && !isSection(items[active]!) ? active : firstSelectable(items, isSection);
   const open = !!completion && (completion.kind === "file" || items.length > 0);
   const completionAnchor = useCompletionAnchor(ref, open ? completion.to : null, text);
+  const ghost =
+    !text && !open && props.suggestion !== draft?.dismissedSuggestion ? props.suggestion : undefined;
+  const ghostHintId = useId();
+
+  // Grow with the text, up to a limit. A suggestion is painted by the underlay only.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const painted = ghost ? (underlayRef.current?.scrollHeight ?? 0) : 0;
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, painted), MAX_PROMPT_HEIGHT)}px`;
+  }, [text, ghost]);
+
+  // A textarea that scrolls loses content width to its scrollbar: give the underlay the same
+  // width and offset, or a long prompt wraps a line earlier and the painted text drifts.
+  // After the effect above: the scrollbar depends on the new height.
+  const syncUnderlay = useCallback(() => {
+    const el = ref.current;
+    const underlay = underlayRef.current;
+    if (!el || !underlay) return;
+    underlay.style.right = `${el.offsetWidth - el.clientWidth}px`;
+    underlay.scrollTop = el.scrollTop;
+  }, []);
+  useLayoutEffect(syncUnderlay, [text, ghost, syncUnderlay]);
 
   const setText = (value: string, caret?: number, restoreSelection = true) => {
     updateComposer(id, { text: value });
@@ -232,9 +250,12 @@ export function Composer(props: ComposerProps) {
 
   const [fileOver, setFileOver] = useState(false);
 
-  /** Adds paths as `@` references (a file or a folder), each once. */
+  /**
+   * Adds paths as `@` references (a file or a folder), each once. Those outside the project
+   * are left out unless the user picked them (`external`): they keep their full path.
+   */
   const addPaths = useCallback(
-    (paths: readonly string[]) => {
+    (paths: readonly string[], external = false) => {
       const current = composerDraft(id);
       const known = new Set(toPrompt(current).files);
       const files = current.files.filter((f) => known.has(f.path));
@@ -245,9 +266,11 @@ export function Composer(props: ComposerProps) {
           .filter(Boolean)
           .map((path) => resolveTyped(path, "."))
           .find((path) => source === path || source.startsWith(`${path}/`));
-        if (!base || !/^(\/|[A-Za-z]:[\\/])/.test(raw)) continue;
-        const rel = source === base ? "." : source.slice(base.length + 1);
-        const path = resolveTyped(root, rel);
+        if (!(base || external) || !/^([\\/]|[A-Za-z]:[\\/])/.test(raw)) continue;
+        // Not folded: a network share starts with two slashes.
+        const full = raw.replace(/\\/g, "/");
+        const rel = !base ? full : source === base ? "." : source.slice(base.length + 1);
+        const path = base ? resolveTyped(root, rel) : full;
         if (known.has(path)) continue;
         known.add(path);
         refs.push({ path, rel });
@@ -285,7 +308,38 @@ export function Composer(props: ComposerProps) {
     }
   };
 
+  /** Any file from this computer: images are shown to the agent, other files referenced. */
+  const pickFiles = async () => {
+    const { open } = await import("@/platform/dialog");
+    const picked = await open({ directory: false, multiple: true, title: tx("Attach Files") });
+    const images: AgentImage[] = [];
+    const paths: string[] = [];
+    for (const path of picked ?? []) {
+      const url = IMAGE_EXTENSIONS.test(path)
+        ? await invokeLocal<string>("fs_read_image", { path }).catch(() => null)
+        : null;
+      const image = url ? imageFromDataUrl(url, basename(path.replace(/\\/g, "/"))) : null;
+      // An image that can't be sent as one (its format, size or place) goes by its path.
+      if (image && (image.data.length * 3) / 4 <= MAX_IMAGE_BYTES) images.push(image);
+      else paths.push(path);
+    }
+    addImages(images);
+    addPaths(paths, true);
+  };
+  // A browser picks with its own file input and sends what it picked to the desktop.
+  const web = isWeb();
+  const attachPicked = (picked: File[]) =>
+    attachBrowserFiles(picked, MAX_IMAGE_BYTES, {
+      image: (file) => readImageFiles([file]),
+      paths: (paths) => addPaths(paths, true),
+      failed: (name, reason) =>
+        notifications().notify({ level: "error", title: tx`Cannot attach ${name}`, body: reason }),
+    });
+  // A remote window's agent can't open this computer's files: there only images can be sent.
+  const anyFile = web ? webSupports("web_upload") : isTauri() && !isRemoteWindow();
+
   const pasteClipboardImage = async () => {
+    if (!webSupports("clipboard_image")) return;
     const url = await call(commands.clipboardImage());
     const image = url ? imageFromDataUrl(url, "image") : null;
     if (image && fitsLimit("image", (image.data.length * 3) / 4)) addImages([image]);
@@ -351,10 +405,11 @@ export function Composer(props: ComposerProps) {
       const forward = e.key === "Delete" || e.key === "ArrowRight";
       if (backward || forward) {
         let offset = 0;
+        // Only an accepted @file reference is one unit; a /skill is edited like any other text.
         for (const token of tokens) {
           const end = offset + token.value.length;
           const caret = el.selectionStart;
-          if (token.kind !== "text" && (backward ? caret > offset && caret <= end : caret >= offset && caret < end)) {
+          if (token.kind === "file" && (backward ? caret > offset && caret <= end : caret >= offset && caret < end)) {
             e.preventDefault();
             if (e.key === "Backspace" || e.key === "Delete") {
               setText(text.slice(0, offset) + text.slice(end), offset);
@@ -394,6 +449,14 @@ export function Composer(props: ComposerProps) {
         setCompletion(null);
         return;
       }
+    }
+    // Plain Tab and Escape are taken only while a suggestion shows: otherwise they move focus.
+    if (ghost && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "Tab" || e.key === "Escape")) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === "Tab") setText(ghost, ghost.length);
+      else updateComposer(id, { dismissedSuggestion: ghost });
+      return;
     }
     const send = sendKeyAction(e, sendWith, whileRunning);
     if (send) {
@@ -507,7 +570,7 @@ export function Composer(props: ComposerProps) {
       {images.length > 0 && (
         <div className={styles.images} onClick={(e) => e.stopPropagation()}>
           {images.map((img, i) => (
-            <span key={i} className={styles.image} title={img.name ?? undefined}>
+            <span key={i} className={styles.image} {...tooltipAttrs(img.name, undefined, true)}>
               <button type="button" className={styles.previewImage} onClick={() => setPreview(img)}>
                 <img src={imageSrc(img)} alt={img.name ?? tx("Image")} />
               </button>
@@ -537,6 +600,7 @@ export function Composer(props: ComposerProps) {
               </InlineTag>
             ),
           )}
+          {ghost && <span className={styles.suggestion}>{ghost}</span>}
           {"\u200b"}
         </div>
         <textarea
@@ -551,7 +615,8 @@ export function Composer(props: ComposerProps) {
           aria-autocomplete="list"
           aria-controls={open && items.length ? listId : undefined}
           aria-activedescendant={open && activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined}
-          placeholder={tx(props.placeholder)}
+          aria-describedby={ghost ? ghostHintId : undefined}
+          placeholder={ghost ? "" : hostSendKeys(tx(props.placeholder))}
           onChange={(e) => setText(e.target.value, e.target.selectionStart, false)}
           // The controlled text, not the event's value: closing the completion popup can emit a
           // stale select event with the old text.
@@ -579,13 +644,18 @@ export function Composer(props: ComposerProps) {
             }
           }}
         />
+        {ghost && (
+          <span id={ghostHintId} hidden>
+            {tx`Suggested message: ${ghost}. Press Tab to use it or Escape to dismiss it.`}
+          </span>
+        )}
       </div>
       <div className={styles.bar} onClick={(e) => e.stopPropagation()}>
         <div className={styles.toolbar}>{props.toolbar}</div>
         {props.meters}
         <div className={styles.actions}>
           <IconButton
-            icon="paperclip"
+            icon="at"
             title="Reference a File (@)"
             className={styles.composerButton}
             onClick={() => {
@@ -594,20 +664,26 @@ export function Composer(props: ComposerProps) {
             }}
           />
           <IconButton
-            icon="image"
-            title="Attach external file"
+            icon={anyFile ? "paperclip" : "image"}
+            title={anyFile ? "Attach Files" : "Attach Images"}
             data-tooltip-focus=""
             className={styles.composerButton}
-            onClick={() => imageInput.current?.click()}
+            onClick={() => {
+              if (web || !anyFile) return imageInput.current?.click();
+              pickFiles().catch((error: unknown) =>
+                notifications().notify({ level: "error", title: tx("Cannot attach the files"), body: String(error) }),
+              );
+            }}
           />
           <input
             ref={imageInput}
             type="file"
-            accept="image/png,image/jpeg,image/gif,image/webp"
+            accept={web && anyFile ? undefined : "image/png,image/jpeg,image/gif,image/webp"}
             multiple
             hidden
             onChange={(e) => {
-              readImageFiles(e.target.files ?? []);
+              if (web && anyFile) void attachPicked([...(e.target.files ?? [])]);
+              else readImageFiles(e.target.files ?? []);
               e.target.value = "";
             }}
           />

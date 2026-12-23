@@ -49,7 +49,7 @@ pub fn encode_project_dir(cwd: &str) -> String {
 /// The newest `<uuid>.jsonl` under `<profile_dir>/projects/<encoded cwd>/`, ignoring any entry
 /// whose name is not a bare UUID and (when `since_epoch_secs` is given) any file that predates the
 /// agent process by more than a few seconds of clock-skew grace.
-fn resolve_claude_session_file(
+pub(crate) fn resolve_claude_session_file(
     profile_dir: &Path,
     cwd: &str,
     since_epoch_secs: Option<u64>,

@@ -1,6 +1,7 @@
 //! Claude Code's slash commands on disk, for completion before (or without) a session:
 //! skills (`.claude/skills/<dir>/SKILL.md`) and custom commands (`.claude/commands/**/*.md`)
-//! of the working directory and every directory above it, then the user's `~/.claude`.
+//! of the working directory and every directory above it, then those of the account's
+//! configuration directory (the user's `~/.claude`, or a chat profile's own).
 
 use crate::{AgentCommand, AgentCommandSource};
 use std::collections::HashSet;
@@ -10,9 +11,9 @@ const MAX_DESCRIPTION: usize = 200;
 /// Command directories nest this deep at most (`a/b/c.md` → `a:b:c`).
 const MAX_DEPTH: usize = 4;
 
-/// The commands Claude Code finds from `cwd`: nearest directory first, the user's last;
-/// the first of a name wins.
-pub(crate) fn discover(cwd: &Path, home: Option<&Path>) -> Vec<AgentCommand> {
+/// The commands Claude Code finds from `cwd`: nearest directory first, those of `user_dir`
+/// last; the first of a name wins.
+pub(crate) fn discover(cwd: &Path, home: Option<&Path>, user_dir: Option<&Path>) -> Vec<AgentCommand> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     let mut add = |found: Vec<AgentCommand>| {
@@ -22,14 +23,16 @@ pub(crate) fn discover(cwd: &Path, home: Option<&Path>) -> Vec<AgentCommand> {
             }
         }
     };
+    // Also by its canonical spelling: the walk must not reach the default account's folder.
+    let real_home = home.and_then(|h| dunce::canonicalize(h).ok());
     for dir in cwd.ancestors() {
-        if home.is_some_and(|h| h == dir) {
+        if home.is_some_and(|h| h == dir) || real_home.as_deref() == Some(dir) {
             break;
         }
         add(in_dir(&dir.join(".claude")));
     }
-    if let Some(home) = home {
-        add(in_dir(&home.join(".claude")));
+    if let Some(user_dir) = user_dir {
+        add(in_dir(user_dir));
     }
     out
 }
@@ -234,7 +237,7 @@ mod tests {
         write(&home.join(".claude/skills/lint/SKILL.md"), "---\nname: lint\ndescription: user lint\n---\n");
         write(&home.join(".claude/commands/brooks-review.md"), "---\ndescription: Review\n---\n");
 
-        let found = discover(&repo, Some(&home));
+        let found = discover(&repo, Some(&home), Some(&home.join(".claude")));
         assert_eq!(
             names(&found),
             ["issue-fix", "triage", "verify", "git:commit", "review", "parent", "lint", "brooks-review"]
@@ -262,7 +265,7 @@ mod tests {
         let home = tmp.path().join("home");
         let repo = home.join("plain");
         std::fs::create_dir_all(&repo).unwrap();
-        assert!(discover(&repo, Some(&home)).is_empty());
+        assert!(discover(&repo, Some(&home), Some(&home.join(".claude"))).is_empty());
     }
 
     #[test]
@@ -274,7 +277,7 @@ mod tests {
         write(&home.join(".claude/commands/mine.md"), "x\n");
         let repo = home.join("src/app");
         std::fs::create_dir_all(&repo).unwrap();
-        assert_eq!(names(&discover(&repo, Some(&home))), ["mine"]);
+        assert_eq!(names(&discover(&repo, Some(&home), Some(&home.join(".claude")))), ["mine"]);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
+import { WEB_ACCESS_PAGE_ID } from '../../../features/web-access/webAccessAPI'
 import { buildPageTree, flatten } from '../../../ide/features/settings/model/pages'
 import { hasSimpleView, simplePageTree } from '../../../ide/features/settings/model/simpleView'
 import type { SettingsPageContribution } from '../../../ide/workbench/contributions'
@@ -32,6 +33,10 @@ afterEach(() => {
 })
 
 describe('the simple Settings view', () => {
+  it('lists Web Access, which is set up here before it can be switched on', () => {
+    expect(isSimpleSettingsPage(WEB_ACCESS_PAGE_ID)).toBe(true)
+  })
+
   it('lists the everyday pages and the parents leading to them, nothing advanced', () => {
     stop = defineSimpleSettingsView()
     expect(hasSimpleView()).toBe(true)

@@ -19,9 +19,19 @@ pub(crate) fn send_initial_status(
     snapshot: &session_protocol::AttachSnapshot,
     replay_bytes: usize,
 ) {
+    for status in initial_statuses(snapshot, replay_bytes) {
+        let _ = on_status.send(status);
+    }
+}
+
+/// What a viewer that has just attached is told, before the replay.
+pub(crate) fn initial_statuses(
+    snapshot: &session_protocol::AttachSnapshot,
+    replay_bytes: usize,
+) -> Vec<SessionStatus> {
     match snapshot.status.as_str() {
-        "ready" => {
-            let _ = on_status.send(SessionStatus::Ready {
+        "ready" => vec![
+            SessionStatus::Ready {
                 label: snapshot
                     .label
                     .clone()
@@ -31,23 +41,19 @@ pub(crate) fn send_initial_status(
                     bytes: replay_bytes,
                     generation: snapshot.generation,
                 }),
-            });
-            let _ = on_status.send(SessionStatus::Activity {
+            },
+            SessionStatus::Activity {
                 busy: snapshot.busy,
-            });
-        }
-        "error" => {
-            let _ = on_status.send(SessionStatus::Error {
-                message: snapshot
-                    .error
-                    .clone()
-                    .unwrap_or_else(|| "Terminal session failed".to_string()),
-            });
-        }
-        "closed" => {
-            let _ = on_status.send(SessionStatus::Closed { code: 0 });
-        }
-        _ => {}
+            },
+        ],
+        "error" => vec![SessionStatus::Error {
+            message: snapshot
+                .error
+                .clone()
+                .unwrap_or_else(|| "Terminal session failed".to_string()),
+        }],
+        "closed" => vec![SessionStatus::Closed { code: 0 }],
+        _ => Vec::new(),
     }
 }
 

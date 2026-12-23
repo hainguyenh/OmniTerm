@@ -10,6 +10,7 @@ import type { EditorDocContext } from "@/editor/api";
 import { iconNode } from "@/editor/lsp/iconMarkup";
 import { executeAction } from "@/platform/actions";
 import { tx } from "@/platform/i18n";
+import { setTooltip } from "@/ui/Tooltip";
 import { workflowSettings } from "@/platform/workflowSettings";
 import { runToLine } from "../actions";
 import { activeSession, useExecutionPoint } from "../state";
@@ -78,7 +79,7 @@ export function runToCursorInlay(ctx: EditorDocContext): Extension {
         const b = document.createElement("button");
         b.type = "button";
         b.className = styles.runToCursor!;
-        b.title = label;
+        setTooltip(b, label, true);
         b.setAttribute("aria-label", label);
         b.append(iconNode(atExecution ? "resume" : "run-to-cursor", 14));
         b.addEventListener("mousedown", (e) => e.preventDefault());

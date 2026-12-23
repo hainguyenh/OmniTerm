@@ -51,7 +51,7 @@ describe('omnitermAPI surface', () => {
     const { plugin } = api()
     await expect(plugin.list()).resolves.toEqual([])
     await expect(plugin.builtinIds()).resolves.toEqual([])
-    await expect(plugin.setEnabled('a', true)).resolves.toBeNull()
+    await expect(plugin.setEnabled('a', true)).rejects.toThrow('missing')
   })
 
   it('forwards plugin commands with their arguments', async () => {

@@ -2,11 +2,18 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { useSettingsPages } from '../../../ide/workbench/contributions'
+
 vi.mock('../../../components/GeneralSettings', () => ({ default: () => <div>general settings</div> }))
+vi.mock('../../../features/web-access/webAccessAPI', async (original) => ({
+  ...(await original<typeof import('../../../features/web-access/webAccessAPI')>()),
+  webAccessAPI: { status: () => webStatusOf() },
+}))
 vi.mock('../../../shellOptions', () => ({ loadShellOptions: () => Promise.resolve([]) }))
 
 const { BuiltinPluginsPage, TerminalPage } = await import('../OmniTermPages')
 
+const webStatusOf = vi.fn()
 const save = vi.fn(() => Promise.resolve())
 const setEnabled = vi.fn(() => Promise.resolve())
 
@@ -29,6 +36,7 @@ beforeEach(() => {
       list: vi.fn(() => Promise.resolve([
         plugin('omniterm.agent-quota', 'Agent quota', true),
         plugin('omniterm.always-awake', 'Always awake', false),
+        plugin('omniterm.web-access', 'Web Access', false),
       ])),
       setEnabled,
     },
@@ -41,7 +49,7 @@ describe('Settings › Plugins › Installed', () => {
     render(<BuiltinPluginsPage />)
     expect(await screen.findByText('Agent quota')).toBeTruthy()
     expect(screen.getByText('Always awake')).toBeTruthy()
-    expect(screen.getAllByText('Bundled')).toHaveLength(2)
+    expect(screen.getAllByText('Bundled')).toHaveLength(3)
     const quota = screen.getByRole('switch', { name: 'Disable Agent quota' })
     expect(quota.getAttribute('aria-checked')).toBe('true')
     expect(screen.getByRole('switch', { name: 'Enable Always awake' }).getAttribute('aria-checked')).toBe('false')
@@ -52,6 +60,40 @@ describe('Settings › Plugins › Installed', () => {
     fireEvent.click(await screen.findByRole('switch', { name: 'Disable Agent quota' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Disable' }))
     await waitFor(() => expect(setEnabled).toHaveBeenCalledWith('omniterm.agent-quota', false))
+  })
+
+  describe('Web Access, switched off', () => {
+    const PAGE = 'general.webAccess'
+    beforeEach(() => useSettingsPages.setState({ pages: new Map([[PAGE, { id: PAGE, title: 'Web Access' }]]) as never }))
+    afterEach(() => useSettingsPages.setState({ pages: new Map() }))
+
+    it('leads to its page when it has no sign-in yet, instead of failing to start', async () => {
+      webStatusOf.mockResolvedValue({ configured: false })
+      const openPage = vi.fn()
+      render(<BuiltinPluginsPage openPage={openPage} />)
+      fireEvent.click(await screen.findByRole('switch', { name: 'Enable Web Access' }))
+      expect(await screen.findByText(/needs a username and password/)).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Set Up' }))
+      await waitFor(() => expect(openPage).toHaveBeenCalledWith(PAGE))
+      expect(setEnabled).not.toHaveBeenCalled()
+    })
+
+    it('is switched on once it has a sign-in, and says why when that fails', async () => {
+      webStatusOf.mockResolvedValue({ configured: true })
+      setEnabled.mockRejectedValueOnce('port 7681 is already in use')
+      render(<BuiltinPluginsPage />)
+      fireEvent.click(await screen.findByRole('switch', { name: 'Enable Web Access' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Enable' }))
+      expect(await screen.findByText(/port 7681 is already in use/)).toBeTruthy()
+      expect(setEnabled).toHaveBeenCalledWith('omniterm.web-access', true)
+    })
+
+    it('offers Configure before it is on', async () => {
+      const openPage = vi.fn()
+      render(<BuiltinPluginsPage openPage={openPage} onlyPluginId="omniterm.web-access" />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Configure' }))
+      expect(openPage).toHaveBeenCalledWith(PAGE)
+    })
   })
 })
 

@@ -11,7 +11,7 @@ import { tx } from "@/platform/i18n";
 import { call, commands, type RunConfig } from "@/platform/ipc";
 import { shortcutLabel } from "@/platform/keymap";
 import { useProject } from "@/platform/project";
-import { gutterIconMarkup, showContextMenu, type MenuItem } from "@/ui";
+import { gutterIconMarkup, setTooltip, showContextMenu, type MenuItem } from "@/ui";
 import { loadConfigs, useRun } from "./store";
 import styles from "./Run.module.css";
 
@@ -325,8 +325,9 @@ class ScriptMarker extends GutterMarker {
     const el = document.createElement("button");
     el.type = "button";
     el.className = styles.runMarker ?? "";
-    el.title = tx`Run '${this.entry.name}'`;
-    el.setAttribute("aria-label", el.title);
+    const label = tx`Run '${this.entry.name}'`;
+    setTooltip(el, label, true);
+    el.setAttribute("aria-label", label);
     el.innerHTML = gutterIconMarkup("gutter-run") ?? "";
     el.addEventListener("click", () => {
       const rect = el.getBoundingClientRect();

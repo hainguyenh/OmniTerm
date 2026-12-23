@@ -23,6 +23,11 @@
 .toolbar > * {
   flex-shrink: 0;
 }
+/* A phone or tablet browser: every button stays on screen, on a second row if need be. */
+:global([data-layout]:not([data-layout="desktop"])) .toolbar {
+  flex-wrap: wrap;
+  height: auto;
+}
 .sep {
   width: 1px;
   height: 14px;

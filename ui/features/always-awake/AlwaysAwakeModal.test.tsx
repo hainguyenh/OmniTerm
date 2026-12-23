@@ -9,6 +9,8 @@ import { mockOmnitermAPI } from '../../testUtils'
 
 const status: AlwaysAwakeStatus = {
   enabled: false,
+  alwaysAwake: false,
+  allowScreenSleep: true,
   mode: 'activeOnly',
   expiresAtMs: 0,
   activeSessionCount: 0,
@@ -17,13 +19,24 @@ const status: AlwaysAwakeStatus = {
   error: null,
 }
 
+const on: AlwaysAwakeStatus = { ...status, enabled: true }
+const onSchedule: AlwaysAwakeStatus = { ...on, mode: 'always' }
+const switchNamed = (name: string) => screen.getByRole('switch', { name })
+const PLUGIN = 'Always Awake plugin'
+const SCREEN = 'Allow screen sleep (but not the device)'
+
 describe('AlwaysAwakeModal', () => {
   beforeEach(() => mockOmnitermAPI())
 
-  it('widens the panel by 20% while keeping it inside the padded viewport', () => {
-    render(<AlwaysAwakeModal status={status} onClose={vi.fn()} onSaved={vi.fn()} />)
-    const panel = screen.getByRole('heading', { name: 'Always Awake' }).closest('.bg-theme-popup')
-    expect(panel).toHaveStyle({ width: '28.8rem', maxWidth: '100%' })
+  it('is an app dialog like Settings: no blurred or dimmed backdrop, and a click outside keeps it open', () => {
+    const onClose = vi.fn()
+    render(<AlwaysAwakeModal status={status} onClose={onClose} onSaved={vi.fn()} />)
+    const dialog = screen.getByRole('dialog', { name: 'Always Awake' })
+    expect(dialog.querySelector('[data-dialog-titlebar]')).not.toBeNull()
+    expect(document.querySelector('[class*="backdrop-blur"]')).toBeNull()
+    fireEvent.pointerDown(dialog.parentElement!)
+    fireEvent.click(dialog.parentElement!)
+    expect(onClose).not.toHaveBeenCalled()
   })
 
   it('selects mode with radio buttons, saves a duration, and closes', async () => {
@@ -31,9 +44,9 @@ describe('AlwaysAwakeModal', () => {
     const onClose = vi.fn()
     const saved = { ...status, enabled: true, mode: 'always' as const, expiresAtMs: Date.now() + 1_000 }
     mockOmnitermAPI({ alwaysAwake: { setState: vi.fn(async () => saved) } })
-    render(<AlwaysAwakeModal status={status} onClose={onClose} onSaved={onSaved} />)
+    render(<AlwaysAwakeModal status={on} onClose={onClose} onSaved={onSaved} />)
 
-    expect(screen.getByRole('radio', { name: /While terminal work is active/ })).toBeChecked()
+    expect(screen.getByRole('radio', { name: /While terminal or chat work is active/ })).toBeChecked()
     fireEvent.click(screen.getByRole('radio', { name: /Always during schedule/ }))
     expect(screen.getByRole('radio', { name: /Always during schedule/ })).toBeChecked()
     fireEvent.click(screen.getByRole('button', { name: 'Today' }))
@@ -44,9 +57,9 @@ describe('AlwaysAwakeModal', () => {
   })
 
   it('computes an expiry for each schedule', async () => {
-    const setState = vi.fn(async (_payload: { enabled: boolean; mode: AlwaysAwakeMode; expiresAtMs: number }) => status)
+    const setState = vi.fn(async (_payload: AlwaysAwakeConfig) => status)
     mockOmnitermAPI({ alwaysAwake: { setState } })
-    render(<AlwaysAwakeModal status={status} onClose={vi.fn()} onSaved={vi.fn()} />)
+    render(<AlwaysAwakeModal status={onSchedule} onClose={vi.fn()} onSaved={vi.fn()} />)
 
     const expiryFor = async (label: string) => {
       fireEvent.click(screen.getByRole('button', { name: label }))
@@ -73,9 +86,9 @@ describe('AlwaysAwakeModal', () => {
   })
 
   it('keeps awake for a number of hours from the moment of saving', async () => {
-    const setState = vi.fn(async (_payload: { enabled: boolean; mode: AlwaysAwakeMode; expiresAtMs: number }) => status)
+    const setState = vi.fn(async (_payload: AlwaysAwakeConfig) => status)
     mockOmnitermAPI({ alwaysAwake: { setState } })
-    render(<AlwaysAwakeModal status={status} onClose={vi.fn()} onSaved={vi.fn()} />)
+    render(<AlwaysAwakeModal status={onSchedule} onClose={vi.fn()} onSaved={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: 'Hours' }))
     expect(screen.getByLabelText('Keep awake for hours')).toHaveValue(DEFAULT_HOURS)
     fireEvent.change(screen.getByLabelText('Keep awake for hours'), { target: { value: '2.5' } })
@@ -88,7 +101,7 @@ describe('AlwaysAwakeModal', () => {
   })
 
   it('refuses no hours, negative hours or more than a week', () => {
-    render(<AlwaysAwakeModal status={status} onClose={vi.fn()} onSaved={vi.fn()} />)
+    render(<AlwaysAwakeModal status={onSchedule} onClose={vi.fn()} onSaved={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: 'Hours' }))
     for (const value of ['', '0', '-1', '169']) {
       fireEvent.change(screen.getByLabelText('Keep awake for hours'), { target: { value } })
@@ -103,15 +116,24 @@ describe('AlwaysAwakeModal', () => {
   it('refuses a custom time that is not in the future', () => {
     const setState = vi.fn(async () => status)
     mockOmnitermAPI({ alwaysAwake: { setState } })
-    render(<AlwaysAwakeModal status={status} onClose={vi.fn()} onSaved={vi.fn()} />)
+    render(<AlwaysAwakeModal status={onSchedule} onClose={vi.fn()} onSaved={vi.fn()} />)
 
     fireEvent.change(screen.getByLabelText('Keep awake until'), { target: { value: toLocalInput(Date.now() - 3_600_000) } })
     expect(screen.getByText('Pick a time in the future.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
-    expect(screen.getByRole('switch', { name: 'Always Awake' })).toBeDisabled()
 
     fireEvent.change(screen.getByLabelText('Keep awake until'), { target: { value: '' } })
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    // Only the schedule mode needs a time.
+    fireEvent.click(screen.getByRole('radio', { name: /While terminal or chat/ }))
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('radio', { name: /Always during schedule/ }))
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    fireEvent.click(switchNamed('Always awake'))
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+    fireEvent.click(switchNamed('Always awake'))
+    fireEvent.click(switchNamed(PLUGIN))
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
     expect(setState).not.toHaveBeenCalled()
   })
 
@@ -120,29 +142,25 @@ describe('AlwaysAwakeModal', () => {
     mockOmnitermAPI({
       alwaysAwake: {
         setState: vi.fn(async () => { throw new Error('Windows rejected the sleep-prevention request.') }),
-        disable: vi.fn(async () => { throw new Error('disable failed') }),
       },
     })
     render(<AlwaysAwakeModal status={status} onClose={onClose} onSaved={vi.fn()} />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(screen.getByText(/rejected the sleep-prevention/)).toBeInTheDocument())
-    fireEvent.click(screen.getByRole('button', { name: 'Off' }))
-    await waitFor(() => expect(screen.getByText(/disable failed/)).toBeInTheDocument())
     expect(onClose).not.toHaveBeenCalled()
   })
 
-  it('closes from Escape, the X and the backdrop, and reports a backend error carried in the status', () => {
+  it('closes from Escape and the X, and reports a backend error carried in the status', () => {
     const onClose = vi.fn()
-    const { container, unmount } = render(
+    const { unmount } = render(
       <AlwaysAwakeModal status={{ ...status, error: 'Windows did not return the active sleep timeout.' }} onClose={onClose} onSaved={vi.fn()} />,
     )
     expect(screen.getByText(/did not return the active sleep timeout/)).toBeInTheDocument()
 
     fireEvent.keyDown(document, { key: 'Escape' })
-    fireEvent.click(screen.getByTitle('Close'))
-    fireEvent.click(container.firstElementChild as Element)
-    expect(onClose).toHaveBeenCalledTimes(3)
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(onClose).toHaveBeenCalledTimes(2)
     unmount()
   })
 
@@ -150,45 +168,11 @@ describe('AlwaysAwakeModal', () => {
     const { rerender } = render(
       <AlwaysAwakeModal status={{ ...status, enabled: true, keepingAwake: true, activeSessionCount: 2 }} onClose={vi.fn()} onSaved={vi.fn()} />,
     )
-    expect(screen.getByText('Active')).toBeInTheDocument()
+    expect(screen.getByText(/^On, active/)).toBeInTheDocument()
     expect(screen.getByText(/2 active sessions/)).toBeInTheDocument()
 
     rerender(<AlwaysAwakeModal status={{ ...status, enabled: true, activeSessionCount: 1 }} onClose={vi.fn()} onSaved={vi.fn()} />)
-    expect(screen.getByText('Enabled, waiting')).toBeInTheDocument()
-    expect(screen.getByText(/1 active session$/)).toBeInTheDocument()
-  })
-
-  it('states ON or OFF in its own right, not only as a colour', () => {
-    const { rerender } = render(<AlwaysAwakeModal status={status} onClose={vi.fn()} onSaved={vi.fn()} />)
-    expect(screen.getByRole('status')).toHaveTextContent(/Always Awake is OFF/)
-    expect(screen.getByRole('switch', { name: 'Always Awake' })).toHaveAttribute('aria-checked', 'false')
-
-    rerender(<AlwaysAwakeModal status={{ ...status, enabled: true, keepingAwake: true }} onClose={vi.fn()} onSaved={vi.fn()} />)
-    expect(screen.getByRole('status')).toHaveTextContent(/Always Awake is ON/)
-    expect(screen.getByRole('switch', { name: 'Always Awake' })).toHaveAttribute('aria-checked', 'true')
-  })
-
-  it('flips the switch to apply the selected schedule immediately, or to disable', async () => {
-    const onSaved = vi.fn()
-    const onClose = vi.fn()
-    const enabled = { ...status, enabled: true, expiresAtMs: Date.now() + 1_000 }
-    const setState = vi.fn(async () => enabled)
-    mockOmnitermAPI({ alwaysAwake: { setState, disable: vi.fn(async () => status) } })
-    const { rerender } = render(
-      <AlwaysAwakeModal status={status} onClose={onClose} onSaved={onSaved} />,
-    )
-
-    // Off -> On applies the current mode/schedule without touching Save.
-    fireEvent.click(screen.getByRole('switch', { name: 'Always Awake' }))
-    await waitFor(() => expect(setState).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, mode: 'activeOnly' })))
-    await waitFor(() => expect(onClose).toHaveBeenCalled())
-
-    // On -> Off disables immediately.
-    onClose.mockClear()
-    rerender(<AlwaysAwakeModal status={enabled} onClose={onClose} onSaved={onSaved} />)
-    fireEvent.click(screen.getByRole('switch', { name: 'Always Awake' }))
-    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(status))
-    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(screen.getByText('On, waiting')).toBeInTheDocument()
   })
 
   it('opens on the schedule that is actually running, not always on its default', () => {
@@ -215,14 +199,15 @@ describe('AlwaysAwakeModal', () => {
 
     expect(scheduleFromStatus({ ...status, enabled: true, expiresAtMs: endOfToday() }, now)).toEqual({ duration: 'today', hours: DEFAULT_HOURS, customAt: tomorrowAt8 })
     expect(scheduleFromStatus({ ...status, enabled: true, expiresAtMs: custom }, now)).toEqual({ duration: 'custom', hours: DEFAULT_HOURS, customAt: custom })
-    // Nothing running (off, lapsed, or never set): Custom at its 08:00-tomorrow default.
-    for (const stored of [{ enabled: false, expiresAtMs: custom }, { enabled: true, expiresAtMs: now - 1 }, { enabled: true, expiresAtMs: 0 }]) {
+    expect(scheduleFromStatus({ ...status, expiresAtMs: custom }, now).customAt).toBe(custom)
+    // No deadline ahead (lapsed or never set): Custom at its 08:00-tomorrow default.
+    for (const stored of [{ enabled: true, expiresAtMs: now - 1 }, { enabled: true, expiresAtMs: 0 }]) {
       expect(scheduleFromStatus({ ...status, ...stored }, now)).toEqual({ duration: 'custom', hours: DEFAULT_HOURS, customAt: tomorrowAt8 })
     }
   })
 
   it('shows the deadline each schedule resolves to, and updates it on selection', () => {
-    render(<AlwaysAwakeModal status={status} onClose={vi.fn()} onSaved={vi.fn()} />)
+    render(<AlwaysAwakeModal status={onSchedule} onClose={vi.fn()} onSaved={vi.fn()} />)
     const deadline = () => screen.getByText(/^Until /).textContent
 
     expect(screen.getByRole('button', { name: 'Custom' })).toHaveAttribute('aria-pressed', 'true')
@@ -232,16 +217,69 @@ describe('AlwaysAwakeModal', () => {
     expect(screen.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'true')
   })
 
-  it('turns the feature off and reports unsupported platforms', async () => {
-    const onSaved = vi.fn()
-    const onClose = vi.fn()
-    const disabled = { ...status }
-    mockOmnitermAPI({ alwaysAwake: { disable: vi.fn(async () => disabled) } })
-    render(<AlwaysAwakeModal status={{ ...status, supported: false }} onClose={onClose} onSaved={onSaved} />)
+  it('puts the two switches above the mode, with screen sleep allowed by default', () => {
+    render(<AlwaysAwakeModal status={on} onClose={vi.fn()} onSaved={vi.fn()} />)
+    expect(switchNamed('Always awake')).not.toBeChecked()
+    expect(switchNamed(SCREEN)).toBeChecked()
+    const mode = screen.getByRole('radio', { name: /While terminal or chat work is active/ })
+    expect(switchNamed(SCREEN).compareDocumentPosition(mode)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
 
-    expect(screen.getByText(/Windows only/)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Off' }))
-    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(disabled))
+  it('changes nothing until Save, whichever switch is flipped', async () => {
+    const onClose = vi.fn()
+    const onSaved = vi.fn()
+    const setState = vi.fn(async (_payload: AlwaysAwakeConfig) => on)
+    mockOmnitermAPI({ alwaysAwake: { setState } })
+    render(<AlwaysAwakeModal status={status} onClose={onClose} onSaved={onSaved} />)
+    fireEvent.click(switchNamed(PLUGIN))
+    expect(screen.getByText('On after you save')).toBeInTheDocument()
+    fireEvent.click(switchNamed('Always awake'))
+    fireEvent.click(switchNamed(SCREEN))
+    expect(setState).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(on))
+    expect(setState).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, alwaysAwake: true, allowScreenSleep: false }))
     expect(onClose).toHaveBeenCalled()
+  })
+
+  it('dims the mode and the schedule while always awake, and everything while the plugin is off', () => {
+    render(<AlwaysAwakeModal status={on} onClose={vi.fn()} onSaved={vi.fn()} />)
+    const mode = screen.getByRole('radio', { name: /Always during schedule/ })
+    expect(mode).toBeEnabled()
+    fireEvent.click(switchNamed('Always awake'))
+    expect(mode).toBeDisabled()
+    expect(switchNamed(SCREEN)).toBeEnabled()
+    fireEvent.click(switchNamed(PLUGIN))
+    expect(screen.getByText('Off after you save')).toBeInTheDocument()
+    expect(switchNamed('Always awake')).toBeDisabled()
+    expect(switchNamed(SCREEN)).toBeDisabled()
+  })
+
+  it('offers the schedule only in its own mode', () => {
+    render(<AlwaysAwakeModal status={on} onClose={vi.fn()} onSaved={vi.fn()} />)
+    const schedule = () => [screen.getByRole('button', { name: 'Hours' }), screen.getByLabelText('Keep awake until')]
+    schedule().forEach((control) => expect(control).toBeDisabled())
+    fireEvent.click(screen.getByRole('radio', { name: /Always during schedule/ }))
+    schedule().forEach((control) => expect(control).toBeEnabled())
+  })
+
+  it('saves the plugin switched off with its configuration', async () => {
+    const setState = vi.fn(async (_payload: AlwaysAwakeConfig) => status)
+    mockOmnitermAPI({ alwaysAwake: { setState } })
+    const expiresAtMs = endOfToday()
+    render(<AlwaysAwakeModal status={{ ...on, mode: 'always', expiresAtMs }} onClose={vi.fn()} onSaved={vi.fn()} />)
+    fireEvent.click(switchNamed(PLUGIN))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(setState).toHaveBeenCalledWith({
+      enabled: false, alwaysAwake: false, allowScreenSleep: true, mode: 'always', expiresAtMs,
+    }))
+  })
+
+  it('cannot be switched on where it is not supported', () => {
+    render(<AlwaysAwakeModal status={{ ...status, supported: false }} onClose={vi.fn()} onSaved={vi.fn()} />)
+    expect(screen.getByText(/Windows only/)).toBeInTheDocument()
+    expect(switchNamed(PLUGIN)).toBeDisabled()
   })
 })

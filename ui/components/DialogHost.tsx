@@ -158,7 +158,8 @@ const ConfirmDialogInner: React.FC<ConfirmDialogProps> = ({
       </button>
       <button
         type="button"
-        className="nc-dialog-btn-destructive"
+        // Red only for what warns: an ordinary confirmation is the dialog's primary action.
+        className={tone === 'warning' || tone === 'error' ? 'nc-dialog-btn-destructive' : 'nc-dialog-btn-primary'}
         onClick={onConfirm}
         id="nc-dialog-confirm"
       >

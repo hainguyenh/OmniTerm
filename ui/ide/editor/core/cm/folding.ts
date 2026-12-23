@@ -23,6 +23,7 @@ import {
   unfoldEffect,
 } from "@codemirror/language";
 import type { FoldRange } from "@/platform/ipc";
+import { setTooltip } from "@/ui/Tooltip";
 import { enclosingCodeBlock } from "./caretCommands";
 import { regionMarkerAt, regionNameAt } from "./regions";
 
@@ -372,7 +373,9 @@ export const expandRecursively = (view: EditorView) =>
 function chevron(open: boolean): HTMLElement {
   const span = document.createElement("span");
   span.className = open ? "cm-omniterm-foldOpen" : "cm-omniterm-foldClosed";
-  span.title = open ? "Collapse" : "Expand";
+  const foldLabel = open ? "Collapse" : "Expand";
+  setTooltip(span, foldLabel);
+  span.setAttribute("aria-label", foldLabel);
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("width", "9");
@@ -403,7 +406,7 @@ export function foldingExtension(showOutline = true): Extension {
         const el = document.createElement("span");
         el.className = "cm-foldPlaceholder";
         el.textContent = name ?? "…";
-        el.title = "Expand";
+        setTooltip(el, "Expand");
         el.setAttribute("aria-label", "folded code");
         el.onclick = onclick;
         return el;

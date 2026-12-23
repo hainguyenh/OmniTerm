@@ -1,5 +1,6 @@
 import clsx from "clsx";
 
+import { tooltipAttrs } from "@/ui/Tooltip";
 import checkbox from "@/ui/Checkbox.module.css";
 import styles from "./ProjectView.module.css";
 import { useRootChecked } from "./rootToggle";
@@ -22,7 +23,7 @@ export function RootCheckbox({ path, name }: { path: string; name: string }) {
         style={{ cursor: "pointer" }}
         checked={state.checked}
         aria-label={`${name} is active`}
-        title={state.checked ? "Active project: click to switch it off" : "Switched off: click to activate"}
+        {...tooltipAttrs(state.checked ? "Active project: click to switch it off" : "Switched off: click to activate")}
         data-testid="project-root-checkbox"
         data-look="dot"
         onChange={state.toggle}

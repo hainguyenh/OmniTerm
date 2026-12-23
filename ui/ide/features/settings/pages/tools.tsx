@@ -16,7 +16,7 @@ import {
   WORKFLOW_LIMITS,
   type ExternalToolValid,
 } from "@/platform/workflowSettings";
-import { Button, Checkbox, IconButton, Input, Menu, type SelectOption, T } from "@/ui";
+import { Button, Checkbox, IconButton, Input, Menu, tooltipAttrs, type SelectOption, T } from "@/ui";
 import { NumberInput, Row, SearchLabel, Section, Select, SettingSelect } from "../components/Form";
 import { useLabelMatch, useSetting } from "../components/context";
 import { selectPage, setQuery } from "../model/staging";
@@ -507,10 +507,10 @@ function ExternalToolsEditor() {
                 checked={t.enabled}
                 onChange={(on) => setTools(tools.map((x) => (x.id === t.id ? { ...x, enabled: on } : x)))}
               />
-              <span className={styles.toolName} title={t.name}>
+              <span className={styles.toolName} {...tooltipAttrs(t.name, undefined, true)}>
                 {t.name}
               </span>
-              <span className={styles.toolGroup} title={t.group}>
+              <span className={styles.toolGroup} {...tooltipAttrs(t.group, undefined, true)}>
                 {t.group}
               </span>
             </div>
@@ -685,6 +685,12 @@ export const TOOLS_PAGES: PageSpec[] = [
             label: "While the agent works, sending",
             options: WHILE_RUNNING_OPTIONS,
             hint: "The other way is a modifier away: ⌘↵ with Enter, ⌘⇧↵ with ⌘↵",
+          },
+          {
+            kind: "toggle",
+            key: "agents.promptSuggestions",
+            label: "Suggest the next message (Claude)",
+            hint: "Claude suggests your next message after a turn; Tab accepts it. Each suggestion uses a small extra request. Open chats pick this up when they next connect.",
           },
         ],
       },

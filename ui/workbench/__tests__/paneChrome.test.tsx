@@ -282,7 +282,7 @@ describe('session agent footer', () => {
     const context = await screen.findByTestId('agent-footer-meter-context')
     expect(context.textContent).toBe('ctx42%')
     expect(screen.getByTestId('agent-footer-meter-session').textContent).toBe('5H12%')
-    expect(screen.getByTestId('agent-footer-meters').getAttribute('title')).toBe('Opus 4 ~/work · 5h 4%')
+    expect(screen.getByTestId('agent-footer-meters').getAttribute('data-tooltip')).toBe('Opus 4 ~/work · 5h 4%')
     expect(screen.queryByTestId('agent-footer-statusline')).toBeNull()
     expect(invoke).toHaveBeenCalledWith('agent_quota_statusline_text', { profileDir: 'C:/Users/me/.claude', sessionId: conversation })
     invoke.mockReset()

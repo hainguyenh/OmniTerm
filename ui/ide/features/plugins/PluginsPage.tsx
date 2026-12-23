@@ -29,6 +29,7 @@ import {
   Spinner,
   Tabs,
   showContextMenu,
+  tooltipAttrs,
   type MenuItem,
   T,
 } from "@/ui";
@@ -71,6 +72,8 @@ import {
 import { logError } from "@/platform/errorLog";
 import { pluginsBackend } from "./backend";
 import { confirm } from "@/workbench/messages";
+import { useStore } from "zustand";
+import { webConnection, webSupports } from "../../../web/webMode";
 import { tx } from "@/platform/i18n";
 
 const STATUS: Record<PluginStatus, { label: string; tone: "success" | "accent" | "neutral" | "danger" | "warning" }> = {
@@ -200,7 +203,7 @@ function InstalledRow({ plugin, selected, onSelect }: { plugin: PluginInfo; sele
         className={styles.rowMain}
         aria-current={selected || undefined}
         onClick={onSelect}
-        title={plugin.description || plugin.name}
+        {...tooltipAttrs(plugin.description || plugin.name, undefined, true)}
       >
         <PluginIcon id={plugin.id} icon={plugin.icon} />
         <span className={styles.rowText}>
@@ -269,7 +272,7 @@ function CatalogRow({ entry, selected, onSelect }: { entry: CatalogPlugin; selec
         className={styles.rowMain}
         aria-current={selected || undefined}
         onClick={onSelect}
-        title={entry.description || entry.name}
+        {...tooltipAttrs(entry.description || entry.name, undefined, true)}
       >
         <PluginIcon id={entry.id} icon={entry.icon} />
         <span className={styles.rowText}>
@@ -331,7 +334,7 @@ function Relations({ plugin }: { plugin: PluginInfo }) {
           <ul className={styles.items} aria-label={tx("Extension points this plugin offers")}>
             {plugin.extensionPoints.map((point) => (
               <li key={point.id} className={styles.item}>
-                <span className={styles.itemMain} title={point.description || point.id}>
+                <span className={styles.itemMain} {...tooltipAttrs(point.description || point.id, undefined, true)}>
                   <span className={styles.mono}>{point.id}</span>
                 </span>
                 <span className={styles.muted}>
@@ -514,7 +517,7 @@ function CapabilityList({ plugin, busy }: { plugin: PluginInfo; busy: boolean })
       </div>
     );
   }
-  const confirmed = plugin.status !== "needsConsent";
+  const confirmed = plugin.status !== "needsConsent" && webSupports("plugin_set_capability");
   return (
     <ul className={styles.items} aria-label={tx("Permissions")}>
       {sortByRisk(plugin.capabilities).map((c) => (
@@ -596,6 +599,9 @@ function InstalledDetails({ plugin }: { plugin: PluginInfo }) {
   const [confirmUninstall, setConfirmUninstall] = useState(false);
   // Built-in plugins are reinstalled on every start: disable them instead.
   const builtin = isBuiltinPlugin(usePluginsDialog((s) => s.source), plugin.id);
+  useStore(webConnection, (s) => s.commands);
+  // A browser switches plugins on and off; installing and permissions stay on the desktop.
+  const manage = webSupports("plugin_uninstall");
 
   const overview = (
     <>
@@ -614,7 +620,7 @@ function InstalledDetails({ plugin }: { plugin: PluginInfo }) {
         <dt>
           <T>Location</T>
         </dt>
-        <dd className={styles.mono} title={plugin.path}>
+        <dd className={styles.mono} {...tooltipAttrs(plugin.path, undefined, true)}>
           {plugin.path}
         </dd>
         <dt>
@@ -638,9 +644,11 @@ function InstalledDetails({ plugin }: { plugin: PluginInfo }) {
               ? tx("This version asks for new permissions. It stays off until you allow them.")
               : tx("Plugins from a project folder run only after you allow them.")}
           </span>
-          <Button size="small" variant="primary" disabled={busy} onClick={() => void grantPlugin(plugin.id)}>
-            <T>Review Permissions…</T>
-          </Button>
+          {manage && (
+            <Button size="small" variant="primary" disabled={busy} onClick={() => void grantPlugin(plugin.id)}>
+              <T>Review Permissions…</T>
+            </Button>
+          )}
         </div>
       )}
 
@@ -697,7 +705,7 @@ function InstalledDetails({ plugin }: { plugin: PluginInfo }) {
         </div>
         <div className={styles.headerActions}>
           {busy && <Spinner size={14} label="Working" />}
-          {update && (
+          {update && manage && (
             <Button
               size="small"
               variant="primary"
@@ -715,18 +723,21 @@ function InstalledDetails({ plugin }: { plugin: PluginInfo }) {
           >
             {plugin.enabled ? (plugin.status === "failed" ? "Restart" : "Disable") : "Enable"}
           </Button>
-          <IconButton
-            icon="refresh"
-            title="Reload from disk"
-            disabled={busy}
-            onClick={() => void reloadPlugin(plugin.id)}
-          />
-          {plugin.previousVersion && (
+          {manage && (
+            <IconButton
+              icon="refresh"
+              title="Reload from disk"
+              disabled={busy}
+              onClick={() => void reloadPlugin(plugin.id)}
+            />
+          )}
+          {plugin.previousVersion && manage && (
             <Button size="small" disabled={busy} onClick={() => void rollBackPlugin(plugin.id)}>
               {tx`Roll Back to ${plugin.previousVersion}`}
             </Button>
           )}
-          {plugin.source === "installed" &&
+          {manage &&
+            plugin.source === "installed" &&
             !builtin &&
             (confirmUninstall ? (
               <>
@@ -773,7 +784,7 @@ function CatalogDetails({ entry }: { entry: CatalogPlugin }) {
         <dt>
           <T>Source</T>
         </dt>
-        <dd className={styles.mono} title={entry.path}>
+        <dd className={styles.mono} {...tooltipAttrs(entry.path, undefined, true)}>
           {entry.path}
         </dd>
         <dt>
@@ -969,7 +980,7 @@ function MarketRow({ entry, selected, onSelect }: { entry: MarketPlugin; selecte
         className={styles.rowMain}
         aria-current={selected || undefined}
         onClick={onSelect}
-        title={entry.description || entry.name}
+        {...tooltipAttrs(entry.description || entry.name, undefined, true)}
       >
         <PluginIcon id={entry.id} icon={entry.icon} />
         <span className={styles.rowText}>
@@ -1068,11 +1079,15 @@ export function PluginsPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedCatalogId, setSelectedCatalogId] = useState<string | null>(null);
 
+  useStore(webConnection, (s) => s.commands);
+  const canInstall = webSupports("plugin_install_dir");
+
   useEffect(() => {
     void refreshPlugins();
+    if (!canInstall) return;
     void refreshCatalog();
     void refreshMarket(false);
-  }, []);
+  }, [canInstall]);
   const [selectedMarketId, setSelectedMarketId] = useState<string | null>(null);
   const [category, setCategory] = useState<Category | "all">("all");
   const marketShown = useMemo(
@@ -1157,7 +1172,7 @@ export function PluginsPage() {
           activeId={tab}
           onSelect={(id) => setTab(id as Tab)}
           items={[
-            { id: "marketplace", label: "Marketplace" },
+            ...(canInstall ? [{ id: "marketplace", label: "Marketplace" }] : []),
             {
               id: "installed",
               label: "Installed",
@@ -1165,14 +1180,14 @@ export function PluginsPage() {
             },
           ]}
         />
-        <span title={tx("The plugin system is a preview: its API and the plugins may still change.")}>
+        <span {...tooltipAttrs(tx("The plugin system is a preview: its API and the plugins may still change."), undefined, true)}>
           <Badge tone="accent">
             <T>Preview</T>
           </Badge>
         </span>
         <span className={styles.spacer} />
         {(loading || installing) && <Spinner size={14} label={installing ? "Installing plugin" : "Loading plugins"} />}
-        <IconButton icon="settings" title="Manage Plugins" aria-haspopup="menu" onClick={openGear} />
+        {canInstall && <IconButton icon="settings" title="Manage Plugins" aria-haspopup="menu" onClick={openGear} />}
       </div>
 
       {error && (

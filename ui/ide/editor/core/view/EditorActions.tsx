@@ -11,6 +11,7 @@ import { IconButton } from "@/ui";
 import { editorController } from "../controller";
 import type { Tab } from "../model/tabs";
 import { textEditorWrapperFor, useTextEditorWrappers } from "@/workbench/contributions";
+import { usePhoneBrowser } from "../../../../web/useLayoutSize";
 import styles from "./EditorArea.module.css";
 import { activatePane } from "./paneActivation";
 
@@ -68,6 +69,7 @@ function useCornerSlot(contentRef: RefObject<HTMLElement | null>, key: string): 
 
 function Actions({ paneId, tab, actionSlotRef }: { paneId: string; tab: Tab; actionSlotRef: (node: HTMLElement | null) => void }) {
   const ctrl = editorController();
+  const phone = usePhoneBrowser();
   const wrappers = useTextEditorWrappers((s) => s.wrappers);
   const LayoutActions =
     tab.input.kind === "file" && tab.input.path
@@ -77,15 +79,17 @@ function Actions({ paneId, tab, actionSlotRef }: { paneId: string; tab: Tab; act
     <>
       <ContributedToolbar slot="editor.title" />
       {LayoutActions && <LayoutActions path={tab.input.path!} tabId={tab.id} />}
-      <IconButton
-        icon="split"
-        title="Split Right"
-        size="small"
-        onClick={() => {
-          ctrl.activate(paneId, tab.id, false);
-          ctrl.split(paneId, "row");
-        }}
-      />
+      {!phone && (
+        <IconButton
+          icon="split"
+          title="Split Right"
+          size="small"
+          onClick={() => {
+            ctrl.activate(paneId, tab.id, false);
+            ctrl.split(paneId, "row");
+          }}
+        />
+      )}
       <span className={styles.editorActionSlot} ref={actionSlotRef} />
     </>
   );

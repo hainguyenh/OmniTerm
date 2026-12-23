@@ -1,9 +1,7 @@
-import { RotateCcw } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
-import { KeycapCombo } from '../../components/Keycap'
 import { DEFAULT_SHORTCUTS, shortcutLabels } from '../../components/mainLayoutShared'
-import { Tooltip } from '../../components/Tooltip'
+import { ShortcutRow, ShortcutsHeader } from '../../components/ShortcutRow'
 import { SHORTCUT_DESCRIPTIONS } from '../../shortcutHelp'
 
 import { comboFromKeyEvent } from './keyCombo'
@@ -39,53 +37,26 @@ export function ShortcutsPage() {
 
   if (!appSettings) return null
   return (
-    <div className="p-4 flex flex-col gap-3">
-      <div className="flex items-center justify-between">
-        <p className="text-[11px] text-theme-dim leading-relaxed">
-          Click a binding to record a new shortcut. Modifiers combine automatically.
-        </p>
-        <Tooltip content="Reset all shortcuts to default bindings" placement="bottom">
-          <button
-            type="button"
-            onClick={() => patch({ shortcuts: { ...DEFAULT_SHORTCUTS } })}
-            className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] text-theme-dim hover:text-theme-accent bg-theme-bg border border-theme-border rounded-lg transition-colors"
-          >
-            <RotateCcw className="w-3 h-3" />
-            Reset
-          </button>
-        </Tooltip>
-      </div>
-      <div className="flex flex-col gap-1.5 border-t border-theme-border pt-3">
-        {(Object.keys(shortcutLabels) as Array<keyof ShortcutBindings>).map((key) => {
-          const binding = shortcuts?.[key] ?? DEFAULT_SHORTCUTS[key] ?? 'None'
-          const isRecording = recording === key
-          return (
-            <div key={key} className="flex items-center justify-between gap-3 py-1.5 px-2 rounded-lg hover:bg-theme-hover border-b border-theme-border/20">
-              <div className="min-w-0 flex flex-col gap-0.5">
-                <span className="text-xs text-theme-fg font-medium">{shortcutLabels[key]}</span>
-                {SHORTCUT_DESCRIPTIONS[key] && (
-                  <span className="text-[10.5px] leading-snug text-theme-dim" data-testid={`shortcut-description-${key}`}>
-                    {SHORTCUT_DESCRIPTIONS[key]}
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-2 flex-shrink-0">
-                {!isRecording && binding !== 'None' && <KeycapCombo shortcut={binding} />}
-                <button
-                  type="button"
-                  onClick={() => setRecording(isRecording ? null : key)}
-                  className={`min-w-[70px] text-center text-[10px] font-mono font-bold py-1 px-2 rounded-lg border transition-all ${
-                    isRecording
-                      ? 'bg-[var(--theme-accent)] text-theme-accent-fg border-[var(--theme-accent)] animate-pulse'
-                      : 'bg-theme-bg border-theme-border text-theme-dim hover:text-theme-accent hover:border-theme-accent'
-                  }`}
-                >
-                  {isRecording ? 'Record…' : 'Edit'}
-                </button>
-              </div>
-            </div>
-          )
-        })}
+    <div className="flex flex-col gap-3 p-4">
+      <ShortcutsHeader
+        resetTooltip="Reset all shortcuts to default bindings"
+        onReset={() => patch({ shortcuts: { ...DEFAULT_SHORTCUTS } })}
+      >
+        Click a binding to record a new shortcut. Modifiers combine automatically.
+      </ShortcutsHeader>
+      <div className="flex flex-col border-t border-[var(--border)] pt-2">
+        {(Object.keys(shortcutLabels) as Array<keyof ShortcutBindings>).map((key) => (
+          <ShortcutRow
+            key={key}
+            label={shortcutLabels[key]}
+            description={SHORTCUT_DESCRIPTIONS[key]}
+            descriptionTestId={`shortcut-description-${key}`}
+            binding={shortcuts?.[key] ?? DEFAULT_SHORTCUTS[key] ?? 'None'}
+            recording={recording === key}
+            recordLabel="Edit"
+            onRecord={() => setRecording(recording === key ? null : key)}
+          />
+        ))}
       </div>
       {host}
     </div>

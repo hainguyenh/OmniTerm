@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Icon, T } from "@/ui";
+import { Icon, T, tooltipAttrs } from "@/ui";
 import { useEditorBanners, type EditorBannerContribution } from "@/workbench/contributions";
 import { useDocMeta } from "../model/document";
 import styles from "./EditorArea.module.css";
@@ -88,7 +88,7 @@ export function VirtualBanner({
         </>
       )}
       {description && (
-        <span className={styles.bannerDetail} title={description}>
+        <span className={styles.bannerDetail} {...tooltipAttrs(description, undefined, true)}>
           {description}
         </span>
       )}

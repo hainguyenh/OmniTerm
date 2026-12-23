@@ -42,7 +42,7 @@ it("shows rings from the latest exact profile only; a missing ID is not a defaul
   rerender(<DraftQuota provider="claude" profileId="claude-work" profileBindingKey="binding-1" />);
   expect(screen.getByRole("meter", { name: /5-hour limit/ })).toHaveAttribute("aria-valuenow", "24");
   const weekly = screen.getByRole("meter", { name: /Weekly limit/ });
-  expect(weekly).toHaveAttribute("title", expect.stringContaining("93% used"));
+  expect(weekly).toHaveAttribute("data-tooltip", expect.stringContaining("93% used"));
   expect(weekly.querySelector("circle[pathLength]")).not.toBeNull();
   reading("new-work", "claude", "claude-work", [week(94)], "binding-1");
   expect(screen.getByText("94%")).toBeVisible();
@@ -66,7 +66,7 @@ it("honors usage settings, hides expired values, and never renames custom period
   vi.useFakeTimers();
   reading("a", "claude", null, [{ ...five(82), resetsMs: Date.now() + 3_000 }, week(Number.NaN)]);
   render(<DraftQuota provider="claude" />);
-  expect(screen.getByRole("meter")).toHaveAttribute("title", expect.stringContaining("resets in"));
+  expect(screen.getByRole("meter")).toHaveAttribute("data-tooltip", expect.stringContaining("resets in"));
   act(() => vi.advanceTimersByTime(3_001));
   expect(screen.getAllByText("—")).toHaveLength(2);
   reading("b", "claude", null, [{ ...five(5), window: "custom" }]);

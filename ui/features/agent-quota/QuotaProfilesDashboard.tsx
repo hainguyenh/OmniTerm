@@ -15,6 +15,7 @@ import { dashboardRows, fetchAllProfiles, fetchProfileRow, setDashboardOpen, set
 import { AGENT_KINDS, AGENT_LABELS } from './quotaConfig'
 import { formatCountdown, formatReset, windowOf, zoneFor } from './quotaPolicy'
 import { useCoarseNow, useQuota } from './quotaStore'
+import { Tooltip } from '../../components/Tooltip'
 
 function WindowCell({ label, window, limit, now }: { label: string; window: QuotaWindow | undefined; limit: number; now: number }) {
   if (!window) {
@@ -76,12 +77,16 @@ function ProfileRow({ row, reading, advice, limits, now, onFetch }: {
           <AgentIcon agent={row.agent} />
           {row.profileName}
         </span>
-        <span className="text-theme-dim truncate" title={row.error ?? advice.reason}>{activity} · {detail}</span>
+        <Tooltip content={row.error ?? advice.reason} placement="top">
+          <span className="text-theme-dim truncate">{activity} · {detail}</span>
+        </Tooltip>
       </span>
       <WindowCell label="5H" window={windowOf(reading, 'session')} limit={limits.session} now={now} />
       <WindowCell label="7D" window={windowOf(reading, 'weekly')} limit={limits.weekly} now={now} />
       <span className="aq-pd-status-cell flex items-center gap-1.5 justify-end">
-        <span className="aq-pd-status" title={advice.reason}>{status}</span>
+        <Tooltip content={advice.reason} placement="top">
+          <span className="aq-pd-status">{status}</span>
+        </Tooltip>
         {onFetch && (
           <button
             type="button"
@@ -165,7 +170,8 @@ export function QuotaProfilesDashboard({ api }: { api?: AgentQuotaAPI } = {}) {
   return (
     <div className="aq-pd-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setDashboardOpen(false) }}>
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Active agent profiles" className="aq-pd-dialog" style={drag.style}>
-        <div className="aq-pd-handle flex items-center gap-2" data-testid="aq-pd-handle" title="Drag to move" {...drag.handleProps}>
+        <Tooltip content="Drag to move" placement="top">
+          <div className="aq-pd-handle flex items-center gap-2" data-testid="aq-pd-handle" {...drag.handleProps}>
           <Users className="w-4 h-4 text-theme-accent" />
           <div className="flex-1 min-w-0">
             <div className="font-bold tracking-wide">Profiles</div>
@@ -186,6 +192,7 @@ export function QuotaProfilesDashboard({ api }: { api?: AgentQuotaAPI } = {}) {
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
+        </Tooltip>
         <div className="flex flex-col gap-4 overflow-y-auto min-h-0">
           {rows.length === 0 && <span className="text-theme-dim">No Claude Code profile is active in an open terminal.</span>}
           {agents.map((agent) => (

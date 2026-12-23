@@ -11,7 +11,7 @@ import { SearchLabel } from "../components/Form";
 import type { PageNode } from "../model/pages";
 import styles from "./SettingsTree.module.css";
 
-const GROUP_ICONS: Record<string, IconName> = {
+export const GROUP_ICONS: Record<string, IconName> = {
   "Appearance & Behavior": "settings",
   Keymap: "keyboard",
   Editor: "file",
@@ -30,11 +30,22 @@ const GROUP_ICONS: Record<string, IconName> = {
   Code: "file-code",
   Run: "toolwindow-run",
   Updates: "download",
+  // Pages that stand at the top level while the page they belong under is not there.
+  Log: "history",
+  "Git Utilities": "commit",
+  GitHub: "github",
+  "Backup & Restore": "export",
+  "OmniTerm Shortcuts": "keyboard",
+  "Editor Shortcuts": "edit",
+  "Web Access": "remote-desktop",
+  Artwork: "image",
 };
 
 export interface SettingsTreeHandle {
   /** Moves the selection to the next (`1`) or previous (`-1`) visible page. */
   moveSelection(delta: number): void;
+  /** Opens or closes every group and folder. */
+  setAllOpen(open: boolean): void;
 }
 
 interface Row {
@@ -42,6 +53,9 @@ interface Row {
   depth: number;
   open: boolean;
 }
+
+const parentKeys = (nodes: readonly PageNode[]): string[] =>
+  nodes.flatMap((n) => (n.children.length ? [n.key, ...parentKeys(n.children)] : []));
 
 /** Pages below `node` (folders without a page of their own are not counted). */
 function pageCount(node: PageNode): number {
@@ -103,7 +117,10 @@ export function SettingsTree({
     const next = at < 0 ? (delta > 0 ? 0 : pages.length - 1) : Math.min(pages.length - 1, Math.max(0, at + delta));
     onSelect(pages[next]!.node.key);
   };
-  useImperativeHandle(handleRef, () => ({ moveSelection: move }));
+  useImperativeHandle(handleRef, () => ({
+    moveSelection: move,
+    setAllOpen: (open) => setToggled(new Map(parentKeys(roots).map((key) => [key, open]))),
+  }));
   const treeRef = useRef<HTMLDivElement>(null);
   // Opened on a page (e.g. Agent quota's "Settings" link) or moved with the keys: keep it in view.
   useEffect(() => {

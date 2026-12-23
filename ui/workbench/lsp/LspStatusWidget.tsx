@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 
 import { executeAction, getAction } from '../../ide/platform/actions'
+import { tooltipAttrs } from '../../ide/ui/Tooltip'
 import {
   useLspServersStore,
   type LspServerRecord,
@@ -218,7 +219,7 @@ export function LspStatusWidget() {
         type="button"
         data-testid="lsp-status-badge"
         onClick={handleToggle}
-        title={`Language Server Status: ${overallStatus}. Click for details.`}
+        {...tooltipAttrs(`Language Server Status: ${overallStatus}. Click for details.`, undefined, true)}
         className="flex h-5 items-center gap-1.5 rounded px-1.5 text-xs font-medium hover:bg-[var(--bg-hover)] focus:outline-none transition-colors"
       >
         <StatusIndicatorIcon status={overallStatus} />

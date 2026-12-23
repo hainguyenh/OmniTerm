@@ -17,6 +17,7 @@ import {
 } from "../breakpoints/store";
 import { classFileBreakpointReason } from "@/platform/classFiles";
 import { tx } from "@/platform/i18n";
+import { setTooltip } from "@/ui/Tooltip";
 import { showStatusInfo } from "@/workbench/contributions";
 import { lineHasCode } from "../breakpoints/codeLines";
 import { canPlaceBreakpoint } from "../breakpoints/languages";
@@ -147,7 +148,9 @@ export function breakpointGutter(ctx: EditorDocContext): Extension {
           view.dom.addEventListener("mousedown", this.down, true);
         }
         hover = (e: MouseEvent) => {
-          if (inBreakpointArea(e)) (e.target as HTMLElement).closest(".cm-gutters")?.setAttribute("title", message);
+          if (!inBreakpointArea(e)) return;
+          const gutters = (e.target as HTMLElement).closest<HTMLElement>(".cm-gutters");
+          if (gutters) setTooltip(gutters, message, true);
         };
         down = (e: MouseEvent) => {
           if (!inBreakpointArea(e)) return;
@@ -156,8 +159,8 @@ export function breakpointGutter(ctx: EditorDocContext): Extension {
         destroy() {
           this.view.dom.removeEventListener("mouseover", this.hover);
           this.view.dom.removeEventListener("mousedown", this.down, true);
-          const gutters = this.view.dom.querySelector(".cm-gutters");
-          if (gutters?.getAttribute("title") === message) gutters.removeAttribute("title");
+          const gutters = this.view.dom.querySelector<HTMLElement>(".cm-gutters");
+          if (gutters?.dataset.tooltip === message) setTooltip(gutters, null);
         }
       },
     );

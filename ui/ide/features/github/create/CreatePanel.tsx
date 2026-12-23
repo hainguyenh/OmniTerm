@@ -22,6 +22,7 @@ import {
   SplitPanel,
   Spinner,
   T,
+  tooltipAttrs,
   type MenuItem,
 } from "@/ui";
 import { openPullRequest } from "../toolwindow/open";
@@ -164,7 +165,7 @@ function ErrorDetails({ title, error }: { title: string; error: string }) {
 
 function ErrorLabel({ text }: { text: string }) {
   return (
-    <span className={styles.statusText} title={text}>
+    <span className={styles.statusText} {...tooltipAttrs(text, undefined, true)}>
       <Icon name="error" size={16} />
       <span className={styles.ellipsis}>{text}</span>
     </span>

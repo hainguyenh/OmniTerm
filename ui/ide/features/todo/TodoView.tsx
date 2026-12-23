@@ -23,6 +23,7 @@ import {
   type MenuItem,
   type TreeHandle,
   type TreeRowState,
+  tooltipAttrs,
   T,
 } from "@/ui";
 import { previewText } from "./ipc";
@@ -436,7 +437,7 @@ export function TodoView() {
       );
     }
     return (
-      <span className={styles.row} title={n.item.text}>
+      <span className={styles.row} {...tooltipAttrs(n.item.text, undefined, true)}>
         <span className={styles.position}>
           ({n.item.line + 1}, {n.item.col + 1})
         </span>

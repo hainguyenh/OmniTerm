@@ -127,7 +127,7 @@ export const commands = {
 	/**  Routes frontend logs into the backend `tracing` pipeline. */
 	logFrontend: (level: LogLevel, message: string) => __TAURI_INVOKE<void>("log_frontend", { level, message }),
 	/**  Streams the project's agent events to this window; returns every task. */
-	agentSubscribe: (onEvent: Channel<AgentEvent>) => typedError<AgentTask[], IdeError>(__TAURI_INVOKE("agent_subscribe", { onEvent })),
+	agentSubscribe: (onEvent: Channel<AgentEvent_Deserialize>) => typedError<AgentTask_Serialize[], IdeError>(__TAURI_INVOKE("agent_subscribe", { onEvent })),
 	agentProviders: () => typedError<AgentProvider[], IdeError>(__TAURI_INVOKE("agent_providers")),
 	/**
 	 *  Overrides built-in agent `id`'s command with `command` (its agent file keeps the
@@ -156,9 +156,9 @@ export const commands = {
 	/**  Lists global MCP names and disabled flags for the task's verified agent profile. */
 	agentGlobalMcp: (task: string) => typedError<GlobalMcpServer[] | null, IdeError>(__TAURI_INVOKE("agent_global_mcp", { task })),
 	/**  Lists the MCP servers a task's running agent loaded, as it reports them. */
-	agentLiveMcp: (task: string) => typedError<LiveMcpServer[] | null, IdeError>(__TAURI_INVOKE("agent_live_mcp", { task })),
+	agentLiveMcp: (task: string) => typedError<LiveMcpServer_Serialize[] | null, IdeError>(__TAURI_INVOKE("agent_live_mcp", { task })),
 	/**  Turns one MCP server of a task's running agent on or off and returns the servers after. */
-	agentSetLiveMcp: (task: string, name: string, enabled: boolean) => typedError<LiveMcpServer[], IdeError>(__TAURI_INVOKE("agent_set_live_mcp", { task, name, enabled })),
+	agentSetLiveMcp: (task: string, name: string, enabled: boolean) => typedError<LiveMcpServer_Serialize[], IdeError>(__TAURI_INVOKE("agent_set_live_mcp", { task, name, enabled })),
 	/**  Creates or updates a User or Workspace MCP server and returns the updated list. */
 	agentMcpSave: (input: McpServerInput) => typedError<McpServer[], IdeError>(__TAURI_INVOKE("agent_mcp_save", { input })),
 	/**  Enables or disables an MCP server and returns the updated list. */
@@ -168,15 +168,16 @@ export const commands = {
 	/**  Copies MCP servers from `.mcp.json` and `.vscode/mcp.json` into the workspace settings once. */
 	agentMcpImport: () => typedError<McpServer[], IdeError>(__TAURI_INVOKE("agent_mcp_import")),
 	/**
-	 *  Slash commands to complete for `provider` in `task`'s directory, or in the project
-	 *  before a task exists (skills and custom commands on disk included).
+	 *  Slash commands to complete for `provider` in `task`'s directory, or before a task exists
+	 *  in the project folder `root` with the chat profile (skills and custom commands on disk
+	 *  included).
 	 */
-	agentCommands: (provider: string, task: string | null) => typedError<AgentCommand[], IdeError>(__TAURI_INVOKE("agent_commands", { provider, task })),
+	agentCommands: (provider: string, task: string | null, root: string | null, profileId: string | null, profileBindingKey: string | null) => typedError<AgentCommand[], IdeError>(__TAURI_INVOKE("agent_commands", { provider, task, root, profileId, profileBindingKey })),
 	/**  Entries of `task`'s conversation, or of its subagent `subagent`'s. */
 	agentEntries: (task: string, subagent: string | null) => typedError<AgentEntry[], IdeError>(__TAURI_INVOKE("agent_entries", { task, subagent })),
-	listAgentChatProfiles: () => typedError<AgentChatProfile[], IdeError>(__TAURI_INVOKE("list_agent_chat_profiles")),
-	createClaudeProfile: (name: string, sourceId: string | null, sourceBindingKey: string | null) => typedError<AgentChatProfile, IdeError>(__TAURI_INVOKE("create_claude_profile", { name, sourceId, sourceBindingKey })),
-	agentCreate: (request: NewAgentTask, profileId: string | null, profileBindingKey: string | null) => typedError<AgentTask, IdeError>(__TAURI_INVOKE("agent_create", { request, profileId, profileBindingKey })),
+	listAgentChatProfiles: () => typedError<AgentChatProfile_Serialize[], IdeError>(__TAURI_INVOKE("list_agent_chat_profiles")),
+	createClaudeProfile: (name: string, sourceId: string | null, sourceBindingKey: string | null) => typedError<AgentChatProfile_Serialize, IdeError>(__TAURI_INVOKE("create_claude_profile", { name, sourceId, sourceBindingKey })),
+	agentCreate: (request: NewAgentTask, profileId: string | null, profileBindingKey: string | null) => typedError<AgentTask_Serialize, IdeError>(__TAURI_INVOKE("agent_create", { request, profileId, profileBindingKey })),
 	/**  Sessions on this machine that no task holds yet, newest first (#312). */
 	agentExternalSessions: (query: string | null) => typedError<ExternalSession[], IdeError>(__TAURI_INVOKE("agent_external_sessions", { query })),
 	/**
@@ -186,13 +187,13 @@ export const commands = {
 	agentSessionFolders: () => typedError<SessionFolderStatus[], IdeError>(__TAURI_INVOKE("agent_session_folders")),
 	/**
 	 *  Imports an external session as a task: its first turn loads and replays it (#312).
-	 *  With `config_dir` (a default or user-added session folder) the task runs under that account.
+	 *  With `config_dir` (a Claude or Codex store folder that holds the session) the task runs under that account.
 	 */
-	agentImportSession: (provider: string, sessionId: string, configDir: string | null) => typedError<AgentTask, IdeError>(__TAURI_INVOKE("agent_import_session", { provider, sessionId, configDir })),
+	agentImportSession: (provider: string, sessionId: string, configDir: string | null) => typedError<AgentTask_Serialize, IdeError>(__TAURI_INVOKE("agent_import_session", { provider, sessionId, configDir })),
 	/**  Sessions in one chat profile's own folder that no task holds yet (its history). */
 	agentProfileSessions: (provider: string, profileId: string | null, profileBindingKey: string | null, query: string | null) => typedError<ExternalSession[], IdeError>(__TAURI_INVOKE("agent_profile_sessions", { provider, profileId, profileBindingKey, query })),
 	/**  Imports a session from a chat profile's folder as a task bound to that profile. */
-	agentImportProfileSession: (provider: string, sessionId: string, profileId: string | null, profileBindingKey: string | null) => typedError<AgentTask, IdeError>(__TAURI_INVOKE("agent_import_profile_session", { provider, sessionId, profileId, profileBindingKey })),
+	agentImportProfileSession: (provider: string, sessionId: string, profileId: string | null, profileBindingKey: string | null) => typedError<AgentTask_Serialize, IdeError>(__TAURI_INVOKE("agent_import_profile_session", { provider, sessionId, profileId, profileBindingKey })),
 	/**  Permanently deletes a terminal session's transcript from a chat profile's folder. */
 	agentDeleteProfileSession: (provider: string, sessionId: string, profileId: string | null, profileBindingKey: string | null) => typedError<null, IdeError>(__TAURI_INVOKE("agent_delete_profile_session", { provider, sessionId, profileId, profileBindingKey })),
 	/**  Sends a message; while the agent works, steer if requested and supported, else queue. */
@@ -206,18 +207,28 @@ export const commands = {
 	/**  Changes a session setting (model, mode, thinking effort…). */
 	agentSetConfig: (task: string, option: string, value: string) => typedError<null, IdeError>(__TAURI_INVOKE("agent_set_config", { task, option, value })),
 	/**  Copies the task's conversation into a new task, up to its first `turns` turns (all when `None`). */
-	agentFork: (task: string, turns: number | null) => typedError<AgentTask, IdeError>(__TAURI_INVOKE("agent_fork", { task, turns })),
-	/**  Drops the task's turns after its first `turns`; returns the message of the first dropped one. */
-	agentRollback: (task: string, turns: number) => typedError<{
+	agentFork: (task: string, turns: number | null) => typedError<AgentTask_Serialize, IdeError>(__TAURI_INVOKE("agent_fork", { task, turns })),
+	/**
+	 *  Drops the task's turns after its first `turns`; returns the message of the first dropped one.
+	 *  The files among `files` first go back to how they were when it was sent.
+	 */
+	agentRollback: (task: string, turns: number, files: string[] | null) => typedError<{
 	text: string,
 	files: IpcPath[],
 	images: AgentImage[],
-} | null, IdeError>(__TAURI_INVOKE("agent_rollback", { task, turns })),
+} | null, IdeError>(__TAURI_INVOKE("agent_rollback", { task, turns, files })),
+	/**  The files changed since the message that started turn `turns` was sent; `None` when they weren't kept. */
+	agentRewindFiles: (task: string, turns: number) => typedError<{
+	files: AgentRewindFile[],
+	/**  How many more changed, but were too large to keep. */
+	skipped: number,
+} | null, IdeError>(__TAURI_INVOKE("agent_rewind_files", { task, turns })),
 	/**
-	 *  What the agent reports about itself when it starts (no session: no MCP servers, hooks
-	 *  or sign-in run). Remembered until `refresh`.
+	 *  What the agent reports about itself when it starts, with no session or prompt: Claude Code
+	 *  and Codex also report their draft choices. A chat profile answers for itself alone.
+	 *  Remembered until `refresh`.
 	 */
-	agentProbe: (provider: string, refresh: boolean) => typedError<AgentProbe, IdeError>(__TAURI_INVOKE("agent_probe", { provider, refresh })),
+	agentProbe: (provider: string, refresh: boolean, profileId: string | null, profileBindingKey: string | null) => typedError<AgentProbe, IdeError>(__TAURI_INVOKE("agent_probe", { provider, refresh, profileId, profileBindingKey })),
 	/**  Stops the task's current turn, or with `subagent` only that subagent's work. */
 	agentCancel: (task: string, subagent: string | null) => typedError<null, IdeError>(__TAURI_INVOKE("agent_cancel", { task, subagent })),
 	/**  Stops one of the task's background tasks. */
@@ -1042,6 +1053,18 @@ export const commands = {
 	 *  looking at it, and re-flashing it would steal attention for nothing.
 	 */
 	windowFlashTaskbar: (flash: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("window_flash_taskbar", { flash })),
+	/**
+	 *  Whether the system shows this app's notifications. Windows drops those of an app without a
+	 *  Start menu shortcut, as a portable copy is, and reports nothing.
+	 */
+	windowCanNotifyOs: () => __TAURI_INVOKE<boolean>("window_can_notify_os"),
+	/**
+	 *  Shows a system notification. An error means none was sent; the platform does
+	 *  not say whether an accepted one was displayed.
+	 */
+	windowNotifyOs: (title: string, body: string | null) => typedError<null, IdeError>(__TAURI_INVOKE("window_notify_os", { title, body })),
+	/**  Shows this window's unread count on the app icon; zero clears it. */
+	windowSetUnreadBadge: (count: number) => typedError<null, IdeError>(__TAURI_INVOKE("window_set_unread_badge", { count })),
 	/**  Height of the web title bar in native logical pixels (CSS height × IDE zoom). */
 	windowSetTitlebarHeight: (height: number | null) => typedError<null, IdeError>(__TAURI_INVOKE("window_set_titlebar_height", { height })),
 	/**  Whether this window is in native full screen (on macOS, also a tab of a fullscreen group). */
@@ -1650,7 +1673,21 @@ export type AgentChange = {
 };
 
 /**  A named local configuration that the native wrapper can select; never a filesystem path. */
-export type AgentChatProfile = {
+export type AgentChatProfile = AgentChatProfile_Serialize | AgentChatProfile_Deserialize;
+
+/**  A named local configuration that the native wrapper can select; never a filesystem path. */
+export type AgentChatProfile_Deserialize = {
+	agent: string,
+	profileId: string,
+	/**  Proof that a named profile still identifies the same registered directory. */
+	profileBindingKey: string,
+	displayName: string,
+	/**  The terminal launcher of the same name selects this configuration, read from its script. */
+	launcher?: boolean,
+};
+
+/**  A named local configuration that the native wrapper can select; never a filesystem path. */
+export type AgentChatProfile_Serialize = {
 	agent: string,
 	profileId: string,
 	/**  Proof that a named profile still identifies the same registered directory. */
@@ -1708,7 +1745,19 @@ export type AgentConfigVia =
 /**  `session/set_model` (agents that report `models` instead of a model config option). */
 "model";
 
-export type AgentContext = {
+export type AgentContext = AgentContext_Serialize | AgentContext_Deserialize;
+
+export type AgentContext_Deserialize = {
+	model?: string | null,
+	autoCompactWindow?: number | null,
+	autoCompactThreshold?: number | null,
+	isAutoCompactEnabled?: boolean | null,
+	buffer?: number | null,
+	deferred?: { [key in string]: number } | null,
+	details?: { [key in string]: { [key in string]: number } } | null,
+};
+
+export type AgentContext_Serialize = {
 	model?: string | null,
 	autoCompactWindow?: number | null,
 	autoCompactThreshold?: number | null,
@@ -1735,7 +1784,11 @@ sentMs?: number | null;
 /**  When the turn it started ended; `None` while it runs or when it was cut off. */
 doneMs?: number | null; 
 /**  Sent into a running turn rather than starting one. */
-steered?: boolean } | { type: "agent"; text: string } | { type: "thought"; text: string } | { type: "tool"; id: string; title: string; 
+steered?: boolean; 
+/**  Paths of the files sent with it, to attach them again when it is taken back. */
+files?: IpcPath[]; 
+/**  The project's files as they were when it was sent; `None` when they weren't kept. */
+checkpoint?: string | null } | { type: "agent"; text: string } | { type: "thought"; text: string } | { type: "tool"; id: string; title: string; 
 /**  ACP tool kind: `read`, `edit`, `execute`, `search`, `fetch`, `think`… */
 kind: string; status: AgentToolStatus; locations: IpcPath[]; 
 /**  Text the tool reported (command output…), truncated. */
@@ -1767,24 +1820,47 @@ questions?: AgentQuestion[];
 chosen: string | null } | { type: "error"; message: string };
 
 /**  Streamed to the window that subscribed (`AgentManager::subscribe`). */
-export type AgentEvent = 
+export type AgentEvent = AgentEvent_Serialize | AgentEvent_Deserialize;
+
+/**  Streamed to the window that subscribed (`AgentManager::subscribe`). */
+export type AgentEvent_Deserialize = 
 /**  A task was created or its metadata changed. */
-{ type: "task"; task: AgentTask } | { type: "removed"; id: string } | 
+({ type: "task"; task: AgentTask_Deserialize }) & { entry?: never; from?: never; id?: never; index?: never; length?: never; limits?: never; provider?: never; subagent?: never; text?: never } | ({ type: "removed"; id: string }) & { entry?: never; from?: never; index?: never; length?: never; limits?: never; provider?: never; subagent?: never; task?: never; text?: never } | 
 /**  The task's conversation was cut to its first `length` entries (turns rolled back). */
-{ type: "truncated"; task: string; length: number } | 
+({ type: "truncated"; task: string; length: number }) & { entry?: never; from?: never; id?: never; index?: never; limits?: never; provider?: never; subagent?: never; text?: never } | 
 /**  Entry `index` of `task` (of its subagent `subagent`) was added or replaced. */
-{ type: "entry"; task: string; subagent: string | null; index: number; entry: AgentEntry } | 
+({ type: "entry"; task: string; subagent: string | null; index: number; entry: AgentEntry }) & { from?: never; id?: never; length?: never; limits?: never; provider?: never; text?: never } | 
 /**
  *  Text was appended to entry `index` (an agent message or a thought): it read the first
  *  `from` UTF-16 units of its text when the previous event for it was sent.
  */
-{ type: "append"; task: string; subagent: string | null; index: number; from: number; text: string } | 
+({ type: "append"; task: string; subagent: string | null; index: number; from: number; text: string }) & { entry?: never; id?: never; length?: never; limits?: never; provider?: never } | 
 /**  Account limits from this task's session. Other tasks can use another profile. */
-{ type: "limits"; task: string; provider: string; limits: AgentLimit[] } |
+({ type: "limits"; task: string; provider: string; limits: AgentLimit[] }) & { entry?: never; from?: never; id?: never; index?: never; length?: never; subagent?: never; text?: never } | 
 /**  A successful final turn, never an idle snapshot, cancellation or rejection. */
-{ type: "turnCompleted"; task: string } |
+({ type: "turnCompleted"; task: string }) & { entry?: never; from?: never; id?: never; index?: never; length?: never; limits?: never; provider?: never; subagent?: never; text?: never } | 
 /**  The installed or configured agent providers changed. */
-{ type: "providers" };
+({ type: "providers" }) & { entry?: never; from?: never; id?: never; index?: never; length?: never; limits?: never; provider?: never; subagent?: never; task?: never; text?: never };
+
+/**  Streamed to the window that subscribed (`AgentManager::subscribe`). */
+export type AgentEvent_Serialize = 
+/**  A task was created or its metadata changed. */
+({ type: "task"; task: AgentTask_Serialize }) & { entry?: never; from?: never; id?: never; index?: never; length?: never; limits?: never; provider?: never; subagent?: never; text?: never } | ({ type: "removed"; id: string }) & { entry?: never; from?: never; index?: never; length?: never; limits?: never; provider?: never; subagent?: never; task?: never; text?: never } | 
+/**  The task's conversation was cut to its first `length` entries (turns rolled back). */
+({ type: "truncated"; task: string; length: number }) & { entry?: never; from?: never; id?: never; index?: never; limits?: never; provider?: never; subagent?: never; text?: never } | 
+/**  Entry `index` of `task` (of its subagent `subagent`) was added or replaced. */
+({ type: "entry"; task: string; subagent: string | null; index: number; entry: AgentEntry }) & { from?: never; id?: never; length?: never; limits?: never; provider?: never; text?: never } | 
+/**
+ *  Text was appended to entry `index` (an agent message or a thought): it read the first
+ *  `from` UTF-16 units of its text when the previous event for it was sent.
+ */
+({ type: "append"; task: string; subagent: string | null; index: number; from: number; text: string }) & { entry?: never; id?: never; length?: never; limits?: never; provider?: never } | 
+/**  Account limits from this task's session. Other tasks can use another profile. */
+({ type: "limits"; task: string; provider: string; limits: AgentLimit[] }) & { entry?: never; from?: never; id?: never; index?: never; length?: never; subagent?: never; text?: never } | 
+/**  A successful final turn, never an idle snapshot, cancellation or rejection. */
+({ type: "turnCompleted"; task: string }) & { entry?: never; from?: never; id?: never; index?: never; length?: never; limits?: never; provider?: never; subagent?: never; text?: never } | 
+/**  The installed or configured agent providers changed. */
+({ type: "providers" }) & { entry?: never; from?: never; id?: never; index?: never; length?: never; limits?: never; provider?: never; subagent?: never; task?: never; text?: never };
 
 export type AgentImage = {
 	mimeType: string,
@@ -1942,6 +2018,23 @@ export type AgentRetry = {
 	error: string | null,
 };
 
+/**  A file that changed since a message was sent, by whoever changed it. */
+export type AgentRewindFile = {
+	path: IpcPath,
+	relPath: string,
+	/**  What happened to it since: rewinding deletes an added file and brings a deleted one back. */
+	kind: ChangeKind,
+	/**  A commit made since holds the change (a commit, a pull or a switched branch). */
+	committed: boolean,
+};
+
+/**  The files rewinding to a message can put back. */
+export type AgentRewindFiles = {
+	files: AgentRewindFile[],
+	/**  How many more changed, but were too large to keep. */
+	skipped: number,
+};
+
 /**  Settings › Agents: what the conversation shows and how messages are sent. */
 export type AgentSettings = AgentSettings_Serialize | AgentSettings_Deserialize;
 
@@ -1971,6 +2064,8 @@ export type AgentSettings_Deserialize = {
 	 *  send it into the turn.
 	 */
 	whileRunning?: WhileRunning,
+	/**  Claude suggests the next message after a turn; each suggestion is a request of its own. */
+	promptSuggestions?: boolean,
 	/**  Settings new tasks of an agent start with: agent id → option id → value. */
 	defaults?: { [key in string]: { [key in string]: string } },
 	/**
@@ -2011,6 +2106,8 @@ export type AgentSettings_Serialize = {
 	 *  send it into the turn.
 	 */
 	whileRunning: WhileRunning,
+	/**  Claude suggests the next message after a turn; each suggestion is a request of its own. */
+	promptSuggestions: boolean,
 	/**  Settings new tasks of an agent start with: agent id → option id → value. */
 	defaults: { [key in string]: { [key in string]: string } },
 	/**
@@ -2049,7 +2146,9 @@ export type AgentSubagentStatus = "running" |
 /**  One of its requests (a permission) waits for an answer. */
 "needsInput" | "done" | "cancelled" | "failed";
 
-export type AgentTask = {
+export type AgentTask = AgentTask_Serialize | AgentTask_Deserialize;
+
+export type AgentTask_Deserialize = {
 	/**  Original project folder; absent in tasks saved before per-task roots. */
 	projectRoot?: IpcPath | null,
 	id: string,
@@ -2086,7 +2185,7 @@ export type AgentTask = {
 	/**  Slash commands the agent offers. */
 	commands: AgentCommand[],
 	/**  Context window use, when the agent reports it. */
-	usage: AgentUsage | null,
+	usage: AgentUsage_Deserialize | null,
 	/**  Messages waiting for the current turn to end, oldest first. */
 	queue: AgentQueued[],
 	/**  Hold new and queued prompts without ending this session. */
@@ -2108,6 +2207,71 @@ export type AgentTask = {
 	retry?: AgentRetry | null,
 	/**  What the agent runs in the background (shells, subagents, monitors), oldest first. */
 	background?: AgentBackgroundTask[],
+	/**  The agent's guess at the user's next message after its last turn; live only, never saved. */
+	suggestion?: string | null,
+};
+
+export type AgentTask_Serialize = {
+	/**  Original project folder; absent in tasks saved before per-task roots. */
+	projectRoot: IpcPath | null,
+	id: string,
+	title: string,
+	/**  [`AgentProvider::id`]. */
+	provider: string,
+	/**  Named configuration, null for a known default, or absent when account identity is unknown. */
+	profileId?: string | null,
+	/**  Named directory proof, null for a known default, or absent when unknown. */
+	profileBindingKey?: string | null,
+	/**  Model the task runs on (its `model` setting), when known. */
+	model: string | null,
+	status: AgentStatus,
+	isolation: Isolation,
+	/**  Directory the agent works in (the worktree, or the project root). */
+	cwd: IpcPath,
+	/**  Branch of the task's worktree. */
+	branch: string | null,
+	/**  Branch (or revision) the worktree was created from. */
+	base: string | null,
+	/**  Commit the task's changes are compared against (worktree tasks; local ones use `HEAD`). */
+	baseCommit: string | null,
+	/**  Why the task failed, when it did. */
+	error: string | null,
+	createdMs: number | null,
+	updatedMs: number | null,
+	/**
+	 *  The session's settings (model, mode, thinking effort…) as last reported, with the
+	 *  user's choices applied.
+	 */
+	config: AgentConfigOption[],
+	/**  Names supplied at session start or load, not a report of connection health. */
+	sessionMcpServers?: string[] | null,
+	/**  Slash commands the agent offers. */
+	commands: AgentCommand[],
+	/**  Context window use, when the agent reports it. */
+	usage: AgentUsage_Serialize | null,
+	/**  Messages waiting for the current turn to end, oldest first. */
+	queue: AgentQueued[],
+	/**  Hold new and queued prompts without ending this session. */
+	paused: boolean,
+	/**
+	 *  "quota" for an automatic hold, "quotaWhileSuspended" if a usage update arrived
+	 *  during a manual freeze, "resumeNeeded" after a partial release. Absent for a purely manual hold.
+	 */
+	pauseReason: string | null,
+	/**  A live exhausted window has no reported reset; wait for a fresh reading. */
+	quotaBlocked: boolean,
+	capabilities: AgentCapabilities,
+	/**  When a [`AgentStatus::Limited`] task's limit resets (ms since the epoch), if the agent said. */
+	resetsMs: number | null,
+	/**
+	 *  The agent is retrying a failed API request (connection lost, overloaded…); cleared
+	 *  by its next output or any status change.
+	 */
+	retry: AgentRetry | null,
+	/**  What the agent runs in the background (shells, subagents, monitors), oldest first. */
+	background: AgentBackgroundTask[],
+	/**  The agent's guess at the user's next message after its last turn; live only, never saved. */
+	suggestion?: string | null,
 };
 
 export type AgentToolDiff = {
@@ -2118,10 +2282,10 @@ export type AgentToolDiff = {
 
 export type AgentToolStatus = "pending" | "running" | "completed" | "failed";
 
-export type TranscriptView = "normal" | "focus" | "thinking" | "verbose";
+export type AgentUsage = AgentUsage_Serialize | AgentUsage_Deserialize;
 
-export type AgentUsage = {
-	context?: AgentContext | null,
+export type AgentUsage_Deserialize = {
+	context?: AgentContext_Deserialize | null,
 	breakdown?: { [key in string]: number } | null,
 	/**  Tokens in the context window. */
 	used: number,
@@ -2129,6 +2293,17 @@ export type AgentUsage = {
 	size: number,
 	/**  What the session has cost so far (ACP `usage_update.cost`), when the agent reports it. */
 	cost?: AgentCost | null,
+};
+
+export type AgentUsage_Serialize = {
+	context?: AgentContext_Serialize | null,
+	breakdown?: { [key in string]: number } | null,
+	/**  Tokens in the context window. */
+	used: number,
+	/**  Size of the context window. */
+	size: number,
+	/**  What the session has cost so far (ACP `usage_update.cost`), when the agent reports it. */
+	cost: AgentCost | null,
 };
 
 /**  One entry of `adb devices -l`. */
@@ -4918,15 +5093,6 @@ export type GlobalMcpServer = {
 	disabled: boolean,
 };
 
-/**  One server as the agent reports it: never its command, URL, headers or env. */
-export type LiveMcpServer = {
-	name: string,
-	/**  As the agent reports it, such as `connected`, `pending`, `failed`, `needs-auth` or `disabled`. */
-	status: string,
-	/**  Where it is configured, such as `user`, `project` or `dynamic` (passed by OmniTerm). */
-	scope?: string,
-};
-
 export type GoBuildTags = {
 	/**  Empty values inherit the selected toolchain's defaults. */
 	os?: string,
@@ -5291,7 +5457,7 @@ uiMode: string | null } |
 /**  The UI may stop it with `cancel_task(id)` (see [`crate::task`]). */
 cancellable: boolean } | 
 /**  Project indexing state changed (dumb mode on/off). */
-{ type: "indexState"; indexing: boolean; files: number; symbols: number; task: TaskId | null } |
+{ type: "indexState"; indexing: boolean; files: number; symbols: number; task: TaskId | null } | 
 /**  Git status / branch information should be refreshed. */
 { type: "vcsChanged"; root: IpcPath } | { type: "languageServer"; server: ServerId; name: string; status: ServerStatus; message: string | null } | 
 /**  A running server lacks a capability; the UI offers the managed tool as a replacement. */
@@ -6077,6 +6243,27 @@ export type LineMatch = {
 	textOffset: number,
 };
 
+/**  One server as the agent reports it: never its command, URL, headers or env. */
+export type LiveMcpServer = LiveMcpServer_Serialize | LiveMcpServer_Deserialize;
+
+/**  One server as the agent reports it: never its command, URL, headers or env. */
+export type LiveMcpServer_Deserialize = {
+	name: string,
+	/**  As the agent reports it, such as `connected`, `pending`, `failed`, `needs-auth` or `disabled`. */
+	status: string,
+	/**  Where it is configured, such as `user`, `project` or `dynamic` (passed by OmniTerm). */
+	scope?: string | null,
+};
+
+/**  One server as the agent reports it: never its command, URL, headers or env. */
+export type LiveMcpServer_Serialize = {
+	name: string,
+	/**  As the agent reports it, such as `connected`, `pending`, `failed`, `needs-auth` or `disabled`. */
+	status: string,
+	/**  Where it is configured, such as `user`, `project` or `dynamic` (passed by OmniTerm). */
+	scope?: string | null,
+};
+
 /**  What a local definition declares (`@local.definition.<kind>`). */
 export type LocalKind = "var" | "parameter" | "function" | "type" | "import" | "macro" | "label" | 
 /**  Plain `@local.definition` or a kind without a better mapping. */
@@ -6697,6 +6884,8 @@ export type NotificationLevel = "info" | "warning" | "error";
 export type NotificationSettings = {
 	balloons?: boolean,
 	sound?: boolean,
+	/**  Send to the operating system instead of showing balloons. */
+	os?: boolean,
 	/**  Group id → display; groups not listed use their default. */
 	groups?: { [key in string]: NotificationGroupSettings },
 };
@@ -8366,27 +8555,6 @@ export type SendKey = "enter" | "modEnter";
 /**  A running language server instance. */
 export type ServerId = number;
 
-/**  A folder the user added to read sessions from (Settings › Agents). */
-export type SessionFolder = {
-	kind: SessionStoreKind,
-	/**  An absolute path; checked when saved and again when used. */
-	path: string,
-};
-
-/**  A folder the user added, with what is wrong with it now (a folder can vanish). */
-export type SessionFolderStatus = {
-	kind: SessionStoreKind,
-	path: string,
-	error: string | null,
-};
-
-/**  Which app's session store a [`SessionFolder`] is. */
-export type SessionStoreKind =
-/**  A Claude Code configuration folder (holds `projects/`). */
-"claude" |
-/**  A Codex home (holds `sessions/`). */
-"codex";
-
 export type ServerInfo = {
 	id: ServerId,
 	name: string,
@@ -8437,6 +8605,20 @@ export type SessionExceptionFilters = {
 	filters: ExceptionFilter[],
 };
 
+/**  A folder the user added to read sessions from (Settings › Agents). */
+export type SessionFolder = {
+	kind: SessionStoreKind,
+	/**  An absolute path; checked when saved and again when used. */
+	path: string,
+};
+
+/**  A folder the user added, with what is wrong with it now (a folder can vanish). */
+export type SessionFolderStatus = {
+	kind: SessionStoreKind,
+	path: string,
+	error: string | null,
+};
+
 /**  A live session, as listed by [`DebugManager::sessions`]. */
 export type SessionInfo = {
 	id: DebugSessionId,
@@ -8445,6 +8627,13 @@ export type SessionInfo = {
 	/**  Set for child sessions started by the adapter (`startDebugging`). */
 	parent: DebugSessionId | null,
 };
+
+/**  Which app's session store a [`SessionFolder`] is. */
+export type SessionStoreKind = 
+/**  A Claude Code configuration folder (holds `projects/`). */
+"claude" | 
+/**  A Codex home (holds `sessions/`). */
+"codex";
 
 export type Settings = Settings_Serialize | Settings_Deserialize;
 
@@ -9277,6 +9466,8 @@ export type ToolStatus =
 "onPath" | 
 /**  The executable chosen in settings. */
 "custom" | "missing";
+
+export type TranscriptView = "normal" | "focus" | "thinking" | "verbose";
 
 export type TransferError = {
 	path: string,

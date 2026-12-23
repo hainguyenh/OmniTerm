@@ -1,6 +1,7 @@
 import { Maximize2, Save, StickyNote, Trash2, X } from 'lucide-react'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 
+import { Tooltip } from './Tooltip'
 import './sticky-notes.css'
 
 interface StickyNoteWindowProps {
@@ -145,42 +146,46 @@ export const StickyNoteWindow: React.FC<StickyNoteWindowProps> = ({
           <span className="truncate">{title}</span>
         </div>
         <div className="sticky-note-actions">
-          <button
-            type="button"
-            onClick={() => onOpenInTab(id, content)}
-            className="sticky-note-action"
-            title="Open as editor tab"
-            aria-label="Open as editor tab"
-          >
-            <Maximize2 size={14} />
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleSaveAs()}
-            className="sticky-note-action"
-            title="Save as…"
-            aria-label="Save as…"
-          >
-            <Save size={14} />
-          </button>
-          <button
-            type="button"
-            onClick={() => onDelete(id)}
-            className="sticky-note-action sticky-note-action-danger"
-            title="Delete note"
-            aria-label="Delete note"
-          >
-            <Trash2 size={14} />
-          </button>
-          <button
-            type="button"
-            onClick={handleClose}
-            className="sticky-note-action"
-            title="Close note"
-            aria-label="Close note"
-          >
-            <X size={14} />
-          </button>
+          <Tooltip content="Open as editor tab" placement="bottom">
+            <button
+              type="button"
+              onClick={() => onOpenInTab(id, content)}
+              className="sticky-note-action"
+              aria-label="Open as editor tab"
+            >
+              <Maximize2 size={14} />
+            </button>
+          </Tooltip>
+          <Tooltip content="Save as…" placement="bottom">
+            <button
+              type="button"
+              onClick={() => void handleSaveAs()}
+              className="sticky-note-action"
+              aria-label="Save as…"
+            >
+              <Save size={14} />
+            </button>
+          </Tooltip>
+          <Tooltip content="Delete note" placement="bottom">
+            <button
+              type="button"
+              onClick={() => onDelete(id)}
+              className="sticky-note-action sticky-note-action-danger"
+              aria-label="Delete note"
+            >
+              <Trash2 size={14} />
+            </button>
+          </Tooltip>
+          <Tooltip content="Close note" placement="bottom">
+            <button
+              type="button"
+              onClick={handleClose}
+              className="sticky-note-action"
+              aria-label="Close note"
+            >
+              <X size={14} />
+            </button>
+          </Tooltip>
         </div>
       </div>
 

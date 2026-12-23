@@ -67,12 +67,16 @@ function SessionRow({ session, onLaunch, onShowTab }: { session: StoredAgentSess
       )}
 
       <div className="min-w-0 flex-1 flex flex-col gap-0.5">
-        <span className="truncate text-xs font-medium text-theme-fg" title={title}>{title}</span>
+        <Tooltip content={title} placement="top">
+          <span className="truncate text-xs font-medium text-theme-fg">{title}</span>
+        </Tooltip>
         <div className="flex items-center gap-1.5 text-[10px] text-theme-dim">
           <StateChip session={session} />
-          <span className="truncate font-mono text-[10px] text-theme-dim/80" title={session.sessionId}>
-            #{session.sessionId.slice(0, 8)}
-          </span>
+          <Tooltip content={session.sessionId} placement="top">
+            <span className="truncate font-mono text-[10px] text-theme-dim/80">
+              #{session.sessionId.slice(0, 8)}
+            </span>
+          </Tooltip>
           <span className="text-theme-dim/60">·</span>
           <span className="text-theme-dim/70 truncate">{formatTimeAgo(session.updatedAt)}</span>
         </div>
@@ -133,12 +137,11 @@ function FolderSection({
     <div className="rounded-xl border border-theme-border/40 bg-theme-bg/20 p-2 flex flex-col gap-1.5 shadow-sm">
       <div className="group/folder flex items-center gap-1.5 px-1 py-0.5 text-theme-dim">
         <Folder className="w-3.5 h-3.5 flex-shrink-0 text-theme-accent/80" />
-        <span
-          className="min-w-0 flex-1 truncate text-xs font-medium text-theme-fg"
-          title={folder.cwd ?? folder.folderName}
-        >
-          {folder.folderName}
-        </span>
+        <Tooltip content={folder.cwd ?? folder.folderName} placement="top">
+          <span className="min-w-0 flex-1 truncate text-xs font-medium text-theme-fg">
+            {folder.folderName}
+          </span>
+        </Tooltip>
         {cwd && (
           <div className="flex items-center gap-0.5">
             <Tooltip content={folder.pinned ? 'Unpin workspace' : 'Pin this profile + folder for one-click launch'} placement="left">
@@ -256,9 +259,11 @@ export default function BookmarksPanel({ onLaunch, onShowTab, launchCommandFor }
                       aria-label={`Open ${pin.profileName} in ${pin.folderName ?? pin.cwd}`}
                     >
                       <span className="truncate text-xs font-semibold text-theme-fg">{pin.folderName ?? pin.cwd}</span>
-                      <span className="truncate text-[10px] font-mono text-theme-dim/80" title={pin.cwd}>
-                        {command ?? pin.profileName}
-                      </span>
+                      <Tooltip content={pin.cwd} placement="top">
+                        <span className="truncate text-[10px] font-mono text-theme-dim/80">
+                          {command ?? pin.profileName}
+                        </span>
+                      </Tooltip>
                     </button>
                     <Tooltip content="Unpin" placement="left">
                       <button

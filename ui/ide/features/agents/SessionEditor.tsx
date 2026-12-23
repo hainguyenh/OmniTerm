@@ -59,6 +59,7 @@ import { useTx, tx } from "@/platform/i18n";
 import { isImeKey } from "@/platform/ime";
 import { openDiff, withChain, type DiffData } from "@/features/vcs/diffInput";
 import { ContextMeter } from "./ContextMeter";
+import { RewindMenu } from "./RewindMenu";
 import { SessionMcp } from "./SessionMcp";
 import { SidebarSplit } from "./SidebarSplit";
 import { quotaWindows } from "./quotaWindows";
@@ -95,10 +96,12 @@ import { Markdown } from "./Markdown";
 import { ChatFolderActions } from "./ChatFolderActions";
 import { ChatSidebarToggle } from "./ChatSidebar";
 import sidebarStyles from "./ChatSidebar.module.css";
+import { usePhoneBrowser } from "../../../web/useLayoutSize";
 import { TranscriptNavigation } from "./TranscriptNavigation";
 import { useAgentErrorText } from "./loginHint";
 import {
   branchLabel,
+  canRetract,
   entriesKey,
   findSubagent,
   isBusy,
@@ -107,6 +110,7 @@ import {
   subagentStatusLabel,
   subagentTitle,
   subagentWorking,
+  taskActivity,
   turnNumbers,
   replyTurns,
   replyTimes,
@@ -124,6 +128,8 @@ import {
   rollbackChanges,
   editQueued,
   forkTask,
+  openHome,
+  quoteInComposer,
   rerunFrom,
   removeQueued,
   resendMessage,
@@ -135,13 +141,16 @@ import {
   useAgents,
 } from "./store";
 import { setFocusedSession, focusedSession, type FocusedSession } from "./sessionFocus";
+import { sameFolderProject } from "./project";
 import { ChangesDivider, RunDetails, taskFolderName } from "./SessionInspection";
 import { taskMenu } from "./taskActions";
 import styles from "./Session.module.css";
 
 export function SessionEditor({ input, docked = false }: { input: EditorInput; docked?: boolean }) {
   const id = (input.data as { task: string }).task;
-  return <TaskSession key={id} id={id} docked={docked} />;
+  // A phone has no room for two columns either: the sidebar takes the conversation's place.
+  const phone = usePhoneBrowser();
+  return <TaskSession key={id} id={id} docked={docked || phone} />;
 }
 
 function TaskSession({ id, docked }: { id: string; docked: boolean }) {
@@ -188,12 +197,28 @@ function TaskSession({ id, docked }: { id: string; docked: boolean }) {
   const openSubagent = useCallback((sub: string) => setPath((p) => [...p, sub]), []);
   const [finding, setFinding] = useState(false);
   const [findFocus, setFindFocus] = useState(0);
-  const [session] = useState<FocusedSession>(() => ({
-    openFind: () => {
-      setFinding(true);
-      setFindFocus((n) => n + 1);
-    },
-  }));
+  const streamRef = useRef<HTMLDivElement>(null);
+  const [session] = useState<FocusedSession>(() => {
+    // `id` cannot change under this: the component is keyed by it.
+    const quotable = () => {
+      const stream = streamRef.current;
+      if (!stream || useAgents.getState().tasks.get(id)?.status === "archived") return "";
+      const text = selectionIn(stream);
+      return text.trim() ? text : "";
+    };
+    return {
+      openFind: () => {
+        setFinding(true);
+        setFindFocus((n) => n + 1);
+      },
+      hasSelection: () => !!quotable(),
+      quoteSelection: () => {
+        const text = quotable();
+        if (text) quoteInComposer(id, text);
+        return !!text;
+      },
+    };
+  });
   useEffect(
     () => () => {
       if (focusedSession() === session) setFocusedSession(null);
@@ -202,6 +227,16 @@ function TaskSession({ id, docked }: { id: string; docked: boolean }) {
   );
   const controls = useTurnControls(task);
   if (!task) return <EmptyState title="This agent task no longer exists" />;
+  const chatActions = (
+    <ChatSidebarToggle
+      inline
+      id={sidebarId}
+      open={changesOpen}
+      buttonRef={sidebarButton}
+      onToggle={() => setChangesOpen(!changesOpen)}
+      actions={<ChatFolderActions target={{ kind: "task", task }} />}
+    />
+  );
   const body = (
     <div
       className={clsx(styles.session, docked && styles.docked, fullWidth && styles.fullWidth)}
@@ -212,16 +247,18 @@ function TaskSession({ id, docked }: { id: string; docked: boolean }) {
         }
       }}
     >
+      {/* Spans both columns, so it stays when a docked chat shows its sidebar instead. */}
+      {view ? (
+        <SubagentBar task={task} path={path} cards={cards} onNavigate={setPath} actions={chatActions} />
+      ) : (
+        <SessionHeader task={task} head={head} controls={controls} actions={chatActions} />
+      )}
       <div className={styles.conversation} hidden={docked && changesOpen}>
-        {view ? (
-          <SubagentBar task={task} path={path} cards={cards} onNavigate={setPath} />
-        ) : (
-          <SessionHeader task={task} head={head} controls={controls} />
-        )}
         <TranscriptNavigation task={task}>
           <FoldedContent.Provider value={finding && shown}>
             <Stream
               key={view ?? ""}
+              streamRef={streamRef}
               task={task}
               entries={viewEntries ?? null}
               loadError={loadError}
@@ -286,18 +323,7 @@ function TaskSession({ id, docked }: { id: string; docked: boolean }) {
       </aside>
     </div>
   );
-  return (
-    <div className={sidebarStyles.chat}>
-      <ChatSidebarToggle
-        id={sidebarId}
-        open={changesOpen}
-        buttonRef={sidebarButton}
-        onToggle={() => setChangesOpen(!changesOpen)}
-        actions={<ChatFolderActions target={{ kind: "task", task }} />}
-      />
-      {body}
-    </div>
-  );
+  return <div className={sidebarStyles.chat}>{body}</div>;
 }
 
 function providerName(id: string) {
@@ -334,10 +360,12 @@ function SessionHeader({
   task,
   head,
   controls,
+  actions,
 }: {
   task: AgentTask;
   head: string | null;
   controls: ReturnType<typeof useTurnControls>;
+  actions: ReactNode;
 }) {
   const { action, changingPause, sending, togglePause } = controls;
   const tx = useTx();
@@ -347,16 +375,19 @@ function SessionHeader({
   const pickedModel = task.status !== "archived" && task.config.some((o) => o.category === "model");
   return (
     <div
-      className={styles.statusBar}
+      className={clsx(styles.statusBar, styles.headerRow)}
       role="group"
       aria-label={tx("Session controls")}
+      data-activity={taskActivity(task)}
       onContextMenu={(e) => {
         e.preventDefault();
         showContextMenu(e, taskMenu([task]));
       }}
     >
+      {/* The status text says the same in words. */}
+      <span className={styles.activityMark} data-activity-mark="" aria-hidden="true" />
       <Icon name={providerIcon(task.provider)} size={13} className={styles.providerIcon} />
-      <span className={styles.statusText} title={task.cwd}>
+      <span className={styles.statusText} {...tooltipAttrs(task.cwd, undefined, true)}>
         {providerName(task.provider)}
         {/* The composer's model picker shows the model when the agent offers one. */}
         {task.model && !pickedModel ? ` · ${task.model}` : ""}
@@ -372,22 +403,38 @@ function SessionHeader({
         <T>{task.pauseReason === "resumeNeeded" ? "Resume needed" : task.paused && task.pauseReason !== "quota" ? "Suspended" : statusLabel(task.status)}</T>
         {task.status === "limited" && task.resetsMs != null && ` · ${tx`resets ${formatSentAt(task.resetsMs)}`}`}
       </span>
-      {task.status !== "archived" && (
+      <div className={styles.headerButtons}>
+        {task.status !== "archived" && (
+          <IconButton
+            icon={action === "suspend" ? "pause" : action === "retry" ? "refresh" : "resume"}
+            aria-label={action === "suspend" ? "Suspend" : action === "retry" ? "Retry" : "Resume"}
+            title={
+              action === "suspend" ? "Suspend this session’s local agent and its child processes"
+              : action === "wait" ? "Resume when quota is available"
+              : action === "retry" ? "Retry queued messages without replaying the rejected prompt"
+              : task.pauseReason === "quotaWhileSuspended" ? "Resume local processes; queued messages remain on hold"
+              : task.pauseReason === "quota" ? "Resume and release queued messages"
+              : "Resume this session’s local processes and pending work"
+            }
+            disabled={action === "wait" || (task.pauseReason === "quota" && isBusy(task.status)) || changingPause || sending}
+            onClick={togglePause}
+          />
+        )}
         <IconButton
-          icon={action === "suspend" ? "pause" : action === "retry" ? "refresh" : "resume"}
-          aria-label={action === "suspend" ? "Suspend" : action === "retry" ? "Retry" : "Resume"}
-          title={
-            action === "suspend" ? "Suspend this session’s local agent and its child processes"
-            : action === "wait" ? "Resume when quota is available"
-            : action === "retry" ? "Retry queued messages without replaying the rejected prompt"
-            : task.pauseReason === "quotaWhileSuspended" ? "Resume local processes; queued messages remain on hold"
-            : task.pauseReason === "quota" ? "Resume and release queued messages"
-            : "Resume this session’s local processes and pending work"
+          icon="plus"
+          title="New Session"
+          onClick={() =>
+            openHome(undefined, {
+              provider: task.provider,
+              projectRoot: sameFolderProject(project, task),
+              profileId: task.profileId ?? undefined,
+              profileBindingKey: task.profileBindingKey ?? undefined,
+            })
           }
-          disabled={action === "wait" || (task.pauseReason === "quota" && isBusy(task.status)) || changingPause || sending}
-          onClick={togglePause}
         />
-      )}
+        <RewindMenu task={task} />
+        {actions}
+      </div>
     </div>
   );
 }
@@ -412,8 +459,8 @@ function Meters({ task, entries }: { task: AgentTask; entries: AgentEntry[] | nu
       {limits.map((l) => (
         <Limit key={l.window} limit={l} now={now} />
       ))}
-      {cost && <span title={tx("What the session has cost so far, as the agent reports it")}>{costLabel(cost)}</span>}
-      {work >= 1000 && <span title={tx("Time the agent spent on this task")}>{formatDuration(work)}</span>}
+      {cost && <span {...tooltipAttrs(tx("What the session has cost so far, as the agent reports it"), undefined, true)}>{costLabel(cost)}</span>}
+      {work >= 1000 && <span {...tooltipAttrs(tx("Time the agent spent on this task"), undefined, true)}>{formatDuration(work)}</span>}
     </span>
   );
 }
@@ -424,7 +471,7 @@ function Limit({ limit, now }: { limit: AgentLimit; now: number }) {
   if (limit.usedPercent === null) {
     const short = limit.window === "five_hour" ? "5h" : "7d";
     const detail = tx`${short} limit unavailable: the agent has not reported a current reading.`;
-    return <span className={styles.meter} {...quotaTooltip(detail)}>{short} —</span>;
+    return <span className={styles.meter} data-unread="" {...quotaTooltip(detail)}>{short} —</span>;
   }
   const label = limitLabel(limit, now);
   const tone = quotaColor(limit.usedPercent);
@@ -468,19 +515,21 @@ function SubagentBar({
   path,
   cards,
   onNavigate,
+  actions,
 }: {
   task: AgentTask;
   path: string[];
   cards: Array<SubagentEntry | undefined>;
   onNavigate: (path: string[]) => void;
+  actions: ReactNode;
 }) {
   const tx = useTx();
   const card = cards.at(-1);
   return (
-    <div className={styles.subagentBar}>
+    <div className={clsx(styles.subagentBar, styles.headerRow)} role="group" aria-label={tx("Session controls")}>
       <IconButton icon="arrow-left" title="Back" onClick={() => onNavigate(path.slice(0, -1))} />
       <nav className={styles.crumbs} aria-label={tx("Subagent")}>
-        <button type="button" className={styles.crumb} onClick={() => onNavigate([])} title={task.title}>
+        <button type="button" className={styles.crumb} onClick={() => onNavigate([])} {...tooltipAttrs(task.title, undefined, true)}>
           {task.title}
         </button>
         {path.map((sub, i) => {
@@ -489,7 +538,7 @@ function SubagentBar({
             <Fragment key={sub}>
               <Icon name="chevron-right" size={12} className={styles.muted} />
               {i === path.length - 1 ? (
-                <span className={styles.crumbCurrent} title={cards[i]?.description ?? title}>
+                <span className={styles.crumbCurrent} {...tooltipAttrs(cards[i]?.description ?? title, undefined, true)}>
                   {title}
                 </span>
               ) : (
@@ -509,6 +558,7 @@ function SubagentBar({
       {card && canStopChild(task, card) && (
         <IconButton icon="stop" title="Stop Subagent" onClick={() => void stopChild(task, card)} />
       )}
+      <div className={styles.headerButtons}>{actions}</div>
     </div>
   );
 }
@@ -573,6 +623,8 @@ function useOffscreenRows(ref: RefObject<HTMLElement | null>, visible: boolean, 
 }
 
 interface StreamProps {
+  /** The scrolling conversation element, where Quote Selection reads the selection. */
+  streamRef: RefObject<HTMLDivElement | null>;
   task: AgentTask;
   entries: AgentEntry[] | null;
   loadError?: string | null;
@@ -597,8 +649,17 @@ function scrollsInside(target: EventTarget | null, root: HTMLElement): boolean {
   return false;
 }
 
-function Stream({ loadError, task, entries, subagent, onOpenSubagent, finding, findFocus, onCloseFind }: StreamProps) {
-  const ref = useRef<HTMLDivElement>(null);
+function Stream({
+  streamRef: ref,
+  loadError,
+  task,
+  entries,
+  subagent,
+  onOpenSubagent,
+  finding,
+  findFocus,
+  onCloseFind,
+}: StreamProps) {
   useSelectionBoundary(ref);
   const [openFolds] = useState(() => new Map<string, boolean>());
   const key = entriesKey(task.id, subagent?.id ?? null);
@@ -614,6 +675,7 @@ function Stream({ loadError, task, entries, subagent, onOpenSubagent, finding, f
   let start = finding || !entries ? 0 : Math.max(0, entries.length - shown);
   // Keep a process run intact so prepending never replaces the anchored row.
   while (entries && start > 0 && isProcessEntry(entries[start]!) && isProcessEntry(entries[start - 1]!)) start--;
+  const length = entries?.length ?? 0;
   const dragging = useRef(false);
   // When the user last scrolled the conversation (wheel, touch, keys, the scrollbar, Find):
   // that leaves the end. WebKit also moves the offset back on its own while rows lay out,
@@ -641,14 +703,21 @@ function Stream({ loadError, task, entries, subagent, onOpenSubagent, finding, f
   );
   // Earlier entries are prepended above the view: remember where the first painted row is
   // so the content stays put and the scrollbar doesn't jump under the pointer.
-  const anchor = useRef<{ el: Element; top: number } | null>(null);
+  const anchor = useRef<{ el: Element; top: number; start: number } | null>(null);
+  // Counted from the first painted entry: it can lie far before the last `shown` ones (a long
+  // process run is kept whole), and a batch counted from those would paint nothing new.
+  const showEarlier = useCallback(() => {
+    const next = start > ENTRY_BATCH ? length - start + ENTRY_BATCH : Infinity;
+    startTransition(() => setShown(next));
+  }, [start, length]);
   const loadEarlier = useCallback(() => {
     const el = ref.current;
     if (!el || start <= 0 || dragging.current || anchor.current) return;
     const first = el.firstElementChild;
-    if (!position.current.stick && first) anchor.current = { el: first, top: first.getBoundingClientRect().top };
-    startTransition(() => setShown((n) => n + ENTRY_BATCH));
-  }, [start]);
+    if (!position.current.stick && first)
+      anchor.current = { el: first, top: first.getBoundingClientRect().top, start };
+    showEarlier();
+  }, [start, showEarlier]);
   const loadTimer = useRef<number | null>(null);
   /** Load the next batch once the user stops scrolling near the top. */
   const loadWhenStill = useCallback(() => {
@@ -669,12 +738,18 @@ function Stream({ loadError, task, entries, subagent, onOpenSubagent, finding, f
       dragging.current = false;
       if (ref.current && (position.current.stick || ref.current.scrollTop < 120)) loadWhenStill();
     };
+    // Releasing the scrollbar isn't always reported: the next move without a button tells.
+    const move = (event: PointerEvent) => {
+      if (dragging.current && event.buttons === 0) up();
+    };
     window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointermove", move, true);
     window.addEventListener("pointerup", up, true);
     window.addEventListener("pointercancel", up, true);
     window.addEventListener("blur", up);
     return () => {
       window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointermove", move, true);
       window.removeEventListener("pointerup", up, true);
       window.removeEventListener("pointercancel", up, true);
       window.removeEventListener("blur", up);
@@ -685,9 +760,12 @@ function Stream({ loadError, task, entries, subagent, onOpenSubagent, finding, f
     // Following the end, paint the rest in the background. A user who scrolled away
     // gets them only after stopping near the top (`loadWhenStill`), so the scrollbar
     // is not resized mid-drag.
-    if (start > 0 && position.current.stick && !dragging.current)
-      startTransition(() => setShown((n) => n + ENTRY_BATCH));
-  }, [start]);
+    if (start <= 0 || dragging.current) return;
+    if (position.current.stick) showEarlier();
+    // Still at the top after a batch that folded into little or nothing: go on, since no
+    // scroll event comes from there.
+    else if (ref.current && ref.current.scrollTop < 120) loadWhenStill();
+  }, [start, showEarlier, loadWhenStill]);
   // Hidden behind another tab, it has no layout to scroll; shown again, it follows the end again.
   const visible = useEditorShown();
   useOffscreenRows(ref, visible, !finding);
@@ -731,6 +809,8 @@ function Stream({ loadError, task, entries, subagent, onOpenSubagent, finding, f
     const scroller = ref.current;
     const from = anchor.current;
     if (!scroller || !from) return;
+    // The batch is painted later, as a transition: keep the anchor through renders before it.
+    if (from.start === start && from.el.isConnected && !position.current.stick) return;
     anchor.current = null;
     if (position.current.stick || !from.el.isConnected) return;
     scroller.scrollTop += from.el.getBoundingClientRect().top - from.top;
@@ -866,6 +946,8 @@ function Stream({ loadError, task, entries, subagent, onOpenSubagent, finding, f
             position.current = { top: el.scrollTop, stick };
             positions.set(key, position.current);
             setAway(!position.current.stick);
+            // Scrolled on while the batch is being prepared: hold the new place, not the old one.
+            if (anchor.current) anchor.current.top = anchor.current.el.getBoundingClientRect().top;
             // Reached the top of what is painted: fetch the earlier entries, but only
             // once the drag has settled.
             if (loadTimer.current !== null) window.clearTimeout(loadTimer.current);
@@ -974,7 +1056,7 @@ function MessageTime({
   const shown = at === "done" ? doneMs : sentMs;
   if (shown == null) return null;
   return (
-    <span className={styles.messageTime} title={new Date(shown).toLocaleString()}>
+    <span className={styles.messageTime} {...tooltipAttrs(new Date(shown).toLocaleString(), undefined, true)}>
       {formatSentAt(shown)}
       {sentMs != null && doneMs != null && ` · ${formatDuration(Math.max(0, doneMs - sentMs))}`}
     </span>
@@ -1000,7 +1082,7 @@ function Retrying({ retry }: { retry: AgentRetry }) {
   const now = useNow(1000);
   const { attempt, wait } = retryParts(retry, now);
   return (
-    <span className={styles.retrying} title={retry.error ?? undefined}>
+    <span className={styles.retrying} {...tooltipAttrs(retry.error, undefined, true)}>
       {wait > 0
         ? tx`API request failed, retrying in ${wait}s (attempt ${attempt})`
         : tx`API request failed, retrying (attempt ${attempt})`}
@@ -1410,7 +1492,7 @@ function UserMessage({
   const idle = !archived && !isBusy(task.status) && turn !== null;
   const { fork = false, rollback = false } = task.capabilities ?? {};
   // Editing and running again from a message need an agent that can drop turns.
-  const inPlace = !archived && rollback && turn !== null;
+  const inPlace = canRetract(task) && turn !== null;
   // A copy up to an earlier turn drops the later ones from the copied session.
   const canFork = idle && fork && (rollback || turn === turnCount - 1);
   if (editing && turn !== null) {
@@ -1603,7 +1685,7 @@ function ImageStrip({ images, onRemove }: { images: AgentImage[]; onRemove?: (in
           <button
             type="button"
             className={styles.imageButton}
-            title={img.name ?? undefined}
+            {...tooltipAttrs(img.name, undefined, true)}
             onClick={() => setOpen(img)}
           >
             <img className={styles.image} src={imageSrc(img)} alt={img.name ?? tx("Image")} />
@@ -1874,7 +1956,7 @@ const ToolEntry = memo(function ToolEntry({
   const head = (
     <>
       <Icon name={TOOL_ICONS[entry.kind] ?? "run"} size={14} />
-      <span className={clsx(styles.toolTitle, liveTool(entry) && styles.shimmer)} title={entry.title || entry.kind}>
+      <span className={clsx(styles.toolTitle, liveTool(entry) && styles.shimmer)} {...tooltipAttrs(entry.title || entry.kind, undefined, true)}>
         {shortTitle(task, entry.title || entry.kind)}
       </span>
       {entry.diffs.map((d) => (
@@ -1882,7 +1964,7 @@ const ToolEntry = memo(function ToolEntry({
           key={d.path}
           type="button"
           className={styles.toolDiff}
-          title={d.path}
+          {...tooltipAttrs(d.path, undefined, true)}
           onClick={(e) => {
             e.preventDefault();
             void openChangeDiff(task, d.path);
@@ -1957,7 +2039,7 @@ function SubagentCard({
           type="button"
           className={styles.subagentOpen}
           onClick={onOpen}
-          title={tx("Open the subagent's conversation")}
+          {...tooltipAttrs(tx("Open the subagent's conversation"), undefined, true)}
         >
           <SubagentStatusIcon status={entry.status} />
           <Icon name="toolwindow-agents" size={14} className={styles.muted} />
@@ -1985,7 +2067,7 @@ function SubagentCard({
         )}
       </div>
       {working && entry.activity && (
-        <div className={styles.subagentActivity} title={entry.activity}>
+        <div className={styles.subagentActivity} {...tooltipAttrs(entry.activity, undefined, true)}>
           {shortTitle(task, entry.activity)}
         </div>
       )}
@@ -2049,7 +2131,7 @@ function WorkingSubagents({ task, entries, onOpen }: {
         <div className={styles.backgroundTask} key={child.id}>
           <SubagentStatusIcon status={child.status} />
           <button type="button" className={styles.backgroundText} onClick={() => onOpen(child.id)}
-            title={child.activity || subagentTitle(child)}>
+            {...tooltipAttrs(child.activity || subagentTitle(child), undefined, true)}>
             {subagentTitle(child)}
             {child.activity && <span className={styles.muted}> · {shortTitle(task, child.activity)}</span>}
           </button>
@@ -2157,7 +2239,7 @@ function PermissionLine({ task, entry }: { task: AgentTask; entry: PermissionEnt
       <Icon name={!entry.chosen ? "warning" : result.allowed ? "check" : "minus"} size={14} />
       <div className={styles.permissionBody}>
         {entry.chosen ? (
-          <span className={styles.permissionRecord} title={detail}>
+          <span className={styles.permissionRecord} {...tooltipAttrs(detail, undefined, true)}>
             {result.label}:{" "}
             <span className={command ? styles.permissionPrefix : undefined}>
               {command ? commandPrefix(command) : shortTitle(task, detail)}
@@ -2711,7 +2793,7 @@ function SessionComposer({
   onToggleChanges: () => void;
   onOpenSubagent: (id: string) => void;
 }) {
-  const { sendWith, whileRunning } = useAgentSettings();
+  const { sendWith, whileRunning, promptSuggestions } = useAgentSettings();
   const project = useProject((s) => s.project);
   const composer = useAgents((s) => s.composers.get(task.id)) ?? emptyDraft();
   const { sending, setSending, blocked, quotaHold, waitingForQuota, reset, action } = controls;
@@ -2819,6 +2901,8 @@ function SessionComposer({
         projectRoot={project?.root ?? task.cwd}
         commands={agentCommands}
         history={history}
+        // Not while a message is on its way or the agent works: it belongs to the last turn.
+        suggestion={!promptSuggestions || busy || sending ? undefined : (task.suggestion ?? undefined)}
         config={task.config}
         onConfig={setOption}
         onSubmit={send}
@@ -2867,7 +2951,7 @@ function BackgroundTasks({ task }: { task: AgentTask }) {
       {running.map((background) => (
         <div key={background.id} className={styles.backgroundTask}>
           <Icon name={BACKGROUND_ICON[background.kind] ?? "clock"} size={12} className={styles.muted} />
-          <button type="button" className={styles.backgroundText} title={background.description}
+          <button type="button" className={styles.backgroundText} {...tooltipAttrs(background.description, undefined, true)}
             onClick={() => select(background)} aria-haspopup="dialog">
             {background.description || background.kind}
           </button>
@@ -2908,7 +2992,7 @@ function Queue({ task }: { task: AgentTask }) {
       {task.queue.map((q) => (
         <div key={q.id} className={styles.queued}>
           <Icon name="pause" size={12} className={styles.muted} />
-          <span className={styles.queuedText} title={q.prompt.text}>
+          <span className={styles.queuedText} {...tooltipAttrs(q.prompt.text, undefined, true)}>
             {q.deliveryUncertain && <strong><T>Delivery unconfirmed. Check before resending.</T>{" "}</strong>}
             {q.prompt.text || <T>Image</T>}
           </span>
@@ -3085,7 +3169,7 @@ function ChangesPane({
             onSelectionChange={(sel) => setSelected(sel)}
             onActivate={(c) => void openChangeDiff(task, c.path)}
             renderNode={(c) => (
-              <span className={styles.change} title={c.relPath}>
+              <span className={styles.change} {...tooltipAttrs(c.relPath, undefined, true)}>
                 <Icon name={fileIconName(basename(c.path), c.path)} size={16} />
                 <span className={styles.changeName} style={{ color: KIND_COLOR[c.kind] }}>
                   {basename(c.path)}

@@ -234,13 +234,16 @@ pub async fn send_session_input(
 }
 
 #[tauri::command]
-pub async fn resize_session(
+pub async fn resize_session<R: Runtime>(
+    window: tauri::Window<R>,
     state: tauri::State<'_, PtyManager>,
     id: String,
     cols: u16,
     rows: u16,
 ) -> Result<(), String> {
-    state.client()?.resize(id, cols, rows).await
+    state.client()?.resize(id.clone(), cols, rows).await?;
+    crate::web_access::desktop_resized(&window, &id, cols, rows);
+    Ok(())
 }
 
 #[tauri::command]

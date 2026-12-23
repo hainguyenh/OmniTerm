@@ -11,6 +11,7 @@ import { openInBrowser } from "../../data/local";
 import { Avatar, AVATAR_SIZE } from "../../ui/Avatar";
 import { fullDateTime, prettyDate } from "../../ui/prettyDate";
 import { presentableName } from "../model";
+import { tooltipAttrs } from "@/ui/Tooltip";
 import styles from "./comments.module.css";
 
 /** FULL (timeline items), FULL_SECONDARY (thread replies in the timeline), COMPACT (diff inlays). */
@@ -79,7 +80,7 @@ export function ChatItem({
               <span>
                 <AuthorLink actor={a} />
                 {date && (
-                  <span className={styles.date} title={fullDateTime(date)}>
+                  <span className={styles.date} {...tooltipAttrs(fullDateTime(date), undefined, true)}>
                     &nbsp;{prettyDate(date)}
                   </span>
                 )}

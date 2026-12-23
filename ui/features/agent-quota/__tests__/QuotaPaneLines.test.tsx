@@ -160,7 +160,7 @@ describe('QuotaPaneLines', () => {
     // The settings button carries the custom badge; the meta slot keeps only the profile name.
     const settings = screen.getByRole('button', { name: 'Quota limits for this profile' })
     expect(settings).toHaveClass('aq-override')
-    expect(settings).toHaveAttribute('title', 'Custom settings for this profile')
+    expect(settings).toHaveAttribute('data-tooltip', 'Custom settings for this profile')
     expect(screen.getByTestId('aq-setting-override-badge')).toBeInTheDocument()
     expect(screen.getByTestId('aq-setting-override-badge')).toHaveTextContent('!')
     expect(document.querySelectorAll('.aq-meta svg')).toHaveLength(0)
@@ -199,7 +199,7 @@ describe('QuotaPaneLines', () => {
     seed({ profiles: [profile(reading(40, 10))] }) // weekly 10% used, resets in 3 days
     render(<QuotaPaneLines sessionId="s1" />)
     expect(screen.queryByTestId('aq-line-weekly')).toBeNull()
-    expect(screen.getByTestId('aq-line-session').getAttribute('title')).toContain('Weekly: 10% used (hidden)')
+    expect(screen.getByTestId('aq-line-session').getAttribute('data-tooltip')).toContain('Weekly: 10% used (hidden)')
   })
 
   it('shows the weekly window once the auto-hide setting is off', () => {

@@ -6,7 +6,11 @@ import { buildSessionsTree, type SessionSection } from '../../utils/sessionsTree
 import type { SessionsPanelProps } from '../../components/SessionsPanel'
 import { useShellPanels } from '../shellPanelsStore'
 
-/** Live agent sessions the Sessions panel lists, so the badge never counts a pane the panel hides. */
+import { useSessionsChats } from './useSessionsChats'
+
+const NO_TABS: SessionsPanelProps['tabs'] = []
+
+/** Running agents and open chats the Sessions panel lists, so the badge never counts a row it hides. */
 export function countLiveAgents(sections: readonly SessionSection[]): number {
   let count = 0
   for (const section of sections) {
@@ -15,11 +19,12 @@ export function countLiveAgents(sections: readonly SessionSection[]): number {
   return count
 }
 
-/** The Sessions stripe badge: the running AI agents of the scoped workspace, null for none. */
+/** The Sessions stripe badge: the running agents and open chats of the scoped workspace, null for none. */
 export function useSessionsBadge(): number | null {
   const props: SessionsPanelProps | null = useShellPanels((state) => state.sessions)
   const presence = useAllPanePresence()
   const scopeWorkspaceId = useWorkspaceStore(scopedWorkspaceId)
+  const chats = useSessionsChats(presence, props?.tabs ?? NO_TABS)
   const count = useMemo(() => {
     if (!props) return 0
     return countLiveAgents(buildSessionsTree({
@@ -29,9 +34,10 @@ export function useSessionsBadge(): number | null {
       isEditor: props.isEditor,
       filter: 'agents',
       scopeWorkspaceId,
+      chats,
       cwdOf: (id) => presence[id]?.launchCwd ?? props.sessionCwds[id],
       agentOf: (id) => presence[id]?.agent,
     }))
-  }, [props, presence, scopeWorkspaceId])
+  }, [props, presence, scopeWorkspaceId, chats])
   return count > 0 ? count : null
 }

@@ -18,10 +18,11 @@ pub(super) fn ensure_poller<R: Runtime>(app: &AppHandle<R>, state: &AlwaysAwakeS
 ///
 /// Must run on the thread that took the request out — see `spawn_poller`.
 pub(super) fn release_assertion(state: &AlwaysAwakeState) {
-    if !state.native_asserted.swap(false, Ordering::AcqRel) {
+    if state.held() == SleepRequest::None {
         return;
     }
-    if let Err(error) = native::apply_assertion(false) {
+    state.set_held(SleepRequest::None);
+    if let Err(error) = native::apply_request(SleepRequest::None) {
         set_error(state, Some(error));
     }
 }
@@ -83,7 +84,7 @@ pub fn spawn_poller<R: Runtime>(app: AppHandle<R>) -> std::thread::JoinHandle<()
                 } else {
                     crate::proc_activity::ProcTable::snapshot(&mut system)
                 };
-                reconcile(&app, &state, &table);
+                reconcile(&app, &state, &table, working_chats(&app));
             }
         })
         .expect("spawn the Always Awake poller thread")

@@ -1,4 +1,5 @@
 /** Embedded highlighting and command gutter actions share the editor-provider refresh. */
+import { setTooltip } from "@/ui/Tooltip";
 import {
   Compartment,
   Prec,
@@ -77,7 +78,7 @@ class ActionMarker extends GutterMarker {
     const el = document.createElement("button");
     el.type = "button";
     el.className = `${styles.marker} cm-plugin-gutter-action`;
-    el.title = this.action.tooltip;
+    setTooltip(el, this.action.tooltip, true);
     el.setAttribute("aria-label", this.action.tooltip);
     el.innerHTML = gutterIconMarkup(markerIcon(this.action.icon)) ?? "";
     el.onclick = (e) => {

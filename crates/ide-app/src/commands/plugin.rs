@@ -52,6 +52,15 @@ fn deliver(client: Option<&str>, event: PluginEvent) {
     }
 }
 
+/// Routes the plugin events of a browser ([`crate::web`]) to `channel`.
+pub(crate) fn subscribe(label: &str, channel: Channel<PluginEvent>) {
+    SUBSCRIBERS.lock().insert(label.to_owned(), channel);
+}
+
+pub(crate) fn unsubscribe(label: &str) {
+    SUBSCRIBERS.lock().remove(label);
+}
+
 /// Delivers a plugin event to one window (remote windows: from their server).
 pub(crate) fn deliver_to(window: &str, event: PluginEvent) {
     deliver(Some(window), event);

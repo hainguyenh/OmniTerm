@@ -109,6 +109,7 @@ pub struct AgentTask {
     pub config: Vec<AgentConfigOption>,
     /// Names supplied at session start or load, not a report of connection health.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(type = Option<Vec<String>>)]
     pub session_mcp_servers: Option<Box<[String]>>,
     /// Slash commands the agent offers.
     pub commands: Vec<AgentCommand>,
@@ -122,6 +123,7 @@ pub struct AgentTask {
     /// "quota" for an automatic hold, "quotaWhileSuspended" if a usage update arrived
     /// during a manual freeze, "resumeNeeded" after a partial release. Absent for a purely manual hold.
     #[serde(default)]
+    #[specta(type = Option<String>)]
     pub pause_reason: Option<Box<str>>,
     /// A live exhausted window has no reported reset; wait for a fresh reading.
     #[serde(default)]
@@ -137,7 +139,12 @@ pub struct AgentTask {
     pub retry: Option<AgentRetry>,
     /// What the agent runs in the background (shells, subagents, monitors), oldest first.
     #[serde(default)]
+    #[specta(type = Vec<AgentBackgroundTask>)]
     pub background: Box<Vec<AgentBackgroundTask>>,
+    /// The agent's guess at the user's next message after its last turn; live only, never saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = Option<String>)]
+    pub suggestion: Option<Box<str>>,
 }
 
 /// A task the agent runs in the background while the conversation goes on.
@@ -231,6 +238,7 @@ pub struct AgentUsage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<Box<AgentContext>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(type = Option<std::collections::BTreeMap<String, u32>>)]
     pub breakdown: Option<Box<std::collections::BTreeMap<String, u32>>>,
     /// Tokens in the context window.
     pub used: u32,
@@ -407,6 +415,12 @@ pub enum AgentEntry {
         /// Sent into a running turn rather than starting one.
         #[serde(default)]
         steered: bool,
+        /// Paths of the files sent with it, to attach them again when it is taken back.
+        #[serde(default)]
+        files: Vec<IpcPath>,
+        /// The project's files as they were when it was sent; `None` when they weren't kept.
+        #[serde(default)]
+        checkpoint: Option<String>,
     },
     Agent {
         text: String,
@@ -570,6 +584,27 @@ pub struct AgentChange {
     pub kind: ide_vcs::ChangeKind,
     pub added: u32,
     pub removed: u32,
+}
+
+/// A file that changed since a message was sent, by whoever changed it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentRewindFile {
+    pub path: IpcPath,
+    pub rel_path: String,
+    /// What happened to it since: rewinding deletes an added file and brings a deleted one back.
+    pub kind: ide_vcs::ChangeKind,
+    /// A commit made since holds the change (a commit, a pull or a switched branch).
+    pub committed: bool,
+}
+
+/// The files rewinding to a message can put back.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentRewindFiles {
+    pub files: Vec<AgentRewindFile>,
+    /// How many more changed, but were too large to keep.
+    pub skipped: u32,
 }
 
 /// Streamed to the window that subscribed (`AgentManager::subscribe`).

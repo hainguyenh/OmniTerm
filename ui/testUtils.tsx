@@ -110,6 +110,8 @@ const defaults: Api = {
     info: async () => true,
     getState: async () => ({
       enabled: false,
+      alwaysAwake: false,
+      allowScreenSleep: true,
       mode: 'activeOnly',
       expiresAtMs: 0,
       activeSessionCount: 0,
@@ -117,19 +119,8 @@ const defaults: Api = {
       supported: true,
       error: null,
     }),
-    setState: async (payload: { enabled: boolean; mode: AlwaysAwakeMode; expiresAtMs: number }) => ({
-      enabled: payload.enabled,
-      mode: payload.mode,
-      expiresAtMs: payload.expiresAtMs,
-      activeSessionCount: 0,
-      keepingAwake: false,
-      supported: true,
-      error: null,
-    }),
-    disable: async () => ({
-      enabled: false,
-      mode: 'activeOnly',
-      expiresAtMs: 0,
+    setState: async (payload: AlwaysAwakeConfig) => ({
+      ...payload,
       activeSessionCount: 0,
       keepingAwake: false,
       supported: true,

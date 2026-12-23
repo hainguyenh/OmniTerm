@@ -9,11 +9,11 @@ tags: ["index", "search", "cancel"]
 source_paths: ["crates/ide-core/src/event.rs", "crates/ide-core/src/settings.rs", "crates/ide-host/src/index_scope.rs", "crates/ide-host/src/ops/nav.rs", "crates/ide-host/src/ops/project.rs", "crates/ide-host/src/ops/search.rs", "crates/ide-host/src/project.rs", "crates/ide-host/tests/index_exclusions.rs", "crates/ide-index/src/filter.rs", "crates/ide-index/src/lib.rs", "crates/ide-index/src/tests.rs", "crates/ide-index/src/worker.rs", "crates/ide-search/src/engine.rs", "crates/ide-search/src/files.rs", "crates/ide-search/src/ignored.rs", "crates/ide-search/src/lib.rs", "crates/ide-search/src/mask.rs", "crates/ide-search/src/references.rs", "src-tauri/src/ide/project_bridge.rs", "ui/ide/features/settings/components/Form.module.css", "ui/ide/features/settings/components/Form.tsx", "ui/ide/features/settings/components/SettingHelp.tsx", "ui/ide/features/settings/dialog/SettingsDialog.tsx", "ui/ide/features/settings/model/__tests__/indexSettings.test.ts", "ui/ide/features/settings/model/indexSchema.ts", "ui/ide/features/settings/model/schema.ts", "ui/ide/features/settings/pages/OptionsPage.tsx", "ui/ide/features/settings/pages/__tests__/indexing.test.tsx", "ui/ide/features/settings/pages/indexing.tsx", "ui/ide/features/settings/pages/spec.ts", "ui/ide/workbench/StatusBar.module.css", "ui/ide/workbench/StatusBar.tsx", "ui/ide/workbench/__tests__/stopScan.test.tsx", "ui/ide/workbench/tasks.ts", "ui/platform/indexScope.ts", "ui/workbench/__tests__/projectIndexing.test.ts", "ui/workbench/projectIndexing.ts"]
 related_specs: ["architecture.workspace-storage", "feature.commit-projects", "workflow.chat-paths"]
 last_doc_update_at: "2026-12-20T00:00:00Z"
-last_verified_at: "2026-12-20T00:00:00Z"
-last_verified_code_commit: "2239953"
-last_source_change_commit: "223995326391f93a0cba1768ba8b98c0609ffab9"
-last_source_change_at: "2026-12-17T12:16:50+07:00"
-source_fingerprint: "sha256:80a77ab1ca06d532da1806fbcf540ce59fd648ef8003cebaf14728b997989792"
+last_verified_at: "2026-12-22T21:28:44Z"
+last_verified_code_commit: "1a2194d"
+last_source_change_commit: "1a2194d8ff4c2767574484c9f2b07943ad50558f"
+last_source_change_at: "2026-12-20T01:49:53+07:00"
+source_fingerprint: "sha256:b195c50957f5584958a3612b1ee6c233acba860f618453b8f183e3e435420019"
 ---
 
 # Index exclusions and scan cancellation

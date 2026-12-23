@@ -1,6 +1,7 @@
 import { useCallback, useState, type ChangeEvent } from 'react'
 
 import { maybeEditorService } from '../../ide/workbench/contributions'
+import { tooltipAttrs } from '../../ide/ui/Tooltip'
 import {
   useProblemsStore,
   type FileGroupedProblems,
@@ -84,7 +85,7 @@ function ProblemRow({
       <span
         className="mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full text-[9px] font-bold text-white select-none"
         style={{ backgroundColor: iconColor }}
-        title={iconLabel}
+        {...tooltipAttrs(iconLabel, undefined, true)}
       >
         {problem.severity === 'error' ? '×' : problem.severity === 'warning' ? '!' : 'i'}
       </span>

@@ -6,7 +6,7 @@ import type { BlameLine } from "@/bindings";
 import { executeAction } from "@/platform/actions";
 import { tx } from "@/platform/i18n";
 import { call, commands } from "@/platform/ipc";
-import { showContextMenu } from "@/ui";
+import { setTooltip, showContextMenu } from "@/ui";
 import { notifications } from "@/workbench/contributions";
 import { closeBlamePopup, scheduleCloseBlamePopup, scheduleOpenBlamePopup } from "./BlamePopup";
 import { formatDate } from "./model";
@@ -79,7 +79,7 @@ class BlameMarker extends GutterMarker {
     const l = this.line;
     if (isUncommitted(l)) {
       el.textContent = "";
-      el.title = "Not committed yet";
+      setTooltip(el, "Not committed yet");
       return el;
     }
     const author = document.createElement("span");

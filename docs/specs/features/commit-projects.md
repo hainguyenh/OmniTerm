@@ -9,11 +9,11 @@ tags: ["git", "commit", "workspace"]
 source_paths: ["ui/ide/features/vcs/CommitProjectPicker.tsx", "ui/ide/features/vcs/CommitView.module.css", "ui/ide/features/vcs/CommitView.tsx", "ui/ide/features/vcs/ProjectRadioList.tsx", "ui/ide/features/vcs/__tests__/changeProjects.test.ts", "ui/ide/features/vcs/__tests__/commitProjectPicker.test.tsx", "ui/ide/features/vcs/changelists.ts", "ui/ide/features/vcs/changes.ts", "ui/ide/features/vcs/commitStore.ts"]
 related_specs: ["workflow.agent-start", "feature.indexing"]
 last_doc_update_at: "2026-12-20T00:00:00Z"
-last_verified_at: "2026-12-20T00:00:00Z"
-last_verified_code_commit: "2239953"
-last_source_change_commit: "223995326391f93a0cba1768ba8b98c0609ffab9"
-last_source_change_at: "2026-12-17T12:16:50+07:00"
-source_fingerprint: "sha256:34d8bfb77444e98734fb40428ab330f433890b546d2d3fcc834076135a367dd5"
+last_verified_at: "2026-12-22T21:28:44Z"
+last_verified_code_commit: "1a2194d"
+last_source_change_commit: "1a2194d8ff4c2767574484c9f2b07943ad50558f"
+last_source_change_at: "2026-12-20T01:49:53+07:00"
+source_fingerprint: "sha256:bf1689a4eb865d62bfcde67ec076d059f7b89a04427c4910e44cdb494cac1bad"
 ---
 
 # Git projects in the Commit panel

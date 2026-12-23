@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react'
 import { AlertCircle, Copy, Folder, Play, Plus, X } from 'lucide-react'
 
 import { AgentBadge } from './AgentBadge'
+import { Tooltip } from './Tooltip'
 
 interface UnexpectedSessionOverlayProps {
   /** Detected agent kind (`claude`) or display name; shown as its badge, named in the tooltip. */
@@ -83,26 +84,31 @@ export const UnexpectedSessionOverlay: React.FC<UnexpectedSessionOverlayProps> =
                 <Folder className="w-3 h-3" />
                 Folder:
               </span>
-              <span className="font-mono text-[11px] text-[var(--theme-fg)] truncate max-w-[240px]" title={cwd}>
-                {cwd}
-              </span>
+              <Tooltip content={cwd} placement="top">
+                <span className="font-mono text-[11px] text-[var(--theme-fg)] truncate max-w-[240px]">
+                  {cwd}
+                </span>
+              </Tooltip>
             </div>
           )}
 
           {resumeCommand && (
             <div className="pt-1 mt-1 border-t border-[var(--theme-border)]/40 flex items-center justify-between gap-2">
-              <span className="font-mono text-[11px] text-[var(--theme-fg)] truncate select-text" title={resumeCommand}>
-                {resumeCommand}
-              </span>
-              <button
-                type="button"
-                onClick={handleCopy}
-                className="flex-shrink-0 w-4 h-4 flex items-center justify-center text-[var(--theme-dim)] hover:text-[var(--theme-accent)]"
-                aria-label="Copy resume command"
-                title="Copy resume command"
-              >
-                <Copy className="w-3 h-3" />
-              </button>
+              <Tooltip content={resumeCommand} placement="top">
+                <span className="font-mono text-[11px] text-[var(--theme-fg)] truncate select-text">
+                  {resumeCommand}
+                </span>
+              </Tooltip>
+              <Tooltip content="Copy resume command" placement="top">
+                <button
+                  type="button"
+                  onClick={handleCopy}
+                  className="flex-shrink-0 w-4 h-4 flex items-center justify-center text-[var(--theme-dim)] hover:text-[var(--theme-accent)]"
+                  aria-label="Copy resume command"
+                >
+                  <Copy className="w-3 h-3" />
+                </button>
+              </Tooltip>
             </div>
           )}
 

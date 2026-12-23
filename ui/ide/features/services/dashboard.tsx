@@ -21,7 +21,7 @@ import type {
 } from "@/platform/ipc";
 import { call, commands, isTauri } from "@/platform/ipc";
 import { useTx, useTxTemplate } from "@/platform/i18n";
-import { Button, EmptyState, Icon, IconButton, Spinner, T } from "@/ui";
+import { Button, EmptyState, Icon, IconButton, Spinner, tooltipAttrs, T } from "@/ui";
 import { copySelectionOnKeyDown } from "@/ui/selectableText";
 import { notifications } from "@/workbench/contributions";
 import {
@@ -613,10 +613,10 @@ function KeyValueTable({ rows, emptyText }: { rows: ReadonlyArray<readonly [stri
     <div className={styles.kvTable} tabIndex={0} onKeyDown={copySelectionOnKeyDown}>
       {rows.map(([k, v]) => (
         <div key={k} className={styles.kvRow}>
-          <span className={styles.kvKey} title={k}>
+          <span className={styles.kvKey} {...tooltipAttrs(k, undefined, true)}>
             {k}
           </span>
-          <span className={styles.kvVal} title={v}>
+          <span className={styles.kvVal} {...tooltipAttrs(v, undefined, true)}>
             {v || "—"}
           </span>
         </div>
@@ -748,7 +748,7 @@ export function ContainerDashboard({
         </PropRow>
         <PropRow label={<T>Container ID</T>}>
           <span className={styles.inlineRow}>
-            <span className={styles.mono} title={container.id}>
+            <span className={styles.mono} {...tooltipAttrs(container.id, undefined, true)}>
               {shortId(container.id)}
             </span>
             <IconButton icon="copy" size="small" title="Copy Container ID" onClick={() => copyText(container.id)} />
@@ -890,7 +890,7 @@ export function ContainerDashboard({
                 key={p.label}
                 type="button"
                 className={clsx(styles.entityChip, styles.portChipLink)}
-                title="Open in Browser"
+                data-tooltip="Open in Browser"
                 onClick={() => void openExternalUrl(p.url!)}
               >
                 <span className={styles.mono}>{p.label}</span>
@@ -933,7 +933,7 @@ export function ContainerDashboard({
             return (
               <div key={`${m.destination}:${idx}`} className={styles.dataRow}>
                 <span className={styles.badgeMuted}>{m.type}</span>
-                <span className={styles.mono} title={m.source}>
+                <span className={styles.mono} {...tooltipAttrs(m.source, undefined, true)}>
                   {volumeObj ? (
                     <button
                       type="button"
@@ -951,7 +951,7 @@ export function ContainerDashboard({
                     m.name || m.source || "—"
                   )}
                 </span>
-                <span className={styles.mono} title={m.destination}>
+                <span className={styles.mono} {...tooltipAttrs(m.destination, undefined, true)}>
                   {m.destination}
                 </span>
                 <span className={styles.mono}>{m.rw ? m.mode || "rw" : "ro"}</span>
@@ -1177,7 +1177,7 @@ export function ImageDashboard({
         </PropRow>
         <PropRow label={<T>Image ID</T>}>
           <span className={styles.inlineRow}>
-            <span className={styles.mono} title={image.id}>
+            <span className={styles.mono} {...tooltipAttrs(image.id, undefined, true)}>
               {shortId(image.id)}
             </span>
             <IconButton icon="copy" size="small" title="Copy Image ID" onClick={() => copyText(shortId(image.id))} />
@@ -1326,7 +1326,7 @@ export function ImageLayersView({ conn, id }: { conn: string; id: string }) {
                   <td>
                     <span className={clsx(styles.statusBadge, styles.badgeMuted)}>{instruction}</span>
                   </td>
-                  <td className={styles.layerCmd} title={layer.createdBy}>
+                  <td className={styles.layerCmd} {...tooltipAttrs(layer.createdBy, undefined, true)}>
                     <code>{args || layer.createdBy}</code>
                   </td>
                   <td className={styles.layerSizeCell}>
@@ -1388,7 +1388,7 @@ export function VolumeDashboard({
         </PropRow>
         <PropRow label={<T>Mountpoint</T>} hidden={!volume.mountpoint}>
           <span className={styles.inlineRow}>
-            <span className={styles.mono} title={volume.mountpoint}>
+            <span className={styles.mono} {...tooltipAttrs(volume.mountpoint, undefined, true)}>
               {volume.mountpoint}
             </span>
             <IconButton icon="copy" size="small" title="Copy Path" onClick={() => copyText(volume.mountpoint)} />
@@ -1464,7 +1464,7 @@ export function NetworkDashboard({
         </PropRow>
         <PropRow label={<T>Network ID</T>}>
           <span className={styles.inlineRow}>
-            <span className={styles.mono} title={network.id}>
+            <span className={styles.mono} {...tooltipAttrs(network.id, undefined, true)}>
               {shortId(network.id)}
             </span>
             <IconButton icon="copy" size="small" title="Copy" onClick={() => copyText(network.id)} />

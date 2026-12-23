@@ -13,6 +13,8 @@ export interface HostPlugin {
   name: string;
   description: string;
   version: string;
+  /** Icon name; the generic plugin icon when absent. */
+  icon?: string;
   enabled: boolean;
   /** Ships with the app (cannot be uninstalled), as opposed to installed by the user. */
   builtin: boolean;

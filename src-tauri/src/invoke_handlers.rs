@@ -39,6 +39,15 @@ pub(crate) fn local_invoke_handler<R: tauri::Runtime>(
         terminal_window::reattach_terminal,
         terminal_window::focus_terminal_window,
         terminal_window::release_terminal_window,
+        // Names given to terminals
+        session_names::session_names,
+        session_names::session_rename,
+        // Agents running outside OmniTerm
+        external_agents::commands::outside_agents_list,
+        external_agents::commands::outside_agent_attach,
+        external_agents::commands::outside_agent_input,
+        external_agents::commands::outside_agent_detach,
+        external_agents::commands::outside_agent_transcript,
         // Settings
         settings::get_settings,
         settings::save_settings,
@@ -130,7 +139,6 @@ pub(crate) fn local_invoke_handler<R: tauri::Runtime>(
         omni_plugin_set_enabled,
         always_awake::get_state,
         always_awake::set_state,
-        always_awake::disable,
         always_awake::always_awake_info,
         agent_quota::usage_commands::agent_quota_info,
         agent_quota::usage_commands::agent_quota_fetch_usage,
@@ -183,6 +191,10 @@ pub(crate) fn local_invoke_handler<R: tauri::Runtime>(
         attachments::list_attachments,
         attachments::clear_attachments,
         attachments::move_attachments,
+        // Web Access (main window only; a browser cannot reach these)
+        web_access::commands::web_access_status,
+        web_access::commands::web_access_save,
+        web_access::commands::web_access_sign_out_all,
         // Git
     ]
 }

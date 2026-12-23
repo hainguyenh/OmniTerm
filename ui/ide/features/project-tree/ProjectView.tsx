@@ -46,6 +46,7 @@ import {
   themedFolderIconName,
   showContextMenu,
   SymbolBadge,
+  tooltipAttrs,
   type DragSession,
   type TreeHandle,
   type TreeRowState,
@@ -322,7 +323,7 @@ const Row = memo(function Row({
       data-project-path={node.placeholder ? undefined : node.path}
       data-project-key={node.key}
       data-dir={node.dir || undefined}
-      title={deco.tooltip ?? hint ?? undefined}
+      {...tooltipAttrs(deco.tooltip ?? hint ?? undefined, undefined, true)}
       onClick={(e) => onClick(node, e)}
       onDoubleClick={(e) => onDoubleClick(node, e)}
       onPointerDown={(e) => onPointerDown(node, e)}
@@ -389,7 +390,7 @@ function RootActions({ managed, name }: { managed: ManagedRoot; name: string }) 
         className={styles.rootAction}
         data-pinned={managed.isDefault || undefined}
         data-testid={managed.isDefault ? "project-root-default" : "project-root-set-default"}
-        title={managed.isDefault ? "Default project: click to unset" : "Set as Default Project"}
+        {...tooltipAttrs(managed.isDefault ? "Default project: click to unset" : "Set as Default Project")}
         aria-label={managed.isDefault ? `Unset ${name} as default project` : `Set ${name} as default project`}
         aria-pressed={managed.isDefault}
         onPointerDown={stop}
@@ -404,7 +405,7 @@ function RootActions({ managed, name }: { managed: ManagedRoot; name: string }) 
       <button
         type="button"
         className={styles.rootAction}
-        title="Open Terminal Here"
+        data-tooltip="Open Terminal Here"
         aria-label={`Open terminal in ${name}`}
         onPointerDown={stop}
         onDoubleClick={stop}
@@ -442,7 +443,7 @@ function DecorationSuffix({ segments, color }: DecorationSuffixProps) {
             className={styles.suffixSegment}
             role={s.label ? "img" : undefined}
             aria-label={s.label}
-            title={s.label}
+            {...tooltipAttrs(s.label, undefined, true)}
           >
             {text}
             {s.icon && <Icon name={s.icon} size={12} />}

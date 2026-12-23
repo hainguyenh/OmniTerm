@@ -68,6 +68,9 @@
 .textarea::placeholder {
   color: var(--fg-faint);
 }
+.suggestion {
+  color: var(--fg-faint);
+}
 /* The textarea's own glyphs are transparent so the underlay above shows the tags; the
    selection would then paint an empty highlight. Paint the selected glyphs here instead —
    the opaque selection background covers the underlay underneath. */
@@ -98,11 +101,12 @@
   gap: 4px;
   margin-left: auto;
 }
-/* Attach/reference buttons share the send button's 24px footprint and chrome. */
-/* Plain toolbar icons, framed only on hover like the rest of the IDE's toolbars. */
+/* The attach and reference buttons match the send button beside them: same box, same frame. */
 .composerButton {
   width: var(--h-control);
   height: var(--h-control);
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 1px var(--border-button);
 }
 .spacer {
   flex: 1;
@@ -474,4 +478,40 @@
 }
 .items + .searchHint {
   border-top: 1px solid var(--border);
+}
+
+/* A phone browser: every control on one row under the prompt, with only Send framed. Pickers that
+   do not fit beside the buttons (a new task has the agent and profile too) take a row of their own. */
+:global([data-layout="phone"]) .bar {
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px 6px 6px;
+}
+:global([data-layout="phone"]) .toolbar {
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+:global([data-layout="phone"]) .toolbar > * {
+  flex-shrink: 0;
+  max-width: 100%;
+}
+:global([data-layout="phone"]) .toolbar .settingsMenu {
+  margin-left: 0;
+}
+:global([data-layout="phone"]) .actions {
+  gap: 2px;
+  margin-left: auto;
+}
+:global([data-layout="phone"]) .actions .composerButton {
+  box-shadow: none;
+}
+:global([data-layout="phone"]) .textarea {
+  min-height: 0;
+}
+/* web.css raises the prompt's text to 16px under a finger: the painted text must match it. */
+@media (pointer: coarse) {
+  :global([data-layout]) .underlay {
+    font-size: 16px;
+  }
 }

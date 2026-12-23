@@ -10,6 +10,7 @@ import { ToolWindowLayout } from '../ide/workbench/toolwindows/ToolWindows'
 import styles from '../ide/workbench/Workbench.module.css'
 import { useProject } from '../ide/platform/project'
 import { ProgressBar } from '../ide/ui'
+import { tooltipAttrs } from '../ide/ui/Tooltip'
 import { appLogo as projectMark } from '../assets/appLogo'
 import { useSelectedWorkspace } from '../platform/workspaceStore'
 
@@ -39,7 +40,7 @@ function WorkspaceOpening({ path }: { path: string }) {
         </div>
         <ProgressBar className={styles.openingProgress} aria-label={label} />
         <div className={styles.openingTitle}>{label}</div>
-        <div className={styles.openingPath} title={path}>
+        <div className={styles.openingPath} {...tooltipAttrs(path, undefined, true)}>
           {path}
         </div>
       </div>

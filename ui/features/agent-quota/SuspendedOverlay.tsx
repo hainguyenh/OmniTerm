@@ -5,6 +5,7 @@ import { AGENT_LABELS, WINDOW_LABELS } from './quotaConfig'
 import { formatCountdown } from './quotaPolicy'
 import { configFor, setReviewSession, useQuota, useQuotaNow } from './quotaStore'
 import { FROZEN_OVERLAY_EVENT } from './frozenOverlayEvents'
+import { Tooltip } from '../../components/Tooltip'
 
 /** Covers a terminal whose agent the guard froze, while allowing the user to inspect the frozen output. */
 export function SuspendedOverlay({ sessionId }: { sessionId: string }) {
@@ -44,15 +45,16 @@ export function SuspendedOverlay({ sessionId }: { sessionId: string }) {
   return (
     <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/55 backdrop-blur-[2px]" data-testid="aq-suspended">
       <div role="alert" aria-live="polite" className="relative max-w-sm mx-4 p-4 rounded-2xl border border-theme-warning bg-theme-popup shadow-2xl text-xs text-theme-fg flex flex-col gap-2">
-        <button
-          type="button"
-          onClick={() => setHidden(true)}
-          className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded text-theme-dim hover:bg-theme-bg hover:text-theme-fg"
-          aria-label="Hide freeze overlay"
-          title="Hide overlay without resuming the process"
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
+        <Tooltip content="Hide overlay without resuming the process" placement="left">
+          <button
+            type="button"
+            onClick={() => setHidden(true)}
+            className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded text-theme-dim hover:bg-theme-bg hover:text-theme-fg"
+            aria-label="Hide freeze overlay"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
         <div className="flex items-center gap-2 pr-6 text-sm font-semibold text-theme-warning">
           {stopped ? <ShieldAlert className="w-4 h-4" /> : <Snowflake className="w-4 h-4" />}
           {stopped ? 'Process stopped' : 'Process frozen'}

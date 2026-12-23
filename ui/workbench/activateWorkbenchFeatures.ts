@@ -105,6 +105,8 @@ export const DEFERRED_WORKBENCH_STEPS: ReadonlyArray<readonly [string, LoadActiv
   ['updater', () => import('./updater/registerUpdaterWorkbench').then((m) => m.registerUpdaterWorkbench)],
   ['agent-quota', () => import('./quota/registerQuotaWorkbench').then((m) => m.registerQuotaWorkbench)],
   ['always-awake', () => import('./awake/registerAwakeStripe').then((m) => m.registerAwakeStripe)],
+  ['outside-agents', () => import('../features/outside-agents/registerOutsideAgents').then((m) => m.registerOutsideAgents)],
+  ['web-access', () => import('./web-access/registerWebAccess').then((m) => m.registerWebAccess)],
   ['todo', () => import('../ide/features/todo').then((m) => m.activate)],
   ['scratch', () => import('../ide/features/scratch').then((m) => m.activate)],
   ['libraries', () => import('../ide/features/libraries').then((m) => m.activate)],

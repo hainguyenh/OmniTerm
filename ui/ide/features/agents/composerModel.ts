@@ -24,6 +24,8 @@ export interface ComposerDraft {
   text: string;
   files: FileRef[];
   images: AgentImage[];
+  /** The task's suggested message that Escape dismissed; forgotten when the task drops it. */
+  dismissedSuggestion?: string;
 }
 
 export const emptyDraft = (): ComposerDraft => ({ text: "", files: [], images: [] });

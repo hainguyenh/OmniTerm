@@ -2,12 +2,14 @@ import React, { useMemo, useState } from 'react'
 import { Plus } from 'lucide-react'
 import type { Connection, Workspace } from '../domain'
 
+import { RunningElsewhere } from '../features/outside-agents/RunningElsewhere'
 import { useStoredSessions, type StoredAgentSession } from '../utils/agentSessionStorage'
 import { useAllPanePresence } from '../utils/agentPresenceStore'
 import type { QuickStartProject } from '../utils/sessionQuickStart'
 import { buildSessionsTree, storedSessionCount, type SessionsFilter, type SessionsTreeInput, type SessionsTreeTab } from '../utils/sessionsTree'
 import { scopedWorkspaceId, selectedWorkspaceId, useWorkspaceStore } from '../platform/workspaceStore'
 import { FOCUSED_TERMINAL_HINT, toggleQuickStart } from '../workbench/sessions/focusedTerminal'
+import { useSessionsChats } from '../workbench/sessions/useSessionsChats'
 import BookmarksPanel, { type BookmarksPanelProps } from './BookmarksPanel'
 import { SessionSectionView } from './SessionsTreeView'
 import { SessionsQuickStart } from './SessionsQuickStart'
@@ -42,7 +44,7 @@ export interface SessionsPanelChrome {
   toggleGroup: (groupKey: string) => void
 }
 
-/** Tool window listing every open terminal and agent of the workspace, grouped by project. */
+/** Tool window listing every open terminal, agent and chat of the workspace, grouped by project. */
 const SessionsPanel: React.FC<SessionsPanelProps> = ({
   tabs, workspaces, connById, isEditor, sessionCwds, activeTabId, onShowTab, onStart, onResume, bookmarks, chrome,
 }) => {
@@ -59,14 +61,15 @@ const SessionsPanel: React.FC<SessionsPanelProps> = ({
     : (key: string) => setOwnCollapsed(previous => ({ ...previous, [key]: !(previous[key] ?? false) }))
   const presence = useAllPanePresence()
   const stored = useStoredSessions()
+  const chats = useSessionsChats(presence, tabs)
   const scopeWorkspaceId = useWorkspaceStore(scopedWorkspaceId)
   const currentWorkspaceId = useWorkspaceStore((state) => selectedWorkspaceId(state.selection))
   const treeInput = useMemo((): Omit<SessionsTreeInput, 'filter'> => ({
-    tabs, workspaces, connById, isEditor, stored, scopeWorkspaceId,
+    tabs, workspaces, connById, isEditor, stored, chats, scopeWorkspaceId,
     // An agent pane belongs to the folder it was started in, even after the shell moved elsewhere.
     cwdOf: (id) => presence[id]?.launchCwd ?? sessionCwds[id],
     agentOf: (id) => presence[id]?.agent,
-  }), [tabs, workspaces, connById, isEditor, stored, scopeWorkspaceId, sessionCwds, presence])
+  }), [tabs, workspaces, connById, isEditor, stored, chats, scopeWorkspaceId, sessionCwds, presence])
   const sections = useMemo(() => buildSessionsTree({ ...treeInput, filter }), [treeInput, filter])
   const resumable = useMemo(() => storedSessionCount(buildSessionsTree({ ...treeInput, filter: 'resume' })), [treeInput])
   const filters: ReadonlyArray<{ id: SessionsFilter | 'bookmarks'; label: string }> = [
@@ -144,6 +147,7 @@ const SessionsPanel: React.FC<SessionsPanelProps> = ({
             toggleGroup={toggleGroup}
           />
         ))}
+        {(filter === 'all' || filter === 'agents') && <RunningElsewhere />}
       </div>
     </div>
   )

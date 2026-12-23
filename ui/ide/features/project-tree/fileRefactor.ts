@@ -14,6 +14,7 @@ import { isSameOrInside, nameOf, parentOf } from "./paths";
 import { previewFileRefactoring } from "./RefactoringPreview";
 import { useProjectTree } from "./store";
 import { tx } from "@/platform/i18n";
+import { webSupports } from "../../../web/webMode";
 
 export interface FileRefactorOptions {
   /** Update references through the language servers. */
@@ -107,7 +108,8 @@ let memoryBackend: FileRefactorBackend | null = null;
 
 export function refactorBackend(): FileRefactorBackend {
   if (backendOverride) return backendOverride;
-  if (isTauri()) return tauriRefactorBackend;
+  // A browser that may not refactor still renames and moves, through the plain file commands.
+  if (isTauri() && webSupports("refactor_move_files")) return tauriRefactorBackend;
   return (memoryBackend ??= memoryRefactorBackend());
 }
 

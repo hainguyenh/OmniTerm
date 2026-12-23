@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { Cpu, MemoryStick, HardDrive, Clock, Signal, SignalHigh, SignalLow, SignalMedium } from 'lucide-react'
 import { SessionStatus } from './MainLayout'
+import { Tooltip } from './Tooltip'
 
 // ── Session metrics footer chips ────────────────────────────────────────────────
 // Small pills shown in the footer for the focused session: latency (SSH + RDP),
@@ -17,15 +18,16 @@ interface MetricChipProps {
 }
 
 const MetricChip: React.FC<MetricChipProps> = ({ icon, value, colorClass, title, compact }) => (
-  <span
-    className={`inline-flex items-center rounded-full flex-shrink-0 bg-theme-bg font-medium ${
-      compact ? 'gap-0.5 px-1.5 py-0.5 text-[11px]' : 'gap-1 px-2 py-0.5 text-xs'
-    } ${colorClass}`}
-    title={title}
-  >
-    {icon}
-    {value}
-  </span>
+  <Tooltip content={title} placement="top">
+    <span
+      className={`inline-flex items-center rounded-full flex-shrink-0 bg-theme-bg font-medium ${
+        compact ? 'gap-0.5 px-1.5 py-0.5 text-[11px]' : 'gap-1 px-2 py-0.5 text-xs'
+      } ${colorClass}`}
+    >
+      {icon}
+      {value}
+    </span>
+  </Tooltip>
 )
 
 /** Uptime pill with its own 1s ticker so the parent doesn't re-render every second. */

@@ -5,7 +5,7 @@
 //! Agent tool use that launched them: their messages carry it as `parent_tool_use_id`.
 
 use super::tools;
-use crate::{BACKGROUND_TASKS_UPDATE, LIMITS_UPDATE, RETRY_UPDATE};
+use crate::{BACKGROUND_TASKS_UPDATE, LIMITS_UPDATE, RETRY_UPDATE, SUGGESTION_UPDATE};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -153,8 +153,21 @@ impl Translator {
             Some("assistant") => self.on_assistant(msg),
             Some("user") => self.on_user(msg, false),
             Some("system") => self.on_system(msg),
+            Some("prompt_suggestion") => self.on_suggestion(msg),
             _ => Vec::new(),
         }
+    }
+
+    /// The CLI's guess at the next prompt, sent after a turn's `result`. It is not agent
+    /// output: it starts no turn and changes no status.
+    fn on_suggestion(&self, msg: &Value) -> Vec<Update> {
+        let text = msg.get("suggestion").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty());
+        text.map(|text| Update {
+            session: self.root.clone(),
+            update: json!({ "sessionUpdate": SUGGESTION_UPDATE, "suggestion": text }),
+        })
+        .into_iter()
+        .collect()
     }
 
     /// A user message of replayed history: the prompts too.

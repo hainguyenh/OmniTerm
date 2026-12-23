@@ -20,6 +20,7 @@ import {
   SearchField,
   firstSelectable,
   type MenuItem,
+  tooltipAttrs,
   T,
 } from "@/ui";
 import type { PopupAnchor } from "@/ui/Popup";
@@ -897,7 +898,7 @@ function MultiRepoPanel({ onClose, actions: popupActions }: { onClose: () => voi
           sectionHeightOf={(r) => (r.type === "section" && !r.label ? SEPARATOR_HEIGHT : undefined)}
           renderSection={(r) =>
             r.type === "notice" ? (
-              <span className={styles.notice} title={r.detail} role="status">
+              <span className={styles.notice} {...tooltipAttrs(r.detail, undefined, true)} role="status">
                 <Icon name="warning" size={14} />
                 <span className={styles.noticeLabel}>{r.label}</span>
                 <span className={styles.noticeDetail}>{r.detail}</span>
@@ -1024,7 +1025,7 @@ function BranchRowView({ row }: { row: BranchRow | Extract<RepoRow, { type: "act
         data-row-key={row.key}
         data-testid="branch-worktree"
         style={indent}
-        title={row.worktree.path}
+        {...tooltipAttrs(row.worktree.path, undefined, true)}
       >
         <Icon name="worktree" size={14} className={styles.rowIcon} />
         <HighlightedText

@@ -6,6 +6,7 @@ import { IconButton } from "@/ui";
 import { notifications } from "@/workbench/contributions";
 import { openTerminalHere } from "../../../platform/terminalFolder";
 import { canOpenChatTerminal, resolveChatTerminalFolder, type ChatTerminalTarget } from "./chatTerminalFolder";
+import { webSupports } from "../../../web/webMode";
 
 /** The draft's selected project or the running chat's own checkout, never the globally active tab. */
 export function ChatFolderActions({ target }: { target: ChatTerminalTarget }) {
@@ -42,6 +43,8 @@ export function ChatFolderActions({ target }: { target: ChatTerminalTarget }) {
       userInitiated: true,
     });
   };
+  // A browser starts terminals from its Sessions screen; the desktop's shell is not there.
+  if (!webSupports("start_local_session")) return null;
   return (
     <IconButton
       icon="terminal"

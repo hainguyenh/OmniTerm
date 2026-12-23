@@ -16,6 +16,7 @@ import { sessionInput } from '../sessions/sessionInput'
 import { showSessionTab } from '../sessions/sessionTabActions'
 import { SessionTabStatus } from '../sessions/SessionTabStatus'
 import { focusSessionTerminal } from '../sessions/sessionTerminalFocus'
+import { useSessionNames } from '../sessions/sessionNames'
 import { agentProfileOf, sessionTabTitle } from '../sessions/sessionTabTitle'
 import { claimSurface, releaseSurface, setSurfaceShown } from '../sessions/surfaceRegistry'
 
@@ -115,10 +116,11 @@ export function TerminalDockTabs() {
   const docked = useTerminalDock((state) => state.docked)
   const active = useShownDocked()
   const sessions = useSessionBridge((state) => state.sessions)
+  const names = useSessionNames((state) => state.names)
   const items: TabItem[] = docked.flatMap((id) => {
     const session = sessions.find((item) => item.id === id)
     if (!session) return []
-    const title = sessionTabTitle(session, agentProfileOf(id))
+    const title = names[id] ?? sessionTabTitle(session, agentProfileOf(id))
     return [{
       id,
       label: title,

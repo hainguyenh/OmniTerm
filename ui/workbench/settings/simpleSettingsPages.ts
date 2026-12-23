@@ -1,3 +1,4 @@
+import { WEB_ACCESS_PAGE_ID } from '../../features/web-access/webAccessAPI'
 import { setSimplePages } from '../../ide/features/settings/model/simpleView'
 
 import { agentSettingsPage, OMNITERM_SETTINGS_PAGES as IDS } from './settingsPageIds'
@@ -26,6 +27,7 @@ const SIMPLE_PAGES: ReadonlySet<string> = new Set([
   'agents.list',
   IDS.agentSessions,
   IDS.agentQuota,
+  WEB_ACCESS_PAGE_ID,
   'vcs.git',
   IDS.gitUtilities,
   'languages.enabled',

@@ -3,7 +3,7 @@ import { useCallback, useMemo, useState } from "react";
 import type { DuplicateGroup, Fragment } from "@/platform/ipc";
 import { basename } from "@/platform/project";
 import { editorService } from "@/workbench/contributions";
-import { EmptyState, Icon, IconButton, Spinner, Tree, fileIconName } from "@/ui";
+import { EmptyState, Icon, IconButton, Spinner, Tree, fileIconName, tooltipAttrs } from "@/ui";
 import { cancelDuplicates, fragmentLines, rerunDuplicates, useDuplicates } from "./duplicates";
 import styles from "./Analysis.module.css";
 import { tx } from "@/platform/i18n";
@@ -39,7 +39,7 @@ function FragmentPane({ fragment }: { fragment: Fragment }) {
         type="button"
         className={styles.fragmentHeader}
         onClick={() => openFragment(fragment)}
-        title={tx("Open in editor")}
+        {...tooltipAttrs(tx("Open in editor"), undefined, true)}
       >
         <Icon name={fileIconName(basename(fragment.path), fragment.path)} size={16} className={styles.fileIcon} />
         <span className={styles.strong}>{basename(fragment.path)}</span>

@@ -11,7 +11,7 @@ import { call, commands, isTauri, type InlayHint } from "@/platform/ipc";
 import { executeAction } from "@/platform/actions";
 import { isNavigationGesture, navigationModifierHeld, onNavigationModifier } from "@/platform/navigationModifier";
 import { maybeEditorService } from "@/workbench/contributions";
-import { showContextMenu, type MenuItem } from "@/ui";
+import { showContextMenu, setTooltip, type MenuItem } from "@/ui";
 import { useProject } from "@/platform/project";
 import { editorPrefs } from "@/platform/editorSettings";
 import { debounce, docOf, isUnavailable, lspRequest } from "./lsp";
@@ -75,7 +75,7 @@ class InlayWidget extends WidgetType {
       for (const part of parts) {
         const span = document.createElement("span");
         span.textContent = part.value;
-        if (part.tooltip) span.title = part.tooltip;
+        if (part.tooltip) setTooltip(span, part.tooltip, true);
         if (part.location) {
           span.className = "cm-lsp-inlay-part";
           const loc = part.location;
@@ -109,7 +109,7 @@ class InlayWidget extends WidgetType {
         void gotoTargets(view, "typeDefinition", offset);
       });
     }
-    if (this.hint.tooltip) el.title = this.hint.tooltip;
+    if (this.hint.tooltip) setTooltip(el, this.hint.tooltip, true);
     el.setAttribute("aria-hidden", "true");
     el.addEventListener("contextmenu", (e) => {
       e.preventDefault();

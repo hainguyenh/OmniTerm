@@ -2,7 +2,7 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import type { Commit } from "@/bindings";
 import { call, commands, nextRequestId } from "@/platform/ipc";
 import { tx } from "@/platform/i18n";
-import { Dialog, List, SearchField, Spinner, T, listNavigate } from "@/ui";
+import { Dialog, List, SearchField, Spinner, T, listNavigate, tooltipAttrs } from "@/ui";
 import { openDialog } from "./dialogs";
 import { annotateAtRevision } from "./annotateRevision";
 import { openVcsDiff } from "./diffInput";
@@ -158,7 +158,7 @@ function FileRevisionChooser({
             empty={<T>No commits</T>}
             className={styles.list}
             renderItem={(c) => (
-              <span className={styles.row} title={`${c.shortId} ${formatTime(c.timeMs)} ${c.author} ${c.summary}`}>
+              <span className={styles.row} {...tooltipAttrs(`${c.shortId} ${formatTime(c.timeMs)} ${c.author} ${c.summary}`, undefined, true)}>
                 <span className={styles.hash}>{c.shortId}</span>
                 <span className={styles.date}>{formatTime(c.timeMs)}</span>
                 <span className={styles.author}>{c.author}</span>

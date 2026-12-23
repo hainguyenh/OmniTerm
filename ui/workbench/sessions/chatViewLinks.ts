@@ -71,6 +71,11 @@ export function setChatViewLink(tabId: string, link: ChatViewLink): void {
   save({ ...links, [tabId]: link })
 }
 
+/** Every pane's link; the same object until one changes, for `useSyncExternalStore`. */
+export function chatViewLinksSnapshot(): Readonly<Record<string, ChatViewLink>> {
+  return links
+}
+
 /** The pane showing the chat of task `taskId`, if one does. */
 export function paneShowingTask(taskId: string): string | undefined {
   return Object.entries(links).find(([, link]) => link.taskId === taskId && link.showing === 'chat')?.[0]

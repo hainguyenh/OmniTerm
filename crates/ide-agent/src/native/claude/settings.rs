@@ -3,6 +3,7 @@
 
 use crate::AgentConfigChoice;
 use serde_json::{Value, json};
+use std::path::Path;
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct Model {
@@ -34,6 +35,35 @@ pub(super) const MODEL: &str = "model";
 pub(super) const MODE: &str = "mode";
 pub(super) const EFFORT: &str = "effort";
 pub(crate) const ULTRACODE: &str = "claude_ultracode";
+
+const SUGGESTION_ENV: &str = "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION";
+
+/// Whether the user turned Claude Code's prompt suggestions off for a session in `cwd` of the
+/// profile in `config_dir`: then none are asked for, as each costs a request. As in Claude
+/// Code the variable wins over `promptSuggestionEnabled`, and a settings `env` entry over the
+/// launch environment; the project's local settings win over its shared ones, and those over
+/// the profile's. Managed settings are not read.
+pub(super) fn suggestions_turned_off(env: &[(String, String)], config_dir: Option<&Path>, cwd: &Path) -> bool {
+    let layers: Vec<Value> = [
+        Some(cwd.join(".claude/settings.local.json")),
+        Some(cwd.join(".claude/settings.json")),
+        config_dir.map(|dir| dir.join("settings.json")),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|path| serde_json::from_slice(&std::fs::read(path).ok()?).ok())
+    .collect();
+    let variable = layers
+        .iter()
+        .find_map(|settings| settings["env"][SUGGESTION_ENV].as_str().map(str::to_owned))
+        .or_else(|| env.iter().rev().find(|(k, _)| k == SUGGESTION_ENV).map(|(_, v)| v.clone()))
+        .or_else(|| ide_core::process::host_var_os(SUGGESTION_ENV)?.into_string().ok());
+    match variable.map(|v| v.to_ascii_lowercase()).as_deref() {
+        Some("0" | "false" | "no" | "off") => true,
+        Some("1" | "true" | "yes" | "on") => false,
+        _ => layers.iter().find_map(|settings| settings["promptSuggestionEnabled"].as_bool()) == Some(false),
+    }
+}
 
 pub(super) fn cli_at_least(init: &Value, minimum: (u32, u32, u32)) -> bool {
     init["claude_code_version"].as_str().is_some_and(|version| {

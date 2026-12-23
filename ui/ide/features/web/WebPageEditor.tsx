@@ -3,7 +3,7 @@
  * bar, Reload and Open in System Default Browser. The page reloads when files are saved.
  */
 import type { EditorInput } from "@/workbench/contributions";
-import { IconButton } from "@/ui";
+import { IconButton, tooltipAttrs } from "@/ui";
 import { openInBrowser, webTabPath } from "./browsers";
 import { PageFrame } from "./PageFrame";
 import { useServedPage } from "./useServedPage";
@@ -17,7 +17,7 @@ export function WebPageEditor({ input }: { input: EditorInput }) {
     <div className={styles.page}>
       <div className={styles.pageBar} role="toolbar" aria-label={tx("Page")}>
         <IconButton icon="refresh" size="small" iconSize={16} title="Reload" onClick={page.reload} />
-        <span className={styles.address} title={page.url ?? path}>
+        <span className={styles.address} {...tooltipAttrs(page.url ?? path, undefined, true)}>
           {page.url ?? path}
         </span>
         <IconButton

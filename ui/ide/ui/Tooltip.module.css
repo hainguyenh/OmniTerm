@@ -21,9 +21,14 @@
   opacity: 1;
   transition: opacity var(--dur-fast) var(--ease);
 }
-/* Long paths wrap inside the bubble; the shortcut stays on one line. */
+/* Long paths wrap inside the bubble, up to 20 lines; the shortcut stays on one line. */
 .text {
+  display: -webkit-box;
   min-width: 0;
+  overflow: hidden;
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 20;
   overflow-wrap: anywhere;
 }
 .shortcut {

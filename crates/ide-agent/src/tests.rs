@@ -3,6 +3,9 @@
 use super::*;
 use tokio::io::duplex;
 
+#[path = "sharing_tests.rs"]
+mod sharing;
+
 #[test]
 fn permission_uses_its_own_command_payload() {
     let command = "python3 -c 'import pathlib\npathlib.Path(\"a.txt\").touch()'";
@@ -48,6 +51,10 @@ pub(crate) struct FakeAgent {
     /// Config options `session/new` reports after the model one (per-model efforts, say).
     extra_options: Mutex<Vec<Value>>,
     model_options: Mutex<HashMap<String, Vec<Value>>>,
+    /// What the agent reports of its own work (`UNPROMPTED_UPDATE`) while it loads a session.
+    works_on_load: Mutex<Vec<bool>>,
+    /// The connection closes while the session loads.
+    exits_on_load: AtomicBool,
 }
 
 impl FakeAgent {
@@ -184,6 +191,14 @@ impl Handler for FakeAgent {
             }
             "session/load" => {
                 self.say(&session, "replayed history");
+                for working in self.works_on_load.lock().iter() {
+                    self.update(&session, json!({"sessionUpdate": UNPROMPTED_UPDATE, "working": working}));
+                }
+                if self.exits_on_load.load(Ordering::Acquire) {
+                    // After the reports above were delivered.
+                    std::thread::sleep(Duration::from_millis(100));
+                    self.latest().kill();
+                }
                 Ok(json!({}))
             }
             "authenticate" if self.authenticate_method.is_some() => {
@@ -415,9 +430,11 @@ async fn saved_conversation_reads_do_not_start_or_load_the_agent() {
         .await
         .unwrap();
     wait_for(&mgr, &task.id, AgentStatus::NeedsInput).await;
+    assert_eq!(mgr.working_count(), 1, "a turn that waits for an answer is still work");
     mgr.shutdown();
     let restored_agent = Arc::new(FakeAgent::default());
     let restored = manager(tmp.path(), restored_agent.clone());
+    assert_eq!(restored.working_count(), 0, "nothing runs after a restart");
     assert!(!restored.entries(&task.id, None).unwrap().is_empty());
     assert!(restored_agent.calls.lock().is_empty());
     assert!(restored.entries("missing-task", None).is_err());
@@ -930,7 +947,7 @@ async fn a_task_runs_asks_for_permission_and_survives_a_restart() {
     let mgr = manager(tmp.path(), agent.clone());
     let events = Arc::new(Mutex::new(Vec::<AgentEvent>::new()));
     let sink = events.clone();
-    mgr.subscribe(Arc::new(move |e| sink.lock().push(e)));
+    mgr.subscribe("main", Arc::new(move |e| sink.lock().push(e)));
 
     let task = mgr
         .create(NewAgentTask {
@@ -1368,7 +1385,7 @@ async fn cancelling_resolves_the_open_permission_and_delete_forgets_the_task() {
     let mgr = manager(tmp.path(), Arc::new(FakeAgent::default()));
     let events = Arc::new(Mutex::new(Vec::<AgentEvent>::new()));
     let sink = events.clone();
-    mgr.subscribe(Arc::new(move |e| sink.lock().push(e)));
+    mgr.subscribe("main", Arc::new(move |e| sink.lock().push(e)));
     let task = mgr
         .create(NewAgentTask {
             project_root: None,
@@ -1554,7 +1571,7 @@ async fn forks_rollbacks_and_steering() {
     }
 
     // Undoing the last turn hands its message back.
-    let undone = mgr.rollback(&task.id, 1).await.unwrap().unwrap();
+    let undone = mgr.rollback(&task.id, 1, None).await.unwrap().unwrap();
     assert_eq!(undone.text, "again");
     assert_eq!(turn_starts(&mgr.entries(&task.id, None).unwrap()).len(), 1);
     assert!(agent.calls.lock().iter().any(|c| c == "_omniterm/rollback 1"));
@@ -1581,7 +1598,7 @@ async fn forks_rollbacks_and_steering() {
     }
     handle.state.lock().conversation.main.entries.insert(0, AgentEntry::Agent { text: "Welcome".into() });
     let rewinds = agent.calls.lock().iter().filter(|c| c.starts_with("_omniterm/rollback")).count();
-    let first = mgr.rollback(&task.id, 0).await.unwrap().unwrap();
+    let first = mgr.rollback(&task.id, 0, None).await.unwrap().unwrap();
     assert_eq!(first.text, "again");
     assert!(mgr.entries(&task.id, None).unwrap().is_empty());
     assert!(mgr.task(&task.id).unwrap().state.lock().session_id.is_none());
@@ -2218,6 +2235,11 @@ async fn task_project_root_controls_local_and_worktree_repositories() {
         wait_for(&mgr, &task.id, AgentStatus::Ready).await;
         assert_eq!(task.project_root, Some(IpcPath(member.clone())));
         assert_eq!(task.base.as_deref(), Some("member-main"));
+        let worktrees: Vec<PathBuf> = match isolation {
+            Isolation::Worktree => vec![dunce::canonicalize(&task.cwd.0).unwrap()],
+            Isolation::Local => Vec::new(),
+        };
+        assert_eq!(mgr.worktree_folders(), worktrees);
         if isolation == Isolation::Local {
             assert_eq!(task.cwd.0, member);
         } else {
@@ -2300,7 +2322,7 @@ async fn reload_providers_updates_registry_install_clears_stale_probes_and_notif
 
     let events = Arc::new(Mutex::new(Vec::new()));
     let events_sink = events.clone();
-    mgr.subscribe(Arc::new(move |ev| events_sink.lock().push(ev)));
+    mgr.subscribe("main", Arc::new(move |ev| events_sink.lock().push(ev)));
 
     let toml = format!(
         "name = \"GitHub Copilot\"\ncommand = {:?}\nargs = [\"--acp\", \"--stdio\"]\n",
@@ -2330,7 +2352,7 @@ async fn remembered_config_changes_notify_subscribers_once() {
     let mgr = manager(tmp.path(), Arc::new(FakeAgent::default()));
     let events = Arc::new(Mutex::new(Vec::new()));
     let sink = events.clone();
-    mgr.subscribe(Arc::new(move |e| sink.lock().push(e)));
+    mgr.subscribe("main", Arc::new(move |e| sink.lock().push(e)));
     events.lock().clear();
 
     let reported = config::options_of(&json!({ "configOptions": [
@@ -2448,6 +2470,91 @@ async fn an_idle_agent_waits_for_its_background_tasks_before_it_stops() {
     tokio::time::sleep(Duration::from_millis(600)).await;
     assert!(!live(&mgr, &task.id));
     assert_eq!(mgr.task(&task.id).unwrap().state.lock().task.status, AgentStatus::Ready, "not an error");
+    mgr.shutdown();
+}
+
+async fn wait_for_suggestion(mgr: &AgentManager, id: &str, expected: &str) {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while mgr.task(id).unwrap().state.lock().task.suggestion.as_deref() != Some(expected) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the suggestion is shown");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_prompt_suggestion_lasts_until_the_next_turn_and_is_never_saved() {
+    let tmp = tempfile::tempdir().unwrap();
+    let agent = Arc::new(FakeAgent::default());
+    let mgr = manager(tmp.path(), agent.clone());
+    let task = mgr
+        .create(NewAgentTask {
+            project_root: None,
+            prompt: text("again"),
+            provider: "claude".into(),
+            config: Vec::new(),
+            isolation: Isolation::Local,
+            base: None,
+        })
+        .await
+        .unwrap();
+    wait_for(&mgr, &task.id, AgentStatus::Ready).await;
+    let current = |id: &str| mgr.task(id).unwrap().state.lock().task.clone();
+    let suggest = |value: Value| {
+        agent.update("s1", json!({"sessionUpdate": SUGGESTION_UPDATE, "suggestion": value}));
+    };
+
+    // It follows the turn's end, and is not agent work: the task stays Ready and idle.
+    let entries = mgr.entries(&task.id, None).unwrap().len();
+    suggest(json!("run the tests"));
+    wait_for_suggestion(&mgr, &task.id, "run the tests").await;
+    assert_eq!(current(&task.id).status, AgentStatus::Ready);
+    assert!(!mgr.task(&task.id).unwrap().state.lock().busy);
+    assert_eq!(mgr.entries(&task.id, None).unwrap().len(), entries);
+    // Empty and malformed ones change nothing.
+    for bad in [json!(""), json!("   "), json!(null), json!(3)] {
+        suggest(bad);
+    }
+    suggest(json!("open a pull request"));
+    wait_for_suggestion(&mgr, &task.id, "open a pull request").await;
+
+    // Saving the task leaves it out.
+    mgr.rename(&task.id, "Renamed").unwrap();
+    let saved = std::fs::read_to_string(tmp.path().join("store").join(format!("{}.json", task.id))).unwrap();
+    assert!(saved.contains("Renamed") && !saved.contains("open a pull request"), "{saved}");
+
+    // A copy starts without it.
+    let copy = mgr.fork(&task.id, None).await.unwrap();
+    assert_eq!(copy.suggestion, None);
+
+    // The next prompt clears it; one arriving late, while that turn runs, is dropped.
+    mgr.prompt(&task.id, text("wait"), false).await.unwrap();
+    wait_for(&mgr, &task.id, AgentStatus::Running).await;
+    assert_eq!(current(&task.id).suggestion, None);
+    suggest(json!("stale"));
+    // Updates arrive in order: once this usage shows, the suggestion was handled.
+    agent.update("s1", json!({"sessionUpdate": "usage_update", "used": 7, "size": 100}));
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while current(&task.id).usage.is_none_or(|u| u.used != 7) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(current(&task.id).suggestion, None);
+    mgr.cancel(&task.id, None).unwrap();
+    wait_for(&mgr, &task.id, AgentStatus::Ready).await;
+
+    // So does dropping turns, whether the session rewinds or starts over.
+    mgr.prompt(&task.id, text("again"), false).await.unwrap();
+    wait_for(&mgr, &task.id, AgentStatus::Ready).await;
+    for turns in [1, 0] {
+        suggest(json!("undo me"));
+        wait_for_suggestion(&mgr, &task.id, "undo me").await;
+        mgr.rollback(&task.id, turns, None).await.unwrap();
+        assert_eq!(current(&task.id).suggestion, None, "rollback to {turns}");
+    }
     mgr.shutdown();
 }
 
@@ -2820,6 +2927,106 @@ async fn rolling_back_restores_the_start_of_the_task_and_keeps_the_users_own_edi
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn rewinding_puts_the_chosen_files_back_and_returns_the_attachments() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = dunce::canonicalize(tmp.path()).unwrap();
+    let git = |args: &[&str]| {
+        let ok = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(&dir)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "{args:?}");
+    };
+    let write = |rel: &str, text: &str| std::fs::write(dir.join(rel), text).unwrap();
+    let read = |rel: &str| std::fs::read_to_string(dir.join(rel)).unwrap();
+    git(&["init", "-q", "-b", "main"]);
+    write(".gitignore", "store/\nworktrees/\nagents/\nmodels.json\n");
+    write("mine.txt", "base\n");
+    write("other.txt", "base\n");
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "init"]);
+    write("mine.txt", "my edit\n");
+
+    let agent = Arc::new(FakeAgent::default());
+    let mgr = manager(&dir, agent.clone());
+    let task = mgr
+        .create(NewAgentTask {
+            project_root: None,
+            prompt: text("again"),
+            provider: "claude".into(),
+            config: Vec::new(),
+            isolation: Isolation::Local,
+            base: None,
+        })
+        .await
+        .unwrap();
+    wait_for(&mgr, &task.id, AgentStatus::Ready).await;
+    write("mine.txt", "first turn\n");
+    let attached = AgentPrompt { files: vec![IpcPath(dir.join("other.txt"))], ..text("again") };
+    mgr.prompt(&task.id, attached.clone(), false).await.unwrap();
+    wait_for(&mgr, &task.id, AgentStatus::Ready).await;
+    write("mine.txt", "second turn\n");
+    write("other.txt", "second turn\n");
+    write("new.txt", "second turn\n");
+
+    // The checkpoints survive a restart, and a copy of the conversation shares them.
+    mgr.shutdown();
+    let mgr = manager(&dir, agent.clone());
+    let copy = mgr.fork(&task.id, None).await.unwrap();
+    let listed = |files: Option<AgentRewindFiles>| -> Vec<String> {
+        files.expect("kept").files.into_iter().map(|f| f.rel_path).collect()
+    };
+    assert_eq!(listed(mgr.rewind_files(&copy.id, 1).await.unwrap()), ["mine.txt", "new.txt", "other.txt"]);
+    assert!(mgr.rewind_files(&task.id, 2).await.unwrap().is_none());
+
+    let undone = mgr.rollback(&task.id, 1, Some(vec!["mine.txt".into(), "new.txt".into()])).await.unwrap().unwrap();
+    assert_eq!(undone.files, attached.files);
+    assert_eq!(read("mine.txt"), "first turn\n");
+    assert_eq!(read("other.txt"), "second turn\n", "not chosen");
+    assert!(!dir.join("new.txt").exists());
+
+    // Without files, only the conversation goes back.
+    mgr.rollback(&copy.id, 1, None).await.unwrap().unwrap();
+    assert_eq!(read("other.txt"), "second turn\n");
+
+    // Back at the start the user's own edit is no change of the task again.
+    mgr.rollback(&task.id, 0, Some(vec!["mine.txt".into(), "other.txt".into()])).await.unwrap().unwrap();
+    assert_eq!(read("mine.txt"), "my edit\n");
+    assert!(mgr.changes(&task.id).await.unwrap().is_empty());
+
+    let kept = dir.join("store").join(format!("{}.checkpoints", task.id));
+    mgr.delete(&task.id, false).await.unwrap();
+    assert!(kept.exists(), "the copy still uses them");
+    mgr.delete(&copy.id, false).await.unwrap();
+    assert!(!kept.exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn files_that_cannot_be_put_back_leave_the_conversation_whole() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mgr = manager(tmp.path(), Arc::new(FakeAgent::default()));
+    let task = mgr
+        .create(NewAgentTask {
+            project_root: None,
+            prompt: text("again"),
+            provider: "claude".into(),
+            config: Vec::new(),
+            isolation: Isolation::Local,
+            base: None,
+        })
+        .await
+        .unwrap();
+    wait_for(&mgr, &task.id, AgentStatus::Ready).await;
+    // Not a repository: nothing was kept.
+    assert!(mgr.rewind_files(&task.id, 0).await.unwrap().is_none());
+    assert!(mgr.rollback(&task.id, 0, Some(vec!["a.txt".into()])).await.is_err());
+    assert_eq!(turn_starts(&mgr.entries(&task.id, None).unwrap()).len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn quota_pause_holds_queued_work_until_explicit_resume() {
     let tmp = tempfile::tempdir().unwrap();
     let agent = Arc::new(FakeAgent::default());
@@ -2873,7 +3080,7 @@ async fn quota_pause_holds_queued_work_until_explicit_resume() {
     assert!(live.state.lock().task.pause_reason.is_none());
     assert!(mgr.prompt(&task.id, text("blocked"), false).await.is_err());
     let before = mgr.entries(&task.id, None).unwrap().len();
-    assert!(mgr.rollback(&task.id, 0).await.is_err());
+    assert!(mgr.rollback(&task.id, 0, None).await.is_err());
     assert_eq!(mgr.entries(&task.id, None).unwrap().len(), before);
     // Simulate a hold winning the race between dequeue and a spawned turn's first poll.
     live.state.lock().busy = true;
@@ -3125,5 +3332,65 @@ async fn ultracode_disappears_on_eof_but_an_old_disconnect_cannot_clear_the_new_
     assert!(visible());
     t.kill();
     assert!(!visible());
+    mgr.shutdown();
+}
+
+/// A task whose agent is not running, and the agent its next start connects to.
+async fn stopped_task(dir: &Path) -> (AgentManager, String, Arc<FakeAgent>) {
+    let mgr = manager(dir, Arc::new(FakeAgent::default()));
+    let task = mgr
+        .create(NewAgentTask {
+            project_root: None,
+            prompt: text("again"),
+            provider: "claude".into(),
+            config: Vec::new(),
+            isolation: Isolation::Local,
+            base: None,
+        })
+        .await
+        .unwrap();
+    wait_for(&mgr, &task.id, AgentStatus::Ready).await;
+    mgr.shutdown();
+    let agent = Arc::new(FakeAgent::default());
+    (manager(dir, agent.clone()), task.id, agent)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn work_an_agent_starts_while_its_session_loads_shows_once_it_is_live() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mgr, id, agent) = stopped_task(tmp.path()).await;
+    *agent.works_on_load.lock() = vec![true];
+    mgr.task(&id).unwrap().ensure_session().await.unwrap();
+    wait_for(&mgr, &id, AgentStatus::Running).await;
+    agent.update("s1", json!({"sessionUpdate": UNPROMPTED_UPDATE, "working": false}));
+    wait_for(&mgr, &id, AgentStatus::Ready).await;
+    mgr.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn work_that_ended_or_lost_its_connection_while_loading_is_not_shown() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mgr, id, agent) = stopped_task(tmp.path()).await;
+    let task = mgr.task(&id).unwrap();
+    let idle = || {
+        let s = task.state.lock();
+        !s.unprompted && s.task.status == AgentStatus::Ready
+    };
+
+    // The connection closes before it goes live; the one that replaces it reports nothing.
+    *agent.works_on_load.lock() = vec![true];
+    agent.exits_on_load.store(true, Ordering::Release);
+    assert!(task.ensure_session().await.is_err());
+    assert!(idle());
+    agent.works_on_load.lock().clear();
+    agent.exits_on_load.store(false, Ordering::Release);
+    task.ensure_session().await.unwrap();
+    assert!(idle());
+
+    // Started and ended before the connection goes live.
+    task.kill();
+    *agent.works_on_load.lock() = vec![true, false];
+    task.ensure_session().await.unwrap();
+    assert!(idle());
     mgr.shutdown();
 }

@@ -6,7 +6,7 @@
 import clsx from "clsx";
 import { useId, type ReactNode } from "react";
 import { tx } from "@/platform/i18n";
-import { Icon, Radio, SplitGroup, SplitHandle, SplitPanel, useSplitReset } from "@/ui";
+import { Icon, Radio, SplitGroup, SplitHandle, SplitPanel, tooltipAttrs, useSplitReset } from "@/ui";
 import { repoLabel } from "./model";
 import { useVcs } from "./store";
 import styles from "./CommitView.module.css";
@@ -94,7 +94,7 @@ export function ProjectRadioList({
             onChange={() => onChoose(repo)}
             className={styles.projectChoice}
             label={
-              <span className={styles.projectChoiceLabel} title={repo}>
+              <span className={styles.projectChoiceLabel} {...tooltipAttrs(repo, undefined, true)}>
                 <span className={styles.projectTitle}>
                   <span className={styles.projectName}>{repoLabel(repo, projectRoot)}</span>
                   {detail?.(repo)}
@@ -102,7 +102,7 @@ export function ProjectRadioList({
                 {(branch || head?.linkedWorktree) && (
                   <span className={styles.projectBranch} data-testid={branchTestId}>
                     {head?.linkedWorktree && (
-                      <span className={styles.projectWorktree} title={tx("Linked worktree")}>
+                      <span className={styles.projectWorktree} {...tooltipAttrs(tx("Linked worktree"), undefined, true)}>
                         <Icon name="worktree" size={12} label={tx("Linked worktree")} />
                       </span>
                     )}

@@ -156,12 +156,15 @@ describe('Sessions panel AI Session launcher', () => {
     return result
   }
 
-  it('launches the first terminal directly from a visible empty project row', () => {
+  it('launches the first terminal directly from a visible empty project row', async () => {
     useWorkspaceStore.setState({ workspaces: [emptyWorkspace] })
     const { onStart } = setup([emptyWorkspace], [])
     expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getAllByTestId('session-group')).toHaveLength(2)
-    expect(screen.getByText('lib')).toHaveAttribute('title', 'D:/work/lib')
+    const lib = screen.getByText('lib')
+    expect(lib).not.toHaveAttribute('title')
+    fireEvent.mouseEnter(lib)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('D:/work/lib')
     expect(screen.queryByText(/no (?:open )?sessions?/i)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Open terminal in lib' }))
     expect(onStart).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ cwd: 'D:/work/lib', workspaceId: 'w1' }), null)

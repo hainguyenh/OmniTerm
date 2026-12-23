@@ -64,7 +64,7 @@ pub struct Call {
     pub host: Arc<Host>,
     pub window: String,
     pub args: Value,
-    peer: Arc<OnceLock<Peer>>,
+    emit: ChannelEmit,
 }
 
 impl Call {
@@ -88,20 +88,17 @@ impl Call {
             .and_then(|v| v.get("$channel"))
             .and_then(Value::as_u64)
             .ok_or_else(|| IdeError::invalid(format!("argument {name}: expected a channel")))?;
-        let peer = self.peer.clone();
-        Ok(Arc::new(move |data: T| {
-            let Some(peer) = peer.get() else { return };
-            match serde_json::to_value(&data) {
-                Ok(data) => {
-                    let _ = peer.notify("channel", ChannelMessage { id, data });
-                }
-                Err(e) => tracing::warn!("channel {id}: {e}"),
-            }
+        let emit = self.emit.clone();
+        Ok(Arc::new(move |data: T| match serde_json::to_value(&data) {
+            Ok(data) => emit(id, data),
+            Err(e) => tracing::warn!("channel {id}: {e}"),
         }))
     }
 }
 
-type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
+pub type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
+/// Where the values of a streaming argument go: channel id and value.
+pub type ChannelEmit = Arc<dyn Fn(u64, Value) + Send + Sync>;
 type HandlerFn = Arc<dyn Fn(Call) -> BoxFuture<IdeResult<Value>> + Send + Sync>;
 
 /// Commands the server answers, by name.
@@ -129,6 +126,21 @@ impl Dispatcher {
             }),
         );
         self
+    }
+
+    /// Runs command `name` for a client that is not the stdio peer, with `emit` for its streaming
+    /// arguments; `None` when there is no such command. The caller authorizes it
+    /// ([`Host::authorize_command`]).
+    pub fn call(
+        &self,
+        host: Arc<Host>,
+        window: String,
+        name: &str,
+        args: Value,
+        emit: ChannelEmit,
+    ) -> Option<BoxFuture<IdeResult<Value>>> {
+        let handler = self.handlers.get(name)?;
+        Some(handler(Call { host, window, args, emit }))
     }
 
     pub fn commands(&self) -> Vec<&'static str> {
@@ -345,7 +357,13 @@ impl Handler for ServerHandler {
                     return Err((codes::METHOD_NOT_FOUND, format!("command {} is not available remotely", call.cmd)));
                 };
                 self.host.authorize_command(&call.window, &call.cmd).map_err(error_reply)?;
-                let c = Call { host: self.host.clone(), window: call.window, args: call.args, peer: self.peer.clone() };
+                let peer = self.peer.clone();
+                let emit: ChannelEmit = Arc::new(move |id, data| {
+                    if let Some(peer) = peer.get() {
+                        let _ = peer.notify("channel", ChannelMessage { id, data });
+                    }
+                });
+                let c = Call { host: self.host.clone(), window: call.window, args: call.args, emit };
                 // Requests run on blocking-capable threads: wait for the command here.
                 self.host.runtime.block_on(handler(c)).map_err(error_reply)
             }

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 
 import { Button } from '../../ide/ui'
+import { tooltipAttrs } from '../../ide/ui/Tooltip'
 import { formatBytes } from '../sessions/sessionCleanupModel'
 
 import { ConfirmBar, EmptyNote, JobLine } from './CleanupParts'
@@ -72,7 +73,7 @@ export function TestDataCleanupPanel() {
         <ul>
           {(folders ?? []).map((folder) => (
             <li key={folder.path} className="flex items-baseline gap-2 border-b border-[var(--border)] px-2 py-1" data-testid="test-data-cleanup-row">
-              <span className="min-w-0 flex-1 truncate" title={folder.path}>{folder.path}</span>
+              <span className="min-w-0 flex-1 truncate" {...tooltipAttrs(folder.path, undefined, true)}>{folder.path}</span>
               <span className="shrink-0 tabular-nums text-[var(--fg-muted)]">{formatBytes(folder.bytes)}</span>
             </li>
           ))}

@@ -77,6 +77,8 @@ pub fn defaults() -> Value {
         "ctrlEnter": "lf",
         "workspaces": [],
         "gitUtilEnabled": true,
+        // Whether a browser signed in to Web Access may control agents started outside OmniTerm.
+        "outsideAgentsInBrowser": false,
     })
 }
 
@@ -135,6 +137,10 @@ pub async fn save_settings<R: Runtime>(app: AppHandle<R>, settings: Value) -> Re
     // window saving a stale whole-settings copy must not switch a feature back.
     let mut settings = settings;
     app_core::builtin_features::strip_patch(&mut settings);
+    // Nor let browsers at the agents outside OmniTerm again: its switch saves that key alone.
+    if let Some(patch) = settings.as_object_mut().filter(|patch| patch.len() > 1) {
+        patch.remove(crate::external_agents::BROWSER_SETTING);
+    }
 
     let merged = merge_shallow(&read_settings(&app), &settings);
     write_settings_raw(&app, merged)
@@ -159,5 +165,11 @@ pub fn write_settings_raw<R: Runtime>(app: &AppHandle<R>, merged: Value) -> Resu
     // the connection's appearance from its own copy of the settings; without this broadcast the
     // main window would only converge on re-attach.
     let _ = app.emit("settings:changed", &merged);
+    // However the setting was switched off (an import too), browsers lose the terminals they hold.
+    if !crate::external_agents::browser_allowed(app) {
+        if let Some(state) = app.try_state::<crate::external_agents::ExternalAgentsState>() {
+            state.close_browsers();
+        }
+    }
     Ok(())
 }

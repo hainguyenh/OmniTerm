@@ -3,20 +3,28 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Composer } from "../Composer";
 import { completionAt, messageTokens, toPrompt } from "../composerModel";
-import { HOME, composerDraft, useAgents } from "../store";
+import { HOME, composerDraft, updateComposer, useAgents } from "../store";
 import { useProject } from "@/platform/project";
 
-const { files, dirs, browse, cancel, send } = vi.hoisted(() => ({
+const { files, dirs, browse, cancel, send, native, pick, readImage } = vi.hoisted(() => ({
+  native: vi.fn(() => false), pick: vi.fn(), readImage: vi.fn(),
   files: vi.fn(), dirs: vi.fn(), browse: vi.fn(), cancel: vi.fn(), send: vi.fn(),
 }));
 
 vi.mock("@/platform/ipc", async (original) => {
   const actual = await original<typeof import("@/platform/ipc")>();
   return {
-    ...actual, isTauri: () => false, call: async (result: unknown) => result,
+    ...actual, isTauri: native, call: async (result: unknown) => result,
     commands: { ...actual.commands, findFiles: files, findDirs: dirs, findFileReferences: browse, cancelRequest: cancel },
   };
 });
+vi.mock("@/platform/dialog", () => ({ open: pick }));
+vi.mock("@/platform/tauriCore", async (original) => ({
+  ...(await original<typeof import("@/platform/tauriCore")>()), invokeLocal: readImage,
+}));
+vi.mock("@tauri-apps/api/webview", () => ({
+  getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
+}));
 
 const initial = useAgents.getState();
 const initialProject = useProject.getState();
@@ -34,6 +42,7 @@ function type(input: HTMLTextAreaElement, value: string) {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  native.mockReturnValue(false);
   files.mockReset().mockResolvedValue([]);
   dirs.mockReset().mockResolvedValue([]);
   browse.mockReset().mockResolvedValue([[], false]);
@@ -157,10 +166,37 @@ it("leaves email and slash commands alone, and handles quoted paths", () => {
   expect(toPrompt({ ...draft, text: "@src/a.ts:2-4" }).files).toEqual(["/p/src/a.ts"]);
 });
 
-it("labels the external picker separately from @ references and opens it without editing the draft", () => {
+it("attaches any file from this computer: images as images, the rest by path", async () => {
+  native.mockReturnValue(true);
+  pick.mockResolvedValue(["C:\\Docs\\my report.pdf", "D:\\selected\\src\\a.ts", "C:\\shot.png", "C:\\broken.png", "\\\\nas\\team\\b.csv"]);
+  readImage.mockImplementation(async (_command: string, { path }: { path: string }) => {
+    if (path.includes("broken")) throw new Error("not an image");
+    return "data:image/png;base64,AAAA";
+  });
   const input = renderComposer();
-  const button = screen.getByRole("button", { name: "Attach external file" });
-  expect(button.getAttribute("data-tooltip")).toBe("Attach external file");
+  fireEvent.click(screen.getByRole("button", { name: "Attach Files" }));
+  await waitFor(() => expect(composerDraft(HOME).files).toHaveLength(4));
+  expect(pick).toHaveBeenCalledWith(expect.not.objectContaining({ filters: expect.anything() }));
+  expect(input.value).toBe('@"C:/Docs/my report.pdf" @src/a.ts @C:/broken.png @//nas/team/b.csv ');
+  expect(toPrompt(composerDraft(HOME))).toMatchObject({
+    files: ["C:/Docs/my report.pdf", root + "/src/a.ts", "C:/broken.png", "//nas/team/b.csv"],
+    images: [{ name: "shot.png", mimeType: "image/png", data: "AAAA" }],
+  });
+});
+
+it("changes nothing when the file picker is cancelled", async () => {
+  native.mockReturnValue(true);
+  pick.mockResolvedValue(null);
+  const input = renderComposer();
+  await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Attach Files" })));
+  await waitFor(() => expect(pick).toHaveBeenCalledOnce());
+  expect(input.value).toBe("");
+});
+
+it("offers only images without access to this computer's files, and opens the picker without editing the draft", () => {
+  const input = renderComposer();
+  const button = screen.getByRole("button", { name: "Attach Images" });
+  expect(button.getAttribute("data-tooltip")).toBe("Attach Images");
   expect(button.hasAttribute("title")).toBe(false);
   const picker = document.querySelector<HTMLInputElement>('input[type="file"]')!;
   const open = vi.spyOn(picker, "click").mockImplementation(() => {});
@@ -168,4 +204,31 @@ it("labels the external picker separately from @ references and opens it without
   expect(open).toHaveBeenCalledOnce();
   expect(input.value).toBe("");
   expect(send).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["Backspace at the end", "Backspace", 7],
+  ["Backspace mid-word", "Backspace", 4],
+  ["Delete at the start", "Delete", 0],
+  ["Delete mid-word", "Delete", 4],
+  ["Left at the end", "ArrowLeft", 7],
+  ["Left mid-word", "ArrowLeft", 4],
+  ["Right at the start", "ArrowRight", 0],
+  ["Right mid-word", "ArrowRight", 4],
+])("edits a /skill as plain text: %s", (_name, key, caret) => {
+  const input = renderComposer();
+  type(input, "/review");
+  input.setSelectionRange(caret, caret);
+  expect(fireEvent.keyDown(input, { key })).toBe(true);
+  expect(input.value).toBe("/review");
+  expect([input.selectionStart, input.selectionEnd]).toEqual([caret, caret]);
+});
+
+it("still removes an accepted @file reference whole, leaving the /skill before it", () => {
+  const input = renderComposer();
+  act(() => updateComposer(HOME, { files: [{ rel: "src/a.ts", path: root + "/src/a.ts" }] }));
+  type(input, "/review @src/a.ts");
+  input.setSelectionRange(input.value.length, input.value.length);
+  expect(fireEvent.keyDown(input, { key: "Backspace" })).toBe(false);
+  expect(input.value).toBe("/review ");
 });

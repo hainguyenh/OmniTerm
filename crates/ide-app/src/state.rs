@@ -142,7 +142,9 @@ impl AppState {
     pub fn open_project(&self, window: &str, root: &Path) -> IdeResult<Arc<Project>> {
         // A local project replaces a remote one in this window.
         self.remote_dev.disconnect(window);
+        let before = self.host.project(window).ok();
         let project = self.host.open_project(window, root)?;
+        tell_browsers(window, before, &project);
         self.record_project(&project)?;
         Ok(project)
     }
@@ -164,7 +166,10 @@ impl AppState {
     /// Opens `window` for editing the loose file `file` (LightEdit); not a recent project.
     pub fn open_light(&self, window: &str, file: &Path) -> IdeResult<Arc<Project>> {
         self.remote_dev.disconnect(window);
-        self.host.open_light(window, file)
+        let before = self.host.project(window).ok();
+        let project = self.host.open_light(window, file)?;
+        tell_browsers(window, before, &project);
+        Ok(project)
     }
 
     /// Called on the event-loop thread (window destruction, the `close_project`
@@ -172,6 +177,14 @@ impl AppState {
     pub fn close_project(&self, window: &str) {
         self.remote_dev.disconnect(window);
         self.host.close_project_detached(window);
+        crate::web::project_changed(window, None);
+    }
+}
+
+/// Tells `window`'s browsers when it now shows another project.
+fn tell_browsers(window: &str, before: Option<Arc<Project>>, now: &Arc<Project>) {
+    if !before.is_some_and(|before| Arc::ptr_eq(&before, now)) {
+        crate::web::project_changed(window, Some(&now.root));
     }
 }
 

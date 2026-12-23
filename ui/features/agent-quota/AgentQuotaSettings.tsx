@@ -13,6 +13,7 @@ import { AGENT_KINDS } from './quotaConfig'
 import { clearAllManualPauses, clearOverrides, getQuotaState, quotaCommands, useCoarseNow, useQuota } from './quotaStore'
 import { setQuotaEnabled } from './quotaToggle'
 import { QuotaSummaryForm } from './QuotaSummaryForm'
+import { Tooltip } from '../../components/Tooltip'
 
 type SettingsGroup = 'agents' | 'lines' | 'artwork'
 
@@ -107,12 +108,16 @@ export default function AgentQuotaSettings({ refreshCustomArt = () => {}, scope 
         >
           Reset
         </button>
-        <button type="button" disabled={!canApply} onClick={handleApply}
-          title={dirty && !promptsValid(draft) ? 'Fix a wake prompt before applying' : undefined}
-          className="px-2.5 py-1 rounded-lg bg-theme-accent text-theme-accent-fg font-semibold disabled:opacity-40"
-        >
-          Apply
-        </button>
+        <Tooltip content={dirty && !promptsValid(draft) ? 'Fix a wake prompt before applying' : undefined} placement="top">
+          {/* A disabled button gets no mouse events, so the tooltip belongs to a wrapper. */}
+          <span className="inline-flex">
+            <button type="button" disabled={!canApply} onClick={handleApply}
+              className="px-2.5 py-1 rounded-lg bg-theme-accent text-theme-accent-fg font-semibold disabled:opacity-40"
+            >
+              Apply
+            </button>
+          </span>
+        </Tooltip>
       </div>
 
       {oneAgent && (draft.enabled

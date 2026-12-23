@@ -521,6 +521,35 @@ export function unsplitAll(s: TabsState, keepPane: string): TabsState {
   };
 }
 
+/** One pane holding the tabs of all of them, in their order; a document shown in several keeps one tab. */
+export function mergePanes(s: TabsState): TabsState {
+  if (s.layout.kind === "pane") return s;
+  const keep = paneOf(s, s.activePane);
+  const others = paneIds(s).filter((id) => id !== keep.id);
+  const shown = keep.active ?? others.map((id) => paneOf(s, id).active).find(Boolean) ?? null;
+  const shownKey = Object.values(s.panes).flatMap((p) => p.tabs).find((t) => t.id === shown)?.input.key;
+  const byKey = new Map<string, Tab>();
+  for (const tab of paneIds(s).flatMap((id) => paneOf(s, id).tabs)) {
+    if (tab.input.key === shownKey ? tab.id === shown : !byKey.has(tab.input.key)) byKey.set(tab.input.key, tab);
+  }
+  // At most one preview tab, and pinned tabs first, as in any pane.
+  let preview = false;
+  const merged = [...byKey.values()].map((tab) => {
+    if (!tab.preview) return tab;
+    if (preview) return { ...tab, preview: false };
+    preview = true;
+    return tab;
+  });
+  const tabs = [...merged.filter((t) => t.pinned), ...merged.filter((t) => !t.pinned)];
+  const kept = new Set(tabs.map((t) => t.id));
+  const mru = [...keep.mru, ...others.flatMap((id) => paneOf(s, id).mru)].filter((id) => kept.has(id) && id !== shown);
+  return {
+    ...s,
+    layout: { kind: "pane", paneId: keep.id },
+    panes: { [keep.id]: { ...keep, tabs, active: shown, mru: shown ? [shown, ...mru] : mru } },
+  };
+}
+
 /** The pane right of / below `paneId`, if any (for "open to the side"). */
 export function neighbourPane(s: TabsState, paneId: string): string | null {
   const order = paneIds(s);

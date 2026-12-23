@@ -83,7 +83,7 @@ describe('StatusBarSessionWidget', () => {
     render(<StatusBarSessionWidget />)
     expect(screen.getByTestId('claude-model')).toBeInTheDocument()
     expect(h.claude).toHaveBeenCalledWith({ profileDir: 'C:/p', sessionId: 'sid', label: 'Opus 5.5 - Medium' })
-    expect(screen.queryByTitle(/AI Agent Model/)).toBeNull()
+    expect(document.querySelector('[data-tooltip^="AI Agent Model"]')).toBeNull()
   })
 
   it('keeps the plain model label for a Claude pane without a session file or profile yet, and for other agents', () => {
@@ -101,7 +101,7 @@ describe('StatusBarSessionWidget', () => {
   it('omits the model line when the agent reports none', () => {
     h.presence = {}
     render(<StatusBarSessionWidget />)
-    expect(screen.queryByTitle(/AI Agent Model/)).toBeNull()
+    expect(document.querySelector('[data-tooltip^="AI Agent Model"]')).toBeNull()
   })
 
   it('shows link metrics and disconnects a live remote session only after Yes', async () => {

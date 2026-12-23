@@ -16,7 +16,7 @@
 import { StateEffect, StateField, type EditorState, type Extension, type Range } from "@codemirror/state";
 import { Decoration, EditorView, GutterMarker, ViewPlugin, gutter, type DecorationSet } from "@codemirror/view";
 import { tx } from "@/platform/i18n";
-import { iconMarkup } from "@/ui";
+import { iconMarkup, setTooltip } from "@/ui";
 
 export interface LineRange {
   start: number;
@@ -200,8 +200,15 @@ class ControlsMarker extends GutterMarker {
               ? "inline-add-hover"
               : "inline-add";
       btn.innerHTML = iconMarkup(icon, 16) ?? "";
-      if (a === "add") btn.title = tx("Leave a comment");
-      else if (a === "cancel") btn.title = tx("Discard a comment");
+      if (a === "add") {
+        const label = tx("Leave a comment");
+        setTooltip(btn, label, true);
+        btn.setAttribute("aria-label", label);
+      } else if (a === "cancel") {
+        const label = tx("Discard a comment");
+        setTooltip(btn, label, true);
+        btn.setAttribute("aria-label", label);
+      }
       box.append(btn);
     });
     for (const h of this.handles) {
@@ -212,7 +219,7 @@ class ControlsMarker extends GutterMarker {
         handle.dataset.key = h.key;
       }
       handle.dataset.disabled = h.adjustable ? undefined : "true";
-      handle.title = h.tooltip;
+      setTooltip(handle, h.tooltip, true);
       box.append(handle);
     }
     return box;

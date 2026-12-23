@@ -24,7 +24,7 @@ import { useMarkdownPreviewFontSize } from "@/platform/languageSettings";
 import { maybeEditorService } from "@/workbench/contributions";
 import { setShownLine } from "@/editor/api";
 import { highlightInto } from "@/editor/lsp/markdown";
-import { FloatingToolbar, selectableText } from "@/ui";
+import { FloatingToolbar, selectableText, setTooltip } from "@/ui";
 import {
   FIND_CURRENT_HIGHLIGHT,
   FIND_HIGHLIGHT,
@@ -178,7 +178,8 @@ function MarkdownPreview({ path, sync }: { path: string; sync: boolean }) {
       const target = resolveLink(path, src);
       if (target?.kind !== "file") {
         img.classList.add(styles.blocked!);
-        img.title = "Remote images are not loaded";
+        setTooltip(img, "Remote images are not loaded");
+        if (!img.alt) img.setAttribute("aria-label", "Remote images are not loaded");
         return;
       }
       imageUrl(target.path).then(

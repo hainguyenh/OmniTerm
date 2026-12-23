@@ -77,6 +77,7 @@ pub(crate) fn on_window_event(window: &Window<Wry>, event: &WindowEvent) {
         return;
     }
     let label = window.label();
+    commands::system_notify::forget_window(window);
     if let Some(state) = window.try_state::<AppState>() {
         state.updates.forget_window(label);
         state.close_project(label);
@@ -105,5 +106,17 @@ mod bindings {
     #[ignore = "writes ui/ide/bindings.ts; run through `pnpm gen:bindings`"]
     fn gen_bindings() {
         ide_app::export_bindings(&ide_app::specta_builder());
+    }
+}
+
+/// Here, not beside the plugin: it needs the Wry runtime, which only this crate's test binary can load.
+#[cfg(test)]
+mod notification_plugin {
+    use tauri::plugin::Plugin;
+
+    #[test]
+    fn leaves_the_webview_its_own_notification_api() {
+        let plugin = ide_app::commands::system_notify::notification_plugin();
+        assert!(plugin.initialization_script_2().is_none());
     }
 }

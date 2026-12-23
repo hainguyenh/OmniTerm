@@ -8,6 +8,7 @@ import { resolveTokenColor, toRgb } from "@/platform/cssColor";
 import { tx } from "@/platform/i18n";
 import { invokeLocal } from "@/platform/tauriCore";
 import { openLayer, trapTab } from "@/ui/popupState";
+import { setTooltip } from "@/ui/Tooltip";
 import { notifications } from "@/workbench/contributions";
 import { attachPanZoom } from "../panZoom";
 import { reid } from "./svgIds";
@@ -37,7 +38,7 @@ function toolButton(icon: ToolIcon, label: string, onClick: (button: HTMLButtonE
   const button = document.createElement("button");
   button.type = "button";
   button.className = styles.tool!;
-  button.title = label;
+  setTooltip(button, label, true);
   button.setAttribute("aria-label", label);
   button.append(iconNode(icon, 14));
   button.addEventListener("click", (e) => {

@@ -16,7 +16,7 @@ pub(crate) struct Created {
 
 /// The repository of `path`, free to execute: the host runs every agent command that
 /// reaches a repository only in a trusted project.
-fn discover(path: &Path) -> IdeResult<Option<Repo>> {
+pub(crate) fn discover(path: &Path) -> IdeResult<Option<Repo>> {
     let repo = Repo::discover(path)?;
     if let Some(repo) = &repo {
         repo.set_execution_allowed(true);
@@ -211,6 +211,14 @@ pub(crate) fn restore(
         },
     }
     Ok(())
+}
+
+/// Whether `path` holds what was saved for `rel` when the task started.
+pub(crate) fn same_as_saved(saved: &Path, rel: &str, path: &Path) -> bool {
+    let copy = saved.join(saved_name(rel));
+    let size = |p: &Path| std::fs::metadata(p).ok().map(|m| m.len());
+    size(&copy).is_some_and(|len| Some(len) == size(path))
+        && std::fs::read(&copy).ok().is_some_and(|saved| std::fs::read(path).is_ok_and(|now| now == saved))
 }
 
 pub(crate) fn file_at(cwd: &Path, path: &Path, rev: &str) -> IdeResult<Option<String>> {

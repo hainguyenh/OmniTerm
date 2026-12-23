@@ -6,6 +6,7 @@ import { EditorSelection, type EditorState, type Extension, type StateEffect } f
 import { foldedRanges, unfoldEffect } from "@codemirror/language";
 import { EditorView, ViewPlugin, gutter, type ViewUpdate } from "@codemirror/view";
 import { gutterLaneMarkers, scrollbarMarks, type ScrollbarMark } from "@/editor/api";
+import { setTooltip } from "@/ui/Tooltip";
 
 export const changeLane: Extension = gutter({
   class: "cm-omniterm-lane",
@@ -195,7 +196,7 @@ class OverviewLane {
           el.style.height = `${r.height}${unit}`;
           el.style.background = r.mark.color;
           el.dataset.pos = String(r.mark.from);
-          if (r.mark.tooltip) el.title = r.mark.tooltip;
+          if (r.mark.tooltip) setTooltip(el, r.mark.tooltip, true);
           frag.appendChild(el);
         }
         const c = document.createElement("div");

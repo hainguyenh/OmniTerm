@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/app-protocol", "crates/app-core", "crates/session-protocol", "crates/session-core",
+    "crates/app-protocol", "crates/app-core", "crates/web-access", "crates/session-protocol", "crates/session-core",
     "crates/ide-core", "crates/ide-vfs", "crates/ide-text", "crates/ide-vcs", "crates/ide-search",
     "crates/ide-workspace",
     "crates/ide-extension", "crates/ide-language", "crates/ide-jsonrpc", "crates/ide-syntax", "crates/ide-index", "crates/ide-terminal", "crates/ide-build", "crates/ide-ssh", "crates/ide-remote", "crates/ide-run", "crates/ide-dap", "crates/ide-lsp", "crates/ide-app", "crates/ide-clipboard", "crates/ide-fonts", "crates/ide-web",

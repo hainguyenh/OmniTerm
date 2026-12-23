@@ -15,6 +15,7 @@
  */
 import { RangeSet, StateEffect, StateField, type Extension, type Text } from "@codemirror/state";
 import { EditorView, GutterMarker, ViewPlugin, gutter, type ViewUpdate } from "@codemirror/view";
+import { setTooltip } from "@/ui/Tooltip";
 import { shownAgain, type EditorDocContext } from "@/editor/api";
 import { docOf, debounce, isUnavailable, lspRequest } from "@/editor/lsp/lsp";
 import { featureBackoff, onServerSettled } from "@/editor/lsp/availability";
@@ -374,7 +375,7 @@ class InheritanceMarker extends GutterMarker {
     const el = document.createElement("div");
     el.className = `${styles.marker} cm-omniterm-lineMarker-${this.marker.kind}`;
     el.dataset.kind = this.marker.kind;
-    el.title = this.marker.tooltip;
+    setTooltip(el, this.marker.tooltip, true);
     el.setAttribute("role", "button");
     el.setAttribute("aria-label", this.marker.tooltip);
     el.innerHTML = gutterIconMarkup(MARKER_ICONS[this.marker.kind]) ?? "";

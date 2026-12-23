@@ -124,10 +124,14 @@ describe("SessionMetricsChips", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("renders null latency as a plain dash with no icon", () => {
+  it("renders null latency as a plain dash with no icon", async () => {
     render(<SessionMetricsChips status="connected" latency={null} metrics={undefined} />);
-    expect(screen.getByText("-")).toBeInTheDocument();
-    expect(screen.getByTitle("TCP latency to host · not measured").querySelector("svg")).toBeNull();
+    const dash = screen.getByText("-");
+    expect(dash).toBeInTheDocument();
+    expect(dash).not.toHaveAttribute("title");
+    expect(dash.querySelector("svg")).toBeNull();
+    fireEvent.mouseEnter(dash);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("TCP latency to host · not measured");
   });
 
   it("renders compact latency without unit", () => {
@@ -161,8 +165,8 @@ describe("SessionMetricsChips", () => {
   });
 
   it("hides disk chip when diskUsedPct is null", () => {
-    render(<SessionMetricsChips status="connected" latency={10} metrics={{ latency: 10, cpu: 5, memUsed: 1, memTotal: 4, diskUsedPct: null, ts: Date.now() }} />);
-    expect(screen.queryByTitle("Remote root filesystem usage")).not.toBeInTheDocument();
+    const { container } = render(<SessionMetricsChips status="connected" latency={10} metrics={{ latency: 10, cpu: 5, memUsed: 1, memTotal: 4, diskUsedPct: null, ts: Date.now() }} />);
+    expect(container.querySelectorAll('[data-tooltip-owned="true"]')).toHaveLength(3);
   });
 
   it("shows uptime chip when connectedAt is set", () => {
@@ -176,7 +180,7 @@ describe("SessionMetricsChips", () => {
   });
 
   it("does not show uptime chip when connectedAt is undefined", () => {
-    render(<SessionMetricsChips status="connected" latency={10} metrics={undefined} />)
-    expect(screen.queryByTitle("Session uptime")).not.toBeInTheDocument()
+    const { container } = render(<SessionMetricsChips status="connected" latency={10} metrics={undefined} />)
+    expect(container.querySelectorAll('[data-tooltip-owned="true"]')).toHaveLength(1)
   });
 });

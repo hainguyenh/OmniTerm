@@ -101,7 +101,14 @@ fn ipc_exposes_safe_runtime_and_failure_contracts() {
         .flatten()
         .filter_map(|row| row["id"].as_str())
         .collect();
-    assert_eq!(ids, ["omniterm.agent-quota", "omniterm.always-awake"]);
+    assert_eq!(
+        ids,
+        [
+            "omniterm.agent-quota",
+            "omniterm.always-awake",
+            "omniterm.web-access"
+        ]
+    );
     assert!(fixture
         .error(
             "omni_plugin_set_enabled",

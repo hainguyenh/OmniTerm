@@ -8,6 +8,7 @@ mod translate;
 mod tests;
 
 use super::Shim;
+use crate::UNPROMPTED_UPDATE;
 use crate::acp::AUTH_REQUIRED;
 use crate::provider::ProviderSpec;
 use ide_jsonrpc::{Handler, Peer, RpcError, codes};
@@ -110,6 +111,8 @@ struct Thread {
     turn: Option<String>,
     /// The last turn that completed.
     completed: Option<String>,
+    /// The turn running now is codex's own: no prompt of ours started it.
+    unprompted: bool,
     /// The `session/prompt` waiting for its turn to end.
     prompt: Option<PendingPrompt>,
     /// The current turn's tool items, for approval titles.
@@ -492,6 +495,10 @@ impl CodexShim {
             let cancel = t.early_cancel.take().is_some_and(|at| at.elapsed() < EARLY_CANCEL);
             t.prompt = Some(PendingPrompt { done, turn: None, cancel });
             t.error = None;
+            // From here on the prompt's turn says what codex does.
+            if std::mem::take(&mut t.unprompted) {
+                self.emit_unprompted(&session, false);
+            }
             t.settings.clone()
         };
         let mut request = json!({ "threadId": session, "input": input, "summary": "auto" });
@@ -635,6 +642,21 @@ impl CodexShim {
         }
     }
 
+    /// A turn of a session of its own that no prompt of ours started (a goal it goes on
+    /// with, say) shows as work: `turn/started` with nothing waiting for it.
+    fn own_turn(&self, session: &str, turn: &str) {
+        let mut state = self.state.lock();
+        let Some(t) = state.threads.get_mut(session) else { return };
+        if t.settings.is_some() && t.parent.is_none() && t.prompt.is_none() && t.turn.as_deref() == Some(turn) {
+            t.unprompted = true;
+            self.emit_unprompted(session, true);
+        }
+    }
+
+    fn emit_unprompted(&self, session: &str, working: bool) {
+        self.emit(session, json!({ "sessionUpdate": UNPROMPTED_UPDATE, "working": working }));
+    }
+
     fn codex_gone(&self) {
         let mut state = self.state.lock();
         state.gone = true;
@@ -671,6 +693,7 @@ impl CodexShim {
             "turn/started" => {
                 if let Some(turn) = params.pointer("/turn/id").and_then(Value::as_str) {
                     self.turn_known(thread, turn, true);
+                    self.own_turn(thread, turn);
                 }
                 self.subagent_state(thread, json!({ "state": "running" }));
             }
@@ -914,6 +937,9 @@ impl CodexShim {
             let Some(t) = state.threads.get_mut(thread) else { return };
             if t.turn.as_deref().is_none_or(|r| r == id) {
                 t.turn = None;
+                if std::mem::take(&mut t.unprompted) {
+                    self.emit_unprompted(thread, false);
+                }
             }
             t.completed = Some(id.to_owned());
             t.items.clear();

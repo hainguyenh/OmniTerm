@@ -1,4 +1,5 @@
 import type React from 'react'
+import { Tooltip } from '../../components/Tooltip'
 
 /**
  * Small building blocks for the Agent Quota settings tab. They are denser than the app-wide
@@ -11,10 +12,12 @@ export const FIELD = 'bg-theme-bg border border-theme-border rounded-lg text-xs 
 /** A short uppercase heading for one sub-group inside a settings group. */
 export function SubHeading({ children, hint }: { children: React.ReactNode; hint?: string }) {
   return (
-    <span className="text-[10px] text-theme-dim uppercase font-bold tracking-widest" title={hint}>
-      {children}
-      {hint && <span aria-hidden="true" className="ml-1 normal-case tracking-normal cursor-help">ⓘ</span>}
-    </span>
+    <Tooltip content={hint} placement="top">
+      <span className="text-[10px] text-theme-dim uppercase font-bold tracking-widest">
+        {children}
+        {hint && <span aria-hidden="true" className="ml-1 normal-case tracking-normal cursor-help">ⓘ</span>}
+      </span>
+    </Tooltip>
   )
 }
 
@@ -45,13 +48,15 @@ export function CompactSwitch({ label, note, hint, checked, onChange, ariaLabel 
   ariaLabel: string
 }) {
   return (
-    <div className="flex items-center gap-2 min-h-[1.75rem] text-xs" title={hint}>
-      <span className="flex-1 min-w-0">
-        <span className="text-theme-fg">{label}</span>
-        {note && <span className="ml-1.5 text-[11px] text-theme-dim">{note}</span>}
-      </span>
-      <Switch checked={checked} onChange={onChange} ariaLabel={ariaLabel} />
-    </div>
+    <Tooltip content={hint} placement="top">
+      <div className="flex items-center gap-2 min-h-[1.75rem] text-xs">
+        <span className="flex-1 min-w-0">
+          <span className="text-theme-fg">{label}</span>
+          {note && <span className="ml-1.5 text-[11px] text-theme-dim">{note}</span>}
+        </span>
+        <Switch checked={checked} onChange={onChange} ariaLabel={ariaLabel} />
+      </div>
+    </Tooltip>
   )
 }
 

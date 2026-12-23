@@ -14,6 +14,7 @@ import {
   type IdeNotification,
 } from "./notificationStore";
 import { useEffectiveVisible, useToolWindows } from "./toolwindows/ToolWindows";
+import { unreadCount } from "./unreadBadge";
 import styles from "./Notifications.module.css";
 
 const MAX_BALLOONS = 3;
@@ -182,5 +183,5 @@ export function NotificationsHeaderActions() {
 
 /** Unread count on the Notifications stripe button. */
 export function useUnreadNotifications(): number {
-  return useNotifications((s) => s.items.filter((n) => !n.read && n.logged).length);
+  return useNotifications((s) => unreadCount(s.items));
 }

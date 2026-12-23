@@ -12,7 +12,7 @@ import { shortcutLabel } from "@/platform/keymap";
 import { isVirtualUri } from "@/platform/virtualDocs";
 import type { HttpRequestBlock } from "@/platform/ipc";
 import { executeAction } from "@/platform/actions";
-import { IconButton, Select, gutterIconMarkup, showContextMenu, T } from "@/ui";
+import { IconButton, Select, gutterIconMarkup, setTooltip, showContextMenu, T } from "@/ui";
 import {
   cancelRunning,
   loadEnvironments,
@@ -83,9 +83,10 @@ class RequestMarker extends GutterMarker {
     const el = document.createElement("div");
     el.className = styles.runMarker ?? "";
     const label = this.request.name ?? `${this.request.method} ${this.request.url}`;
-    el.title = `Run '${label}'`;
+    const tip = `Run '${label}'`;
+    setTooltip(el, tip, true);
     el.setAttribute("role", "button");
-    el.setAttribute("aria-label", el.title);
+    el.setAttribute("aria-label", tip);
     el.innerHTML = gutterIconMarkup("gutter-run") ?? "";
     return el;
   }

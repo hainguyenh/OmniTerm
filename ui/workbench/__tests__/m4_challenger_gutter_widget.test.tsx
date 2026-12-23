@@ -325,7 +325,7 @@ describe('M4 Empirical Challenge: Breakpoint Gutter & Run Widget', () => {
       render(<RunWidget />)
 
       // When stopping, widget shows Kill process button
-      const killBtn = screen.getByTitle('Kill process')
+      const killBtn = screen.getByRole('button', { name: 'Kill process' })
       expect(killBtn).toBeInTheDocument()
 
       fireEvent.click(killBtn)

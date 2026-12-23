@@ -8,6 +8,7 @@ import { dispatchTerminalCopy, dispatchTerminalSave } from '../../utils/terminal
 
 import { sessionById, useSessionBridge, type SessionInfo } from './sessionBridge'
 import { parseSessionInput } from './sessionInput'
+import { renameSession, sessionNameOf } from './sessionNames'
 
 const CTRL_C = '\x03'
 const CTRL_L = '\x0c'
@@ -71,7 +72,11 @@ export function sessionTabMenuItems(sessionId: string): MenuItem[] {
   const terminal = session.connType !== 'RDP'
   const live = session.status === 'connected'
   const local = session.connType === 'LOCAL'
-  const items: MenuItem[] = [{ kind: 'separator' }, ...themeItems(session)]
+  const items: MenuItem[] = [
+    { kind: 'separator' },
+    { label: 'Rename…', icon: 'edit', run: () => void renameSession(session.id, sessionNameOf(session.id) ?? session.name) },
+    ...themeItems(session),
+  ]
   if (terminal) {
     items.push(
       { label: 'Stop Current Process', icon: 'stop', disabled: !live, run: () => void interruptSession(session) },

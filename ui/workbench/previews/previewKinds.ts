@@ -5,9 +5,12 @@ export type PreviewMode = 'code' | 'split' | 'preview'
 
 export const usePreviewModeStore = create<{
   modes: Record<string, PreviewMode>
+  /** The mode of a tab not switched yet. */
+  fallback: PreviewMode
   setMode: (tabId: string, mode: PreviewMode) => void
 }>((set) => ({
   modes: {},
+  fallback: 'split',
   setMode: (tabId, mode) =>
     set((state) => ({
       modes: { ...state.modes, [tabId]: mode },

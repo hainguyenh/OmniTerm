@@ -9,6 +9,7 @@ import { sessionRowLabel } from '../utils/sessionRowLabel'
 import type { SessionNode } from '../utils/sessionsTree'
 import { SESSION_DRAG } from '../workbench/sessions/sessionDrag'
 import { SessionColorMark } from '../workbench/sessions/SessionColorMark'
+import { useSessionNames } from '../workbench/sessions/sessionNames'
 import { sessionRowMenuItems } from '../workbench/sessions/sessionRowMenu'
 import { AgentBadge } from './AgentBadge'
 import { Tooltip } from './Tooltip'
@@ -62,7 +63,8 @@ export function SessionLiveRow({ session, stored, active, docked, indent, onShow
 }) {
   const presence = usePanePresence(session.id)
   const title = session.agent ? stored.find((item) => item.tabId === session.id)?.title : null
-  const label = sessionRowLabel(session.name, session.agent ? presence?.profileName : null, title)
+  const given = useSessionNames((state) => state.names[session.id])
+  const label = given ?? sessionRowLabel(session.name, session.agent ? presence?.profileName : null, title)
   const bookmark = useAgentBookmark(session.id)
   return (
     <li className="group relative">
@@ -83,7 +85,9 @@ export function SessionLiveRow({ session, stored, active, docked, indent, onShow
         {session.agent
           ? <AgentBadge agent={session.agent} className="w-3.5 h-3.5" />
           : <SquareTerminal className="w-3.5 h-3.5 flex-shrink-0 text-theme-dim" />}
-        <span className="truncate flex-1" title={label}>{label}</span>
+        <Tooltip content={label} placement="top">
+          <span className="truncate flex-1">{label}</span>
+        </Tooltip>
         {docked && (
           <PanelBottom aria-label="In the Terminal tool window" data-testid="session-docked-mark" className="w-3 h-3 flex-shrink-0 text-theme-dim" />
         )}

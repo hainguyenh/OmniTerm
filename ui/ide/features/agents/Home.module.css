@@ -133,3 +133,30 @@
 .external[open] > summary .externalChevron {
   transform: rotate(90deg);
 }
+
+/* A phone browser: the page scrolls as a whole and the controls get the width. */
+:global([data-layout="phone"]) .home {
+  padding: 52px 12px 24px; /* Starts below the buttons that float over the corner. */
+}
+:global([data-layout="phone"]) .home textarea {
+  min-height: 84px; /* The whole placeholder, which wraps. */
+}
+:global([data-layout="phone"]) .inner {
+  gap: 12px;
+}
+:global([data-layout="phone"]) .where {
+  gap: 4px 8px;
+}
+:global([data-layout="phone"]) .project {
+  flex: 1 1 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:global([data-layout="phone"]) .basePicker {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+:global([data-layout="phone"]) .isolation {
+  margin-left: auto;
+}

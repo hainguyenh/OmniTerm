@@ -7,6 +7,7 @@ import { PreviewMessage } from './PreviewMessage'
 import { useScrollViewport } from './useScrollViewport'
 import { useWorkerTask } from './useWorkerTask'
 import { colRange, prefixSums, rowRange } from './virtualWindow'
+import { tooltipAttrs } from '../../../ide/ui/Tooltip'
 import './preview.css'
 
 const ROW_HEIGHT = 24
@@ -84,7 +85,7 @@ export function CsvPreview({ text, fileName }: CsvPreviewProps) {
     for (let column = colStart; column < colEnd; column += 1) {
       const value = clip(fields[column] ?? '')
       out.push(
-        <div key={column} className="csv-cell" title={value.length > 40 ? value : undefined}
+        <div key={column} className="csv-cell" {...tooltipAttrs(value.length > 40 ? value : undefined, undefined, true)}
           style={{ left: gutter + prefix[column], width: widths[column] }}>
           {value}
         </div>,

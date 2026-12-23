@@ -9,8 +9,8 @@ tags: ["metadata", "redb", "workspace"]
 source_paths: ["crates/ide-core/src/lib.rs", "crates/ide-core/src/workspace_state.rs", "crates/ide-host/src/index_scope.rs", "crates/ide-host/src/ops/project.rs", "crates/ide-host/src/ops/vcs/commands.rs", "crates/ide-host/tests/vcs_shelf_roots.rs", "crates/ide-host/tests/workspaces.rs", "crates/ide-run/src/config.rs", "crates/ide-run/src/go.rs", "crates/ide-run/tests/config.rs", "crates/ide-run/tests/detect.rs", "crates/ide-run/tests/import_vscode.rs", "crates/ide-vcs/src/changelists.rs", "crates/ide-workspace/src/settings.rs", "crates/ide-workspace/src/workspace.rs", "src-tauri/src/ipc_workspace_connection_tests.rs", "src-tauri/src/workspace_connections.rs", "src-tauri/src/workspace_connections_write.rs", "src-tauri/src/workspace_connections_write_tests.rs", "ui/workbench/connections/ConnectionFormDialog.tsx", "ui/workspaceAPI.ts"]
 related_specs: ["feature.indexing", "feature.commit-projects"]
 last_doc_update_at: "2026-12-20T00:00:00Z"
-last_verified_at: "2026-12-20T00:00:00Z"
-last_verified_code_commit: "2239953"
+last_verified_at: "2026-12-22T21:28:44Z"
+last_verified_code_commit: "1a2194d"
 last_source_change_commit: "223995326391f93a0cba1768ba8b98c0609ffab9"
 last_source_change_at: "2026-12-17T12:16:50+07:00"
 source_fingerprint: "sha256:50a9da05b8b4300c2a1f0fd25acf0f5cad542ca8a623eabc9daf5082872c883b"

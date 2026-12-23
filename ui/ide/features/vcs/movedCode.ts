@@ -2,6 +2,7 @@
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
 import { getChunks, mergeViewSiblings, uncollapseUnchanged } from "@codemirror/merge";
 import { tx } from "@/platform/i18n";
+import { setTooltip } from "@/ui";
 import { chunkDecorations } from "./cm";
 import { getDiffInsights } from "./diffOptions";
 
@@ -24,9 +25,13 @@ class MovedCodeLink extends WidgetType {
     button.type = "button";
     button.className = "cm-diffMoveLink";
     if (this.edited)
-      button.title = isA
-        ? tx`Moved to line ${this.line} with internal edits`
-        : tx`Moved from line ${this.line} with internal edits`;
+      setTooltip(
+        button,
+        isA
+          ? tx`Moved to line ${this.line} with internal edits`
+          : tx`Moved from line ${this.line} with internal edits`,
+        true,
+      );
     button.textContent = this.edited
       ? isA
         ? tx`To L${this.line} (edited)`

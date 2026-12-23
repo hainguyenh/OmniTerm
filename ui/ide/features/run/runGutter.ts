@@ -10,7 +10,7 @@ import { emptyGutterSpacer, gutterSpacer, type EditorDocContext } from "@/editor
 import { useProject } from "@/platform/project";
 import { isVirtualUri } from "@/platform/virtualDocs";
 import { shortcutLabel } from "@/platform/keymap";
-import { gutterIconMarkup, showContextMenu, type MenuItem } from "@/ui";
+import { gutterIconMarkup, setTooltip, showContextMenu, type MenuItem } from "@/ui";
 import { notifications, runExecutors } from "@/workbench/contributions";
 import {
   canDebugProduced,
@@ -166,9 +166,10 @@ class RunMarker extends GutterMarker {
   override toDOM(): Node {
     const el = document.createElement("div");
     el.className = styles.runMarker ?? "";
-    el.title = `${targetTitle(this.target)} '${label(this.target)}'`;
+    const tip = `${targetTitle(this.target)} '${label(this.target)}'`;
+    setTooltip(el, tip, true);
     el.setAttribute("role", "button");
-    el.setAttribute("aria-label", el.title);
+    el.setAttribute("aria-label", tip);
     el.innerHTML = gutterIconMarkup(markerIcon(this.target.kind, this.state)) ?? "";
     return el;
   }

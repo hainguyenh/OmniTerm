@@ -19,6 +19,7 @@ export const AGENT_SETTINGS_DEFAULTS: ResolvedAgentSettings = {
   expandToolOutput: false,
   sendWith: "enter",
   whileRunning: "queue",
+  promptSuggestions: false,
   defaults: {},
   mcpServers: {},
   sessionFolders: [],

@@ -114,8 +114,9 @@ function createTauriAPI(): any {
       list: () => invoke<any[]>('omni_plugin_list').catch(() => []),
       /** Ids of the IDE plugins the app ships (listed as built in by the Plugins dialog). */
       builtinIds: () => invoke<string[]>('builtin_plugin_ids').catch(() => [] as string[]),
+      /** Rejects with the reason when the feature could not be switched. */
       setEnabled: (id: string, enabled: boolean) =>
-        invoke<any>('omni_plugin_set_enabled', { id, enabled }).catch(() => null),
+        invoke<any>('omni_plugin_set_enabled', { id, enabled }),
       /** A built-in feature was enabled or disabled (in any window). */
       onChanged: (callback: () => void) => onEvent<unknown>('omniterm://plugins-changed', () => callback()),
     },

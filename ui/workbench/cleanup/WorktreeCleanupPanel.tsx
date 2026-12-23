@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 
 import { Button, Checkbox, Select } from '../../ide/ui'
+import { tooltipAttrs } from '../../ide/ui/Tooltip'
 import { progressText } from '../cleanupJob'
 import { formatBytes } from '../sessions/sessionCleanupModel'
 
@@ -40,16 +41,16 @@ function WorktreeRow({ entry, suggestion, checked, disabled, onToggle }: {
       <Checkbox aria-label={`Select ${entry.path}`} checked={checked} disabled={disabled} onChange={onToggle} className="mt-0.5" />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
-          <span className="truncate font-semibold" title={name}>{name}</span>
+          <span className="truncate font-semibold" {...tooltipAttrs(name, undefined, true)}>{name}</span>
           <span className="shrink-0 text-[11px]" style={{ color: verdict.color }} data-testid="worktree-cleanup-verdict">
             {verdict.label}
           </span>
           <span className="ml-auto shrink-0 tabular-nums">{entry.bytes === null ? '—' : formatBytes(entry.bytes)}</span>
         </div>
-        <div className="truncate text-[11px] text-[var(--fg-muted)]" title={suggestion.reasons.join(' · ')}>
+        <div className="truncate text-[11px] text-[var(--fg-muted)]" {...tooltipAttrs(suggestion.reasons.join(' · '), undefined, true)}>
           {suggestion.reasons.join(' · ')}
         </div>
-        <div className="truncate text-[11px] text-[var(--fg-muted)]" title={entry.path}>
+        <div className="truncate text-[11px] text-[var(--fg-muted)]" {...tooltipAttrs(entry.path, undefined, true)}>
           {entry.path}
         </div>
       </div>
@@ -137,7 +138,7 @@ export function WorktreeCleanupPanel() {
           {rows.map(({ entry, suggestion }, index) => (
             <div key={entry.path} role="listitem">
               {(index === 0 || rows[index - 1]?.entry.repo !== entry.repo) && (
-                <div className="sticky top-0 border-b border-[var(--border)] bg-[var(--bg-island)] px-2 py-1 font-semibold" title={entry.repo}>
+                <div className="sticky top-0 border-b border-[var(--border)] bg-[var(--bg-island)] px-2 py-1 font-semibold" {...tooltipAttrs(entry.repo, undefined, true)}>
                   {entry.repoName}
                 </div>
               )}

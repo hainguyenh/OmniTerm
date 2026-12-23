@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Icon } from "@/ui";
+import { Icon, tooltipAttrs } from "@/ui";
 import { tx } from "@/platform/i18n";
 import styles from "./BranchSync.module.css";
 
@@ -33,7 +33,7 @@ function BranchSyncItem({
 }) {
   const label = direction === "incoming" ? tx`${count} incoming commits` : tx`${count} outgoing commits`;
   return (
-    <span className={clsx(styles.item, styles[direction])} role="img" aria-label={label} title={label}>
+    <span className={clsx(styles.item, styles[direction])} role="img" aria-label={label} {...tooltipAttrs(label, undefined, true)}>
       <Icon name={direction === "incoming" ? "vcs-incoming" : "vcs-outgoing"} size={12} />
       {showCount && <span>{count}</span>}
     </span>

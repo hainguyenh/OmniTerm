@@ -18,6 +18,7 @@ import {
   SplitPanel,
   T,
   Tree,
+  tooltipAttrs,
 } from "@/ui";
 import { ask } from "@/workbench/messages";
 import { openDialog } from "./dialogs";
@@ -723,7 +724,7 @@ function PushDialog({ target: pushTarget, onClose }: { target: PushTarget; onClo
       resizable="both"
       footerStart={
         <>
-          <span title={protectedTarget ? `Force push to protected branch '${target}' is prohibited` : undefined}>
+          <span {...tooltipAttrs(protectedTarget ? `Force push to protected branch '${target}' is prohibited` : undefined, undefined, true)}>
             <Checkbox
               checked={force && !protectedTarget}
               disabled={protectedTarget}

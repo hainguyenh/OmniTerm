@@ -367,3 +367,30 @@ async fn replace_overwrites_stores_while_merge_appends_without_colliding() {
         "replace must drop absent entries"
     );
 }
+
+#[tokio::test]
+async fn an_import_never_lets_browsers_control_agents_outside_omniterm() {
+    const KEY: &str = "outsideAgentsInBrowser";
+    let _guard = crate::test_support::lock();
+    let app = mock_app();
+    let import = |allowed: bool, strategy: &str| {
+        let envelope = json!({ "version": 1, "sections": { "appSettings": { (KEY): allowed } } });
+        import_settings(app.handle().clone(), envelope, strategy.to_string())
+    };
+    let save =
+        |allowed: bool| settings::save_settings(app.handle().clone(), json!({ (KEY): allowed }));
+    save(false).await.expect("off");
+    for strategy in ["merge", "replace"] {
+        import(true, strategy).await.expect("import");
+        assert_eq!(
+            settings::read_settings(app.handle())[KEY],
+            json!(false),
+            "{strategy}"
+        );
+    }
+    save(true).await.expect("on");
+    import(true, "replace").await.expect("import");
+    assert_eq!(settings::read_settings(app.handle())[KEY], json!(true));
+    import(false, "merge").await.expect("import");
+    assert_eq!(settings::read_settings(app.handle())[KEY], json!(false));
+}

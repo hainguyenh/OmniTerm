@@ -15,6 +15,7 @@ import { AGENT_LABELS, clampLimit, effectiveConfig, pruneOverride, wakeConfigWit
 import { isHeld } from './quotaGuard'
 import { isWeeklyVisible } from './quotaPolicy'
 import { clearManualPause, quotaCommands, setEditing, setOverride, setProfileOverride, useQuota } from './quotaStore'
+import { Tooltip } from '../../components/Tooltip'
 
 const WAKE_MODES: Array<{ id: WakeMode; label: string }> = [
   { id: 'off', label: 'Off' },
@@ -369,15 +370,19 @@ export function QuotaOverridePopover({
           >
             Reset
           </button>
-          <button
-            type="button"
-            disabled={!dirty || !promptValid}
-            onClick={handleApply}
-            title={!promptValid ? 'Fix the wake prompt before applying' : undefined}
-            className="px-2.5 py-1 rounded-lg bg-theme-accent text-theme-accent-fg font-semibold disabled:opacity-40"
-          >
-            Apply
-          </button>
+          <Tooltip content={!promptValid ? 'Fix the wake prompt before applying' : undefined} placement="top">
+            {/* A disabled button gets no mouse events, so the tooltip belongs to a wrapper. */}
+            <span className="inline-flex">
+              <button
+                type="button"
+                disabled={!dirty || !promptValid}
+                onClick={handleApply}
+                className="px-2.5 py-1 rounded-lg bg-theme-accent text-theme-accent-fg font-semibold disabled:opacity-40"
+              >
+                Apply
+              </button>
+            </span>
+          </Tooltip>
         </div>
       </div>
     </div>

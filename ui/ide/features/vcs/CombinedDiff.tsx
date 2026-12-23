@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { tx } from "@/platform/i18n";
 import { relativeDir, useProject } from "@/platform/project";
-import { Icon, IconButton, T, fileIconName } from "@/ui";
+import { Icon, IconButton, tooltipAttrs, T, fileIconName } from "@/ui";
 import { editorService, type EditorInput } from "@/workbench/contributions";
 import { setAllInOneDiff, type CombinedDiffData } from "./allInOneDiff";
 import { DiffEditor } from "./DiffEditor";
@@ -73,11 +73,11 @@ function Block({
           onClick={onToggle}
         />
         <Icon name={fileIconName(name)} size={16} />
-        <span className={styles.name} style={{ color: KIND_COLOR[kind] }} title={tx(KIND_LABEL[kind])}>
+        <span className={styles.name} style={{ color: KIND_COLOR[kind] }} {...tooltipAttrs(tx(KIND_LABEL[kind]), undefined, true)}>
           {name}
         </span>
         {dir && (
-          <span className={styles.dir} title={item.path}>
+          <span className={styles.dir} {...tooltipAttrs(item.path, undefined, true)}>
             {dir}
           </span>
         )}

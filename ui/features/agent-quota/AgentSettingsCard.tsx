@@ -10,6 +10,7 @@ import { AgentIcon, QuotaLine } from './QuotaLine'
 import { AGENT_LABELS, clampLimit, WINDOW_KINDS, WINDOW_LABELS } from './quotaConfig'
 import { useCoarseNow } from './quotaStore'
 import { CompactSwitch, FIELD, SubHeading, Switch } from './settingsControls'
+import { Tooltip } from '../../components/Tooltip'
 
 const WAKE_MODES: Array<{ id: WakeMode; label: string }> = [
   { id: 'off', label: 'Off' },
@@ -134,16 +135,20 @@ export function AgentSettingsCard({ agent, config, onChange, defaultExpanded = f
               ariaLabel={`Resume ${name} after the reset`}
             />
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-theme-dim">
-              <label className="flex items-center gap-1.5" title="Minutes after a reset before resuming, so the provider has really rolled over.">
-                Resume delay (min)
-                <input type="number" min={0} max={120} value={config.resumeDelayMinutes} className={`${FIELD} w-14`}
-                  onChange={(event) => patch({ resumeDelayMinutes: minutes(event.target.value, 0, 120) })} />
-              </label>
-              <label className="flex items-center gap-1.5" title="How long usage keeps being checked often after a suspend.">
-                Watch after suspend (min)
-                <input type="number" min={1} max={60} value={config.guardMinutes} className={`${FIELD} w-14`}
-                  onChange={(event) => patch({ guardMinutes: minutes(event.target.value, 1, 60) })} />
-              </label>
+              <Tooltip content="Minutes after a reset before resuming, so the provider has really rolled over." placement="top">
+                <label className="flex items-center gap-1.5">
+                  Resume delay (min)
+                  <input type="number" min={0} max={120} value={config.resumeDelayMinutes} className={`${FIELD} w-14`}
+                    onChange={(event) => patch({ resumeDelayMinutes: minutes(event.target.value, 0, 120) })} />
+                </label>
+              </Tooltip>
+              <Tooltip content="How long usage keeps being checked often after a suspend." placement="top">
+                <label className="flex items-center gap-1.5">
+                  Watch after suspend (min)
+                  <input type="number" min={1} max={60} value={config.guardMinutes} className={`${FIELD} w-14`}
+                    onChange={(event) => patch({ guardMinutes: minutes(event.target.value, 1, 60) })} />
+                </label>
+              </Tooltip>
               <label className="flex items-center gap-1.5">
                 <input type="checkbox" checked={config.hardStopAtPct !== null}
                   onChange={() => patch({ hardStopAtPct: config.hardStopAtPct === null ? 99 : null })} />
@@ -162,17 +167,21 @@ export function AgentSettingsCard({ agent, config, onChange, defaultExpanded = f
             />
             {config.resumeRecovery.enabled && (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-theme-dim">
-                <label className="flex items-center gap-1.5" title="Seconds to wait after resume before checking for interrupted response error.">
-                  Check delay (s)
-                  <input type="number" min={1} max={30} value={config.resumeRecovery.delaySeconds} className={`${FIELD} w-14`}
-                    onChange={(event) => patch({ resumeRecovery: { ...config.resumeRecovery, delaySeconds: minutes(event.target.value, 1, 30) } })} />
-                </label>
-                <label className="flex flex-1 min-w-[12rem] items-center gap-1.5" title="Command to send into the terminal when the interrupted error is detected (e.g. continue or tiếp tục).">
-                  Continue command
-                  <input type="text" maxLength={120} value={config.resumeRecovery.prompt} className={`${FIELD} flex-1`}
-                    aria-label={`${name} continue command`}
-                    onChange={(event) => patch({ resumeRecovery: { ...config.resumeRecovery, prompt: event.target.value } })} />
-                </label>
+                <Tooltip content="Seconds to wait after resume before checking for interrupted response error." placement="top">
+                  <label className="flex items-center gap-1.5">
+                    Check delay (s)
+                    <input type="number" min={1} max={30} value={config.resumeRecovery.delaySeconds} className={`${FIELD} w-14`}
+                      onChange={(event) => patch({ resumeRecovery: { ...config.resumeRecovery, delaySeconds: minutes(event.target.value, 1, 30) } })} />
+                  </label>
+                </Tooltip>
+                <Tooltip content="Command to send into the terminal when the interrupted error is detected (e.g. continue or tiếp tục)." placement="top">
+                  <label className="flex flex-1 min-w-[12rem] items-center gap-1.5">
+                    Continue command
+                    <input type="text" maxLength={120} value={config.resumeRecovery.prompt} className={`${FIELD} flex-1`}
+                      aria-label={`${name} continue command`}
+                      onChange={(event) => patch({ resumeRecovery: { ...config.resumeRecovery, prompt: event.target.value } })} />
+                  </label>
+                </Tooltip>
               </div>
             )}
           </div>

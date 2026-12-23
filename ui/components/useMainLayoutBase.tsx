@@ -208,6 +208,8 @@ export function useMainLayoutBase({
   const [activeView, setActiveView] = useState<ActivityView | null>('workspace');
   const [alwaysAwake, setAlwaysAwake] = useState<AlwaysAwakeStatus>({
       enabled: false,
+      alwaysAwake: false,
+      allowScreenSleep: true,
       mode: 'activeOnly',
       expiresAtMs: 0,
       activeSessionCount: 0,

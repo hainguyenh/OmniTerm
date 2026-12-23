@@ -6,6 +6,7 @@
  */
 import type { ReactNode } from "react";
 import { tx, txTemplate, useTx } from "@/platform/i18n";
+import { tooltipAttrs } from "@/ui/Tooltip";
 import type {
   GHActor,
   GHLabel,
@@ -295,7 +296,7 @@ function CommitsItem({ commits, prAuthor }: { commits: TimelineCommit[]; prAutho
                     {actorLink(actor)}
                     {author?.date && (
                       <>
-                        &nbsp;<span title={fullDateTime(author.date)}>{prettyDate(author.date)}</span>
+                        &nbsp;<span {...tooltipAttrs(fullDateTime(author.date), undefined, true)}>{prettyDate(author.date)}</span>
                       </>
                     )}
                   </p>

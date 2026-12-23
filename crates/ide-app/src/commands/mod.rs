@@ -43,6 +43,7 @@ pub mod search;
 pub mod spell;
 pub mod ssh;
 pub mod syntax;
+pub mod system_notify;
 pub mod term;
 pub mod tools;
 pub mod vcs;
@@ -149,6 +150,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
         agent::agent_set_config,
         agent::agent_fork,
         agent::agent_rollback,
+        agent::agent_rewind_files,
         agent::agent_probe,
         agent::agent_cancel,
         agent::agent_stop_background,
@@ -486,6 +488,9 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
         window::window_toggle_fullscreen,
         window::window_toggle_zoom,
         window::window_flash_taskbar,
+        system_notify::window_can_notify_os,
+        system_notify::window_notify_os,
+        system_notify::window_set_unread_badge,
         window::window_set_titlebar_height,
         window::window_is_fullscreen,
         window_drag::window_start_drag,

@@ -6,7 +6,7 @@
 import { StateEffect, StateField, type Extension, type Range } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet } from "@codemirror/view";
 import { getChunks, getOriginalDoc, type Chunk, type MergeView } from "@codemirror/merge";
-import { iconMarkup } from "@/ui";
+import { iconMarkup, setTooltip } from "@/ui";
 import { transferChunk } from "./diffOptions";
 
 /** Copies chunk `index` of `mv` from `source` to the other side (an undoable user edit). */
@@ -34,7 +34,7 @@ export function arrowButton(dir: "a-to-b" | "b-to-a", run: (chunkIndex: number) 
   btn.className = `cm-diffArrow cm-diffArrow-${dir}`;
   const label = dir === "a-to-b" ? "Apply change to the right (Replace ›››)" : "Apply change to the left (‹‹‹ Replace)";
   btn.setAttribute("aria-label", label);
-  btn.title = label;
+  setTooltip(btn, label);
   btn.innerHTML = iconMarkup(dir === "a-to-b" ? "diff-arrow-right" : "diff-arrow-left", 14) ?? "";
   btn.addEventListener("mousedown", (e) => {
     // Handled here rather than by MergeView's own (one-directional) revert handler.
@@ -80,7 +80,7 @@ class RevertWidget extends WidgetType {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "cm-diffHoverRevert";
-    btn.title = "Revert this change";
+    setTooltip(btn, "Revert this change");
     btn.setAttribute("aria-label", "Revert this change");
     btn.innerHTML = `${iconMarkup("revert", 12) ?? ""}<span>Revert</span>`;
     btn.addEventListener("mousedown", (e) => {

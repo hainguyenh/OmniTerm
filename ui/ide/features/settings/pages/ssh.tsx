@@ -13,7 +13,7 @@ import {
   type SshAuthValid,
   type SshConfigValid,
 } from "@/platform/remoteSettings";
-import { Button, Checkbox, IconButton, Input, type SelectOption, T } from "@/ui";
+import { Button, Checkbox, IconButton, Input, tooltipAttrs, type SelectOption, T } from "@/ui";
 import { Row, Section, Select } from "../components/Form";
 import { useSetting } from "../components/context";
 import { stageSshSecret, useSettingsDialog } from "../model/staging";
@@ -339,10 +339,10 @@ function SshConfigsEditor() {
               className={clsx(styles.toolRow, c.id === selected && styles.toolRowSelected)}
               onMouseDown={() => setSelected(c.id)}
             >
-              <span className={styles.toolName} title={c.name.trim() || sshLabel(c) || c.id}>
+              <span className={styles.toolName} {...tooltipAttrs(c.name.trim() || sshLabel(c) || c.id, undefined, true)}>
                 {c.name.trim() || sshLabel(c) || c.id}
               </span>
-              <span className={styles.toolGroup} title={sshLabel(c)}>
+              <span className={styles.toolGroup} {...tooltipAttrs(sshLabel(c), undefined, true)}>
                 {sshLabel(c)}
               </span>
             </div>

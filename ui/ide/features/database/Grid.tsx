@@ -17,7 +17,7 @@ import {
 } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import clsx from "clsx";
-import { Checkbox, Dialog, Icon, lockDragCursor, Popup, SelectListbox, showContextMenu, type MenuItem } from "@/ui";
+import { Checkbox, Dialog, Icon, lockDragCursor, Popup, SelectListbox, showContextMenu, tooltipAttrs, type MenuItem } from "@/ui";
 import { parseDelimited, toCsv, toOneRow, toTsv, type Cell } from "./model";
 import { initialJsonText, isJsonColumn, isJsonValue } from "./jsonValue";
 import { JsonValueWindow } from "./JsonValueEditor";
@@ -603,7 +603,7 @@ export function Grid(props: GridProps) {
                 key={ci}
                 role="columnheader"
                 className={clsx(styles.headerCell, onSort && styles.sortable)}
-                title={`${c.name}: ${c.type}${onSort ? "\nClick to sort, ⇧-click to add to the sort" : ""}`}
+                {...tooltipAttrs(`${c.name}: ${c.type}${onSort ? "\nClick to sort, ⇧-click to add to the sort" : ""}`, undefined, true)}
                 onClick={(e) => onSort?.(c.name, e.shiftKey)}
               >
                 <Icon
@@ -617,7 +617,7 @@ export function Grid(props: GridProps) {
                     type="button"
                     className={clsx(styles.headerFilter, props.filtered?.(ci) && styles.headerFilterOn)}
                     aria-label={`Filter ${c.name}`}
-                    title={tx("Local filter")}
+                    {...tooltipAttrs(tx("Local filter"), undefined, true)}
                     onMouseDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -739,7 +739,7 @@ export function Grid(props: GridProps) {
                       if (dragging.current) setSel((s) => (s ? { ...s, r1: r, c1: c } : s));
                     }}
                     onDoubleClick={() => startEdit(r, c)}
-                    title={val != null && val.length > 40 ? val.slice(0, 2000) : undefined}
+                    {...tooltipAttrs(val != null && val.length > 40 ? val.slice(0, 2000) : undefined, undefined, true)}
                   >
                     {lit ? (
                       <>

@@ -19,6 +19,7 @@ import {
   rowSelectionMode,
   SINGLE_FIRST,
   type RowSelection,
+  tooltipAttrs,
   T,
 } from "@/ui";
 import {
@@ -407,7 +408,7 @@ function RecentFilesDialog() {
           />
         </div>
       </div>
-      <footer className={styles.footer} title={footerPath}>
+      <footer className={styles.footer} {...tooltipAttrs(footerPath, undefined, true)}>
         <span className={styles.footerPath}>
           <bdi>{footerPath}</bdi>
         </span>

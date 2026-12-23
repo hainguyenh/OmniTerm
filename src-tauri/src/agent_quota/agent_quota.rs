@@ -15,11 +15,11 @@ use tauri::{AppHandle, Manager, Runtime};
 #[path = "agent_census.rs"]
 mod agent_census;
 #[path = "agent_detect.rs"]
-mod agent_detect;
+pub(crate) mod agent_detect;
 #[path = "agent_guard.rs"]
 mod agent_guard;
 #[path = "agent_snapshot.rs"]
-mod agent_snapshot;
+pub(crate) mod agent_snapshot;
 #[path = "bridge_commands.rs"]
 pub mod bridge_commands;
 #[path = "process_suspend.rs"]

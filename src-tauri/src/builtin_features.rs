@@ -1,6 +1,6 @@
-//! Desktop side of the built-in features (Agent Quota, Always Awake): their on/off state lives in
-//! the app settings (`app_core::builtin_features`), and they appear in the plugin list so the
-//! Plugins dialog can switch them.
+//! Desktop side of the built-in features (Agent Quota, Always Awake, Web Access): their on/off
+//! state lives in the app settings (`app_core::builtin_features`), and they appear in the plugin
+//! list so the Plugins dialog can switch them.
 
 use app_core::builtin_features as features;
 use serde_json::Value;
@@ -23,7 +23,8 @@ pub(crate) fn descriptors<R: Runtime>(app: &AppHandle<R>) -> Vec<Value> {
     features::descriptors(&read_settings(app), &app.package_info().version.to_string())
 }
 
-/// Switch a built-in feature; `Ok(None)` when `id` is not one.
+/// Switch a built-in feature; `Ok(None)` when `id` is not one. Web Access stays off, with the
+/// reason as the error, when its server cannot start.
 pub(crate) fn set_enabled<R: Runtime>(
     app: &AppHandle<R>,
     id: &str,
@@ -33,8 +34,15 @@ pub(crate) fn set_enabled<R: Runtime>(
     let Some(patch) = features::enabled_patch(&settings, id, enabled) else {
         return Ok(None);
     };
-    let merged = merge_shallow(&settings, &patch);
-    write_settings_raw(app, merged.clone())?;
+    let merged = if id == features::WEB_ACCESS {
+        // Its switch starts and stops a server, so it writes the setting itself, in turn.
+        crate::web_access::switch(app, enabled)?;
+        read_settings(app)
+    } else {
+        let merged = merge_shallow(&settings, &patch);
+        write_settings_raw(app, merged.clone())?;
+        merged
+    };
     if id == features::ALWAYS_AWAKE {
         if let Some(state) = app.try_state::<AlwaysAwakeState>() {
             state.set_feature_enabled(enabled);

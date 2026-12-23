@@ -36,6 +36,10 @@
   box-shadow: inset 0 0 0 1.5px var(--accent);
   pointer-events: none;
 }
+/* A phone browser fills the screen with one pane: a frame marks nothing there. */
+:global([data-layout="phone"]) .activePane:only-child::after {
+  content: none;
+}
 /* Gaps between pane islands: 4px of frame, an 8px hit area and a 2px accent line on hover. */
 .group > .paneGap,
 .group > .paneGap[data-separator] {
@@ -180,6 +184,10 @@
   padding: 1px;
   border-radius: var(--radius-small);
   background-color: var(--bg-editor, var(--bg-island, var(--bg-app)));
+}
+/* Nothing to offer (a phone browser has no Split Right): no empty box over the text. */
+.floatingEditorActions:not(:has(button)) {
+  display: none;
 }
 .editorActionSlot {
   display: contents;
@@ -370,6 +378,14 @@
 .tabsBottom .tabs {
   border-bottom: none;
   border-top: 1px solid var(--border-editor-tabs, var(--border));
+}
+/* A phone browser: the tabs are where the thumb is, above the bar of screens. */
+:global([data-layout="phone"]) .pane:not(.tabsVertical) {
+  flex-direction: column-reverse;
+}
+:global([data-layout="phone"]) .pane:not(.tabsVertical) .tabs {
+  border-top: 1px solid var(--border-editor-tabs, var(--border));
+  border-bottom: none;
 }
 /* Tabs on the left / right of the editor (a column). */
 .tabsVertical {

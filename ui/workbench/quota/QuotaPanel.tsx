@@ -1,5 +1,6 @@
 import type { QuotaDock } from '../../features/agent-quota/quotaDock'
 import { Icon } from '../../ide/ui'
+import { tooltipAttrs } from '../../ide/ui/Tooltip'
 import { SESSIONS_ICON } from '../shellIcons'
 import { useSessionBridge } from '../sessions/sessionBridge'
 
@@ -39,7 +40,7 @@ function AgentGroup({ group }: { group: QuotaAgentGroup }) {
       {group.profiles.map((row) => {
         const marked = group.active && row.active
         return (
-          <div key={row.key} title={row.detail}>
+          <div key={row.key} {...tooltipAttrs(row.detail, undefined, true)}>
             <div className="omt-q-prof" data-active={marked || undefined}>
               <span className="omt-q-prof-name">{`${marked ? '● ' : ''}${row.name}`}</span>
               <div className="omt-q-progress">
@@ -87,7 +88,7 @@ export function QuotaDockButtons() {
         <button
           key={dock}
           type="button"
-          title={`Move quota to: ${label}`}
+          {...tooltipAttrs(`Move quota to: ${label}`, undefined, true)}
           aria-label={`Move quota to: ${label}`}
           aria-pressed={current === dock || (dock === 'right' && current === 'both')}
           onClick={() => setQuotaDock(dock)}

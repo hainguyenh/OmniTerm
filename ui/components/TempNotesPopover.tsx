@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import type { TempNoteMeta } from '../tempNotesAPI'
 
 import { TempNotesList } from './TempNotesList'
+import { Tooltip } from './Tooltip'
 
 import './sticky-notes.css'
 
@@ -77,15 +78,16 @@ export const TempNotesPopover: React.FC<TempNotesPopoverProps> = ({ anchorRect, 
           <span className="sticky-notes-count">({notes.length})</span>
         </div>
         <div className="sticky-note-actions">
-          <button
-            type="button"
-            onClick={handleNewNote}
-            className="sticky-note-action"
-            title="New sticky note"
-            aria-label="New sticky note"
-          >
-            <Plus className="w-3.5 h-3.5" />
-          </button>
+          <Tooltip content="New sticky note" placement="bottom">
+            <button
+              type="button"
+              onClick={handleNewNote}
+              className="sticky-note-action"
+              aria-label="New sticky note"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+          </Tooltip>
           <button
             type="button"
             onClick={onClose}

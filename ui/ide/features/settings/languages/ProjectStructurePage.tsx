@@ -20,6 +20,7 @@ import {
   type FolderKind,
   type IconName,
   type SelectOption,
+  tooltipAttrs,
   T,
 } from "@/ui";
 import { SettingsFormContext } from "@/workbench/contributions";
@@ -271,13 +272,13 @@ function ContentRoots({ root }: { root: string }) {
         <T>Add Content Root</T>
       </Button>
       <div className={clsx(styles.rootItem, styles.contentRoot)}>
-        <span className={styles.rootPath} title={root}>
+        <span className={styles.rootPath} {...tooltipAttrs(root, undefined, true)}>
           {root}
         </span>
       </div>
       {list.map((r) => (
         <div key={r} className={clsx(styles.rootItem, styles.contentRoot)}>
-          <span className={styles.rootPath} title={r}>
+          <span className={styles.rootPath} {...tooltipAttrs(r, undefined, true)}>
             {r}
           </span>
           <IconButton
@@ -665,7 +666,7 @@ function ModuleSourcesTab({ moduleKey }: { moduleKey: string }) {
                 const shown = x.path || name || ".";
                 return (
                   <div key={x.path} className={styles.rootItem}>
-                    <span className={styles.rootPath} title={x.path || root || undefined}>
+                    <span className={styles.rootPath} {...tooltipAttrs(x.path || root || undefined, undefined, true)}>
                       {shown}
                       {x.detectedFrom && (
                         <span className={styles.rootHint}> {tx`detected from ${x.detectedFrom}`}</span>
@@ -788,7 +789,7 @@ function ProjectDependencies() {
               onChange={(checked) => toggle(c.path, checked)}
               aria-label={tx`The project depends on ${c.name}`}
             />
-            <span className={styles.rootPath} title={c.path}>
+            <span className={styles.rootPath} {...tooltipAttrs(c.path, undefined, true)}>
               {tildify(c.path)}
             </span>
           </div>
@@ -856,7 +857,7 @@ function MemberDependencies({ members }: { members: readonly string[] }) {
                 aria-selected={m.path === active}
                 className={clsx(styles.sideItem, m.path === active && styles.sideItemActive)}
                 onClick={() => setSelected(i)}
-                title={m.path}
+                {...tooltipAttrs(m.path, undefined, true)}
               >
                 <Icon name="module" size={14} />
                 <span className={styles.sideItemLabel}>{m.name}</span>
@@ -880,7 +881,7 @@ function MemberDependencies({ members }: { members: readonly string[] }) {
                     onChange={(checked) => toggle(c.path, checked)}
                     aria-label={tx`The root depends on ${c.name}`}
                   />
-                  <span className={styles.rootPath} title={c.path}>
+                  <span className={styles.rootPath} {...tooltipAttrs(c.path, undefined, true)}>
                     {tildify(c.path)}
                   </span>
                 </div>
@@ -2000,7 +2001,7 @@ function SdksSection() {
                       </td>
                       <td>{r.name}</td>
                       <td className={styles.versionCell}>{r.version || "—"}</td>
-                      <td className={styles.path} title={r.path}>
+                      <td className={styles.path} {...tooltipAttrs(r.path, undefined, true)}>
                         {tildify(r.path)}
                       </td>
                     </tr>

@@ -6,6 +6,7 @@ import { EditorState, RangeSetBuilder, type Extension } from "@codemirror/state"
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
 import { getIndentUnit } from "@codemirror/language";
 import { codeLenses, type CodeLens } from "@/editor/api";
+import { setTooltip } from "@/ui/Tooltip";
 import { guideVars, rainbowGuides } from "./indentGuides";
 import { LINE_INSET } from "./lineInset";
 
@@ -127,7 +128,7 @@ class LensWidget extends WidgetType {
       }
       const el = document.createElement(lens.run ? "button" : "span");
       el.className = lens.run ? "cm-omniterm-lensItem cm-omniterm-lensAction" : "cm-omniterm-lensItem";
-      if (lens.tooltip) el.title = lens.tooltip;
+      if (lens.tooltip) setTooltip(el, lens.tooltip, true);
       if (lens.icon && ICONS[lens.icon]) {
         const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
         svg.setAttribute("viewBox", "0 0 16 16");

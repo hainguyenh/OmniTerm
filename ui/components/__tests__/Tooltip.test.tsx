@@ -203,4 +203,45 @@ describe('Tooltip', () => {
     fireEvent.mouseOver(screen.getByText('icon'))
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
   })
+
+  it('shows only the innermost of nested tooltips', () => {
+    render(
+      <>
+        <GlobalButtonTooltips />
+        <Tooltip content="Row hint">
+          <div>
+            <button type="button"><Tooltip content="Full session name"><span>name</span></Tooltip></button>
+            <button type="button" aria-label="Close">x</button>
+          </div>
+        </Tooltip>
+      </>,
+    )
+    const shown = () => screen.queryAllByRole('tooltip').map((tip) => tip.textContent)
+    fireEvent.mouseOver(screen.getByText('name'))
+    act(() => vi.advanceTimersByTime(200))
+    expect(shown()).toEqual(['Full session name'])
+    fireEvent.mouseOut(screen.getByText('name'), { relatedTarget: screen.getByLabelText('Close') })
+    fireEvent.mouseOver(screen.getByLabelText('Close'), { relatedTarget: screen.getByText('name') })
+    act(() => vi.advanceTimersByTime(200))
+    expect(shown()).toEqual(['Close'])
+  })
+
+  it('says why a disabled button is disabled, without its own label on top', () => {
+    render(
+      <>
+        <GlobalButtonTooltips />
+        <Tooltip content="Fix the prompt first"><span><button type="button" disabled>Apply</button></span></Tooltip>
+      </>,
+    )
+    fireEvent.mouseOver(screen.getByText('Apply'))
+    act(() => vi.advanceTimersByTime(200))
+    expect(screen.getAllByRole('tooltip').map((tip) => tip.textContent)).toEqual(['Fix the prompt first'])
+  })
+
+  it('stays closed while a field inside the trigger has focus', () => {
+    render(<Tooltip content="Hint"><label>Delay<input aria-label="Delay" /></label></Tooltip>)
+    fireEvent.focus(screen.getByLabelText('Delay'))
+    act(() => vi.advanceTimersByTime(200))
+    expect(screen.queryByRole('tooltip')).toBeNull()
+  })
 })

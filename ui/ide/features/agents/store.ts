@@ -358,6 +358,18 @@ function onEntryEvent(s: AgentsState, e: EntryEvent) {
   else if (next !== current) useAgents.setState({ entries: new Map(s.entries).set(key, next) });
 }
 
+/**
+ * After a lost connection came back (Web Access): subscribes again and drops the loaded
+ * conversations, so that open ones are read anew instead of missing what happened meanwhile.
+ */
+export async function reconnect(): Promise<void> {
+  arrivedWhileLoading.clear();
+  streamingReply.clear();
+  // Open conversations load their entries when `loaded` turns true.
+  useAgents.setState({ loaded: false });
+  await connect();
+}
+
 export function disconnect() {
   generation++;
   arrivedWhileLoading.clear();
@@ -385,6 +397,9 @@ function onEvent(e: AgentEvent) {
     case "task": {
       const prev = s.tasks.get(e.task.id);
       useAgents.setState({ tasks: new Map(s.tasks).set(e.task.id, e.task) });
+      // The next turn may suggest the same words again.
+      if (!e.task.suggestion && s.composers.get(e.task.id)?.dismissedSuggestion)
+        updateComposer(e.task.id, { dismissedSuggestion: undefined });
       if (prev && (prev.title !== e.task.title || prev.status !== e.task.status)) notifyTabTitlesChanged();
       if (e.task.status === "archived") setUnread(e.task.id, false);
       else if (attentionChange(prev?.status, e.task.status)) markUnread(e.task.id);
@@ -573,16 +588,27 @@ export async function refreshProviders() {
 
 export const NO_COMMANDS: readonly AgentCommand[] = [];
 
+/** The folder and chat profile of a draft, whose commands are looked up before a task exists. */
+export interface CommandScope {
+  root: string;
+  profileId: string | null;
+  profileBindingKey: string | null;
+}
+
 /**
  * Slash commands to complete: what the agent offered (`offered`; fetched again when it
  * changes) plus, for Claude Code, the skills and custom commands on disk. Without `task`,
- * those of the project.
+ * those of the draft's folder and profile in `scope`.
  */
 export function useAgentCommands(
   provider: string | undefined,
   task: string | null,
   offered: readonly AgentCommand[],
+  scope?: CommandScope,
 ): readonly AgentCommand[] {
+  const root = scope?.root ?? null;
+  const profileId = scope?.profileId ?? null;
+  const profileBindingKey = scope?.profileBindingKey ?? null;
   const [found, setFound] = useState<{
     for: unknown[];
     list: readonly AgentCommand[];
@@ -590,15 +616,17 @@ export function useAgentCommands(
   useEffect(() => {
     if (!provider || !isTauri()) return;
     let alive = true;
-    call(commands.agentCommands(provider, task))
-      .then((list) => alive && setFound({ for: [provider, task, offered], list }))
+    call(commands.agentCommands(provider, task, root, profileId, profileBindingKey))
+      .then((list) => alive && setFound({ for: [provider, task, offered, root, profileId, profileBindingKey], list }))
       .catch(() => {});
     return () => {
       alive = false;
     };
-  }, [provider, task, offered]);
-  // Until the list for these arguments arrives, what the agent offered.
-  const current = found && found.for[0] === provider && found.for[1] === task && found.for[2] === offered;
+  }, [provider, task, offered, root, profileId, profileBindingKey]);
+  // Until the list for these arguments arrives, what the agent offered. Another folder's or
+  // account's list never stands in.
+  const current = found && [provider, task, offered, root, profileId, profileBindingKey]
+    .every((value, index) => found.for[index] === value);
   return current ? found.list : offered;
 }
 
@@ -876,11 +904,18 @@ export async function forkTask(task: string, turns: number | null): Promise<void
   openTask(copy.id);
 }
 
+/** The files of a sent message as the composer mentions them. */
+function fileRefs(task: string, paths: string[]): FileRef[] {
+  const cwd = useAgents.getState().tasks.get(task)?.cwd ?? "";
+  return paths.map((path) => ({ path, rel: path.startsWith(`${cwd}/`) ? path.slice(cwd.length + 1) : path }));
+}
+
 /** Puts a message back in the task's composer, above anything typed meanwhile. */
-function restoreComposer(task: string, text: string, images: AgentImage[]) {
+function restoreComposer(task: string, text: string, images: AgentImage[], files: string[] = []) {
   const current = composerDraft(task);
   updateComposer(task, {
     text: current.text ? `${text}\n${current.text}` : text,
+    files: [...fileRefs(task, files), ...current.files],
     images: [...images, ...current.images],
   });
   focusComposer(task);
@@ -915,7 +950,7 @@ export async function rerunFrom(task: string, turn: number, text: string, images
     return false;
   try {
     if (!(await stopForEdit(task))) return false;
-    await call(commands.agentRollback(task, turn));
+    await call(commands.agentRollback(task, turn, null));
     await call(commands.agentPrompt(task, { text, files: [], images }, false));
   } catch (e) {
     restoreComposer(task, text, images);
@@ -924,16 +959,27 @@ export async function rerunFrom(task: string, turn: number, text: string, images
   return true;
 }
 
-/** Drops `turn` and the later turns, and puts the message back in the composer to edit. */
-export async function retractFrom(task: string, turn: number, text: string, images: AgentImage[] = []): Promise<void> {
+/**
+ * Drops `turn` and the later turns, and puts the message back in the composer to edit. The
+ * project's `rewindFiles` first go back to how they were when it was sent.
+ */
+export async function retractFrom(
+  task: string,
+  turn: number,
+  text: string,
+  images: AgentImage[] = [],
+  rewindFiles: string[] | null = null,
+): Promise<void> {
   try {
     if (!(await stopForEdit(task))) return;
-    const prompt = await call(commands.agentRollback(task, turn));
-    // The agent only hands back the text; the images come from the message itself.
-    restoreComposer(task, prompt?.text ?? text, images);
+    const prompt = await call(commands.agentRollback(task, turn, rewindFiles));
+    // The images come from the message itself.
+    restoreComposer(task, prompt?.text ?? text, images, prompt?.files);
   } catch (e) {
     restoreComposer(task, text, images);
     throw e;
+  } finally {
+    if (rewindFiles) void refreshChanges(task);
   }
 }
 
@@ -960,14 +1006,9 @@ export const resendMessage = (task: string, text: string) =>
 export async function editQueued(task: string, queued: string): Promise<void> {
   const item = await call(commands.agentUnqueue(task, queued));
   const current = composerDraft(task);
-  const cwd = useAgents.getState().tasks.get(task)?.cwd ?? "";
-  const files: FileRef[] = item.prompt.files.map((path) => ({
-    path,
-    rel: path.startsWith(`${cwd}/`) ? path.slice(cwd.length + 1) : path,
-  }));
   updateComposer(task, {
     text: current.text ? `${item.prompt.text}\n${current.text}` : item.prompt.text,
-    files: [...files, ...current.files],
+    files: [...fileRefs(task, item.prompt.files), ...current.files],
     images: [...item.prompt.images, ...current.images],
   });
 }

@@ -14,6 +14,7 @@ import {
   registerDropTarget,
   showContextMenu,
   startPointerDrag,
+  tooltipAttrs,
 } from "@/ui";
 import {
   SESSION_KIND,
@@ -30,6 +31,7 @@ import { taskMenu } from "./taskActions";
 import { SessionEditor } from "./SessionEditor";
 import { HomeEditor } from "./HomeEditor";
 import { ExternalSessionHistory } from "./ExternalSessionHistory";
+import { RunningElsewhere } from "../../../features/outside-agents/RunningElsewhere";
 import styles from "./Agents.module.css";
 import { basename, useProject } from "@/platform/project";
 import { useTx } from "@/platform/i18n";
@@ -194,7 +196,7 @@ export function AgentsView() {
           ) : (
             <span
               className={styles.row}
-              title={n.task.error ?? n.task.title}
+              {...tooltipAttrs(n.task.error ?? n.task.title, undefined, true)}
               onPointerDown={(e) => dragTask(e, n.task.id)}
               onClick={(e) => {
                 if (inline && !e.metaKey && !e.ctrlKey && !e.shiftKey) showTask(n.task.id);
@@ -207,10 +209,10 @@ export function AgentsView() {
               {/* Ready tasks say so by their group; the others show what they're doing. */}
               {n.task.status !== "ready" && <TaskStatusIcon status={n.task.status} />}
               {unread.has(n.task.id) && (
-                <span className={styles.unreadDot} role="img" aria-label={tx("Unread")} title={tx("Unread")} />
+                <span className={styles.unreadDot} role="img" aria-label={tx("Unread")} {...tooltipAttrs(tx("Unread"), undefined, true)} />
               )}
               {project?.workspace && (
-                <span className={styles.taskProject} title={n.task.projectRoot ?? project.root}>
+                <span className={styles.taskProject} {...tooltipAttrs(n.task.projectRoot ?? project.root, undefined, true)}>
                   {basename(n.task.projectRoot ?? project.root)}
                 </span>
               )}
@@ -228,6 +230,7 @@ export function AgentsView() {
           </div>
         }
       />
+      <RunningElsewhere onOpen={() => setHistoryOpen(false)} />
     </div>
   );
 
@@ -250,7 +253,7 @@ export function AgentsView() {
               />
               <span
                 className={styles.dockedTitle}
-                title={dockedTitle ?? undefined}
+                {...tooltipAttrs(dockedTitle, undefined, true)}
                 onPointerDown={(e) => docked && dragTask(e, docked)}
               >
                 {homeOpen ? <T>New Agent Task</T> : dockedTitle}

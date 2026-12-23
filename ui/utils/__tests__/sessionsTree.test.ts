@@ -224,3 +224,51 @@ describe('buildSessionsTree', () => {
     expect(storedSessionCount(sections)).toBe(2)
   })
 })
+
+describe('buildSessionsTree with chats', () => {
+  const chat = { id: 'k1', name: 'Fix lexer', agent: 'claude', cwd: 'D:/workspace/OmniTerm' }
+  const onPane = { ...chat, tabId: 't2', sessionId: 's1' }
+  const ids = (patch: Partial<SessionsTreeInput>) => groups(patch).flatMap(g => g.sessions.map(s => s.id))
+
+  it('lists a chat without a terminal tab under its project', () => {
+    const rows = groups({ chats: [chat] })[0]?.sessions
+    expect(rows?.map(s => s.id)).toEqual(['t1', 't2', 'chat:k1'])
+    expect(rows?.[2]).toEqual({ id: 'chat:k1', name: 'Fix lexer', kind: 'agent', agent: 'claude', chat: { taskId: 'k1' } })
+    expect(ids({ chats: [chat], filter: 'agents' })).toEqual(['t2', 'chat:k1'])
+  })
+
+  it('lists a handed-over chat once, in place of its pane', () => {
+    // The pane's CLI has exited: a bare shell, or (until the next process scan) still Claude.
+    expect(ids({ chats: [onPane], agentOf: () => undefined })).toEqual(['t1', 'chat:k1', 't3', 't4'])
+    expect(ids({ chats: [onPane] })).toEqual(['t1', 'chat:k1', 't3', 't4'])
+  })
+
+  it('keeps the pane listed when another agent runs in it now', () => {
+    expect(ids({ chats: [onPane], agentOf: (id) => (id === 't2' ? 'codex' : undefined), filter: 'agents' }))
+      .toEqual(['t2', 'chat:k1'])
+  })
+
+  it('hides chats, and the panes they stand for, under Terminals and Resume', () => {
+    expect(ids({ chats: [chat, { ...onPane, id: 'k2' }], filter: 'terminals', agentOf: () => undefined }))
+      .toEqual(['t1', 't3', 't4'])
+    expect(ids({ chats: [chat, onPane], filter: 'resume' })).toEqual([])
+  })
+
+  it('does not offer to resume the session a chat holds', () => {
+    const held = stored({ id: 'claude:s1', sessionId: 's1', state: 'saved', bookmarked: true })
+    const other = stored({ id: 'claude:s2', sessionId: 's2' })
+    expect(ids({ chats: [onPane], stored: [held, other], filter: 'resume' })).toEqual(['stored:claude:s2'])
+  })
+
+  it('places a chat in the scoped workspace by its folder', () => {
+    const elsewhere = { ...chat, id: 'k2', cwd: 'D:/other/site' }
+    const nowhere = { ...chat, id: 'k3', cwd: 'E:/scratch/demo' }
+    const sections = buildSessionsTree(input({
+      tabs: [], chats: [chat, elsewhere, nowhere], workspaces: [workspace, second], scopeWorkspaceId: 'w1',
+    }))
+    expect(sections[0]?.groups.map(g => [g.label, g.sessions.map(s => s.id)])).toEqual([
+      ['OmniTerm', ['chat:k1']],
+      ['Others', ['chat:k3']],
+    ])
+  })
+})

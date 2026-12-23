@@ -22,7 +22,7 @@ const VIEW_MODES = [
 
 /** The view-mode switch: IDE icon buttons, so it takes the active theme's colours and tooltips. */
 export function PreviewTabActions({ tabId, path }: { tabId: string; path?: string }) {
-  const mode = usePreviewModeStore((s) => s.modes[tabId]) ?? 'split'
+  const mode = usePreviewModeStore((s) => s.modes[tabId] ?? s.fallback)
   const setMode = usePreviewModeStore((s) => s.setMode)
 
   return (
@@ -73,7 +73,7 @@ export function PreviewWrapper({
 }: PreviewWrapperProps) {
   const codeRef = useRef<HTMLDivElement>(null)
   const previewRef = useRef<HTMLDivElement>(null)
-  const mode = usePreviewModeStore((s) => s.modes[tabId]) ?? 'split'
+  const mode = usePreviewModeStore((s) => s.modes[tabId] ?? s.fallback)
   const setMode = usePreviewModeStore((s) => s.setMode)
   const ctrl = editorController()
   const explorer = useMarkdownExplorer() && kind === 'markdown'

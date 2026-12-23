@@ -15,7 +15,7 @@ import {
   type RunTargetKindValid,
   type RunTargetValid,
 } from "@/platform/remoteSettings";
-import { Button, Checkbox, Dialog, Icon, IconButton, Input, T, type SelectOption } from "@/ui";
+import { Button, Checkbox, Dialog, Icon, IconButton, Input, tooltipAttrs, T, type SelectOption } from "@/ui";
 import { Row, Section, Select } from "../components/Form";
 import { useSetting } from "../components/context";
 import { SshConfigSelect, useSshConfigs } from "../components/SshConfigSelect";
@@ -509,12 +509,12 @@ function RunTargetsEditor() {
               className={clsx(styles.toolRow, t.id === selected && styles.toolRowSelected)}
               onMouseDown={() => setSelected(t.id)}
             >
-              <span className={styles.toolName} title={t.name || t.id}>
+              <span className={styles.toolName} {...tooltipAttrs(t.name || t.id, undefined, true)}>
                 {t.name || t.id}
               </span>
               <span
                 className={styles.toolGroup}
-                title={t.kind === "ssh" ? (t.sshConfig ? sshName(t.sshConfig) : "") : containerSummary(t)}
+                {...tooltipAttrs(t.kind === "ssh" ? (t.sshConfig ? sshName(t.sshConfig) : "") : containerSummary(t), undefined, true)}
               >
                 {t.kind === "ssh" ? (t.sshConfig ? sshName(t.sshConfig) : "") : containerSummary(t)}
               </span>

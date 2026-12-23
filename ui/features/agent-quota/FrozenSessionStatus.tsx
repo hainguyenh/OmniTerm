@@ -3,6 +3,7 @@ import { ShieldAlert, Snowflake } from 'lucide-react'
 import { formatCountdown } from './quotaPolicy'
 import { showSuspendedOverlay } from './frozenOverlayEvents'
 import { setReviewSession, useQuota, useQuotaNow } from './quotaStore'
+import { Tooltip } from '../../components/Tooltip'
 
 /** Compact footer status for a session held by the quota guard. */
 export function FrozenSessionStatus({ sessionId }: { sessionId: string }) {
@@ -18,21 +19,22 @@ export function FrozenSessionStatus({ sessionId }: { sessionId: string }) {
     setReviewSession(sessionId)
   }
   return (
-    <button
-      type="button"
-      data-testid="aq-frozen-status"
-      onClick={handleClick}
-      className={`inline-flex min-w-0 items-center gap-1 rounded-full bg-theme-bg px-1.5 py-0.5 text-[10px] font-semibold transition-colors hover:text-theme-accent ${stopped ? 'text-theme-error' : 'text-theme-warning'}`}
-      aria-label={stopped ? 'Process stopped by quota guard' : 'Process frozen'}
-      title="Review suspended processes & threads"
-    >
-      {stopped ? <ShieldAlert className="h-3 w-3" /> : <Snowflake className="h-3 w-3" />}
-      {stopped ? 'Stopped' : 'Frozen'}
-      {countdown && (
-        <span className="font-normal text-theme-dim">
-          · resumes in {countdown}
-        </span>
-      )}
-    </button>
+    <Tooltip content="Review suspended processes & threads" placement="top">
+      <button
+        type="button"
+        data-testid="aq-frozen-status"
+        onClick={handleClick}
+        className={`inline-flex min-w-0 items-center gap-1 rounded-full bg-theme-bg px-1.5 py-0.5 text-[10px] font-semibold transition-colors hover:text-theme-accent ${stopped ? 'text-theme-error' : 'text-theme-warning'}`}
+        aria-label={stopped ? 'Process stopped by quota guard' : 'Process frozen'}
+      >
+        {stopped ? <ShieldAlert className="h-3 w-3" /> : <Snowflake className="h-3 w-3" />}
+        {stopped ? 'Stopped' : 'Frozen'}
+        {countdown && (
+          <span className="font-normal text-theme-dim">
+            · resumes in {countdown}
+          </span>
+        )}
+      </button>
+    </Tooltip>
   )
 }

@@ -13,7 +13,7 @@ function openPluginSettings(page: string): void {
   void executeAction('file.settings', page)
 }
 
-/** The Plugins dialog's details pane for one of OmniTerm's Node plugins. */
+/** The Plugins dialog's details pane for one of OmniTerm's built-in features. */
 export function OmniTermPluginDetails({ id }: { id: string }) {
   return (
     <Suspense fallback={null}>

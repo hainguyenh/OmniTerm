@@ -5,7 +5,8 @@ use ide_agent::mcp::{GlobalMcpServer, LiveMcpServer};
 use ide_agent::registry::AgentRegistry;
 use ide_agent::{
     AgentChange, AgentChatProfile, AgentCommand, AgentEntry, AgentEvent, AgentProbe, AgentPrompt, AgentProvider,
-    AgentQueued, AgentTask, ExternalSession, McpServer, McpServerInput, NewAgentTask, SessionFolderStatus,
+    AgentQueued, AgentRewindFiles, AgentTask, ExternalSession, McpServer, McpServerInput, NewAgentTask,
+    SessionFolderStatus,
 };
 use ide_core::{IdeResult, IpcPath, RequestId};
 use ide_host::ops::agent;
@@ -171,8 +172,9 @@ pub fn agent_mcp_import(window: Window, state: State<'_, AppState>) -> IdeResult
     agent::mcp_import(&state.host, window.label())
 }
 
-/// Slash commands to complete for `provider` in `task`'s directory, or in the project
-/// before a task exists (skills and custom commands on disk included).
+/// Slash commands to complete for `provider` in `task`'s directory, or before a task exists
+/// in the project folder `root` with the chat profile (skills and custom commands on disk
+/// included).
 #[tauri::command]
 #[specta::specta]
 pub async fn agent_commands(
@@ -180,8 +182,11 @@ pub async fn agent_commands(
     state: State<'_, AppState>,
     provider: String,
     task: Option<String>,
+    root: Option<IpcPath>,
+    profile_id: Option<String>,
+    profile_binding_key: Option<String>,
 ) -> IdeResult<Vec<AgentCommand>> {
-    agent::commands(&state.host, window.label(), provider, task).await
+    agent::commands(&state.host, window.label(), provider, task, root, profile_id, profile_binding_key).await
 }
 
 /// Entries of `task`'s conversation, or of its subagent `subagent`'s.
@@ -382,6 +387,7 @@ pub async fn agent_fork(
 }
 
 /// Drops the task's turns after its first `turns`; returns the message of the first dropped one.
+/// The files among `files` first go back to how they were when it was sent.
 #[tauri::command]
 #[specta::specta]
 pub async fn agent_rollback(
@@ -389,12 +395,26 @@ pub async fn agent_rollback(
     state: State<'_, AppState>,
     task: String,
     turns: u32,
+    files: Option<Vec<String>>,
 ) -> IdeResult<Option<AgentPrompt>> {
-    agent::rollback(&state.host, window.label(), task, turns).await
+    agent::rollback(&state.host, window.label(), task, turns, files).await
 }
 
-/// What the agent reports about itself when it starts (no session: no MCP servers, hooks
-/// or sign-in run). Remembered until `refresh`.
+/// The files changed since the message that started turn `turns` was sent; `None` when they weren't kept.
+#[tauri::command]
+#[specta::specta]
+pub async fn agent_rewind_files(
+    window: Window,
+    state: State<'_, AppState>,
+    task: String,
+    turns: u32,
+) -> IdeResult<Option<AgentRewindFiles>> {
+    agent::rewind_files(&state.host, window.label(), task, turns).await
+}
+
+/// What the agent reports about itself when it starts, with no session or prompt: Claude Code
+/// and Codex also report their draft choices. A chat profile answers for itself alone.
+/// Remembered until `refresh`.
 #[tauri::command]
 #[specta::specta]
 pub async fn agent_probe(
@@ -402,8 +422,10 @@ pub async fn agent_probe(
     state: State<'_, AppState>,
     provider: String,
     refresh: bool,
+    profile_id: Option<String>,
+    profile_binding_key: Option<String>,
 ) -> IdeResult<AgentProbe> {
-    agent::probe(&state.host, window.label(), provider, refresh).await
+    agent::probe(&state.host, window.label(), provider, refresh, profile_id, profile_binding_key).await
 }
 
 /// Stops the task's current turn, or with `subagent` only that subagent's work.

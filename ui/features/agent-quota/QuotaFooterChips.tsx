@@ -4,6 +4,7 @@ import './agentQuota.css'
 import { footerChips } from './footerChips'
 import { isHeld } from './quotaGuard'
 import { setQuickOpen, useQuota } from './quotaStore'
+import { Tooltip } from '../../components/Tooltip'
 
 /**
  * The footer display mode: a small line of chips, one per agent profile with a running terminal,
@@ -25,18 +26,22 @@ export function QuotaFooterChips() {
   return (
     <div className="flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] border-t border-[var(--theme-border)] flex-shrink-0" data-testid="aq-footer-chips">
       {chips.map((chip) => (
-        <button
+        <Tooltip
           key={chip.key}
-          type="button"
-          onClick={() => setQuickOpen(true)}
-          title={`${chip.profileName}${chip.usedPct === null ? ': no reading yet' : `: ${chip.usedPct}% of the session used`}`}
-          className={`inline-flex items-center gap-1 rounded-full border px-1.5 leading-4 hover:border-theme-accent ${
-            chip.alert ? 'border-theme-error text-theme-error' : 'border-[var(--theme-border)] text-theme-dim'
-          }`}
+          content={`${chip.profileName}${chip.usedPct === null ? ': no reading yet' : `: ${chip.usedPct}% of the session used`}`}
+          placement="top"
         >
-          <span className="font-semibold">{chip.tag}</span>
-          <span>{chip.usedPct === null ? '–' : `${chip.usedPct}%`}</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => setQuickOpen(true)}
+            className={`inline-flex items-center gap-1 rounded-full border px-1.5 leading-4 hover:border-theme-accent ${
+              chip.alert ? 'border-theme-error text-theme-error' : 'border-[var(--theme-border)] text-theme-dim'
+            }`}
+          >
+            <span className="font-semibold">{chip.tag}</span>
+            <span>{chip.usedPct === null ? '–' : `${chip.usedPct}%`}</span>
+          </button>
+        </Tooltip>
       ))}
     </div>
   )
