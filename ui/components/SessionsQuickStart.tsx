@@ -31,6 +31,8 @@ interface SessionsQuickStartProps {
   workspaceId?: string | null
   /** Start in this folder: the project list is left out ("Start agent here…" of the Project view). */
   project?: QuickStartProject | null
+  /** The project holding this folder is chosen to begin with, before the workspace's default. */
+  folder?: string | null
   /** Adds a project folder to the current workspace (the list's last row). */
   onAddProject?: () => void
   /** Viewport point of the popup's top-left corner; by default below the Sessions header's "+". */
@@ -61,9 +63,9 @@ function popupPosition(at: { x: number; y: number } | null | undefined): React.C
  * then the agent or the plain terminal to start in it.
  */
 export const SessionsQuickStart: React.FC<SessionsQuickStartProps> = ({
-  workspaces, onStart, onClose, workspaceId, project: fixedProject, onAddProject, at, expandProjects,
+  workspaces, onStart, onClose, workspaceId, project: fixedProject, folder, onAddProject, at, expandProjects,
 }) => {
-  const { projects, project: chosenProject, choose: setProjectKey } = useQuickStartProject(workspaces, workspaceId)
+  const { projects, project: chosenProject, choose: setProjectKey } = useQuickStartProject(workspaces, workspaceId, folder)
   const ref = useRef<HTMLDivElement>(null)
   const { mode, picker } = useLaunchModePicker()
   const claudeProfiles = useClaudeProfiles()
