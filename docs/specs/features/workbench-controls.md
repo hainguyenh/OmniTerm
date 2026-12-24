@@ -9,11 +9,11 @@ tags: ["titlebar", "appearance", "layout"]
 source_paths: ["src-tauri/builtinThemes/terminalPaper.json", "ui/__tests__/terminalPaperTheme.test.tsx", "ui/components/themeRemix/ThemePreview.tsx", "ui/features/always-awake/AlwaysAwakeModal.test.tsx", "ui/features/always-awake/AlwaysAwakeModal.tsx", "ui/ide/editor/core/view/EditorArea.tsx", "ui/ide/features/welcome/ProjectPopup.module.css", "ui/main.tsx", "ui/platform/theme/unifiedTheme.ts", "ui/terminalPaper.css", "ui/workbench/__tests__/workspaceTitleItems.test.tsx", "ui/workbench/titlebar/ProjectFilterItem.tsx", "ui/workbench/titlebar/ThemePickerButton.tsx", "ui/workbench/titlebar/TitlePopupList.tsx", "ui/workbench/titlebar/__tests__/themePicker.test.tsx", "ui/workbench/titlebar/themeEntries.ts", "ui/workbench/awake/AwakeStripeButton.tsx", "ui/workbench/awake/__tests__/AwakeStripeButton.test.tsx", "ui/workbench/stripe/StripeButton.tsx", "ui/workbench/stripe/stripeButton.css"]
 related_specs: ["workflow.agent-start"]
 last_doc_update_at: "2026-12-22T21:28:44Z"
-last_verified_at: "2026-12-22T21:28:44Z"
-last_verified_code_commit: "1a2194d"
-last_source_change_commit: "1a2194d8ff4c2767574484c9f2b07943ad50558f"
-last_source_change_at: "2026-12-20T01:49:53+07:00"
-source_fingerprint: "sha256:480e00bbab140942b14deba535c632a497ae3e1d6b0bc1640fbd91914be0bafa"
+last_verified_at: "2026-12-24T11:52:01Z"
+last_verified_code_commit: "c2cf028"
+last_source_change_commit: "08f95f32a3597eec985682575a2052cf2497181b"
+last_source_change_at: "2026-12-24T18:44:19+07:00"
+source_fingerprint: "sha256:f2a1f7470bd8a27d9af6d5218e57740e9cfe6a844e34b67dcef1f008e08697b2"
 ---
 
 # Project, appearance and Always Awake controls

@@ -1,10 +1,11 @@
-# OmniTerm v0.2.2 implementation map
+# OmniTerm v0.2.3 implementation map
 
-OmniTerm is a desktop terminal, connection manager and IDE. This map covers the workspace, agent, browser access and packaging changes for v0.2.1 and v0.2.2, not the entire codebase. Start with the observed behavior below. Each page maps the behavior to code, tests and manual checks.
+OmniTerm is a desktop terminal, connection manager and IDE. This map covers the workspace, agent, browser access and settings and packaging changes from v0.2.1 to v0.2.3, not the entire codebase. Start with the observed behavior below. Each page maps the behavior to code, tests and manual checks.
 
 ## Agent sessions
 
 - [Launch an agent, select a profile and reopen work](workflows/agent-start.md) – Start a task, create or select a local Claude profile, reopen history, choose a worktree or rewind a chat.
+- [Queued messages, argument hints, rename and rewind in chats](features/agent-chat.md) – Reorder or merge waiting messages, fill skill argument hints, rename a chat, search the rewind list and open run details.
 - [Agent completion and input alerts](features/agent-notifications.md) – Choose which chat and terminal events should get your attention, in the app or as system notifications.
 - [Chat attachments and path links](workflows/chat-paths.md) – Find files with `@`, reveal folders in Explorer and open a transcript path in an editor.
 - [Context budget, quota readings and suspension](features/session-usage.md) – Find effective Claude context, 5H and 7D indicators, compaction and dispatch holds in native events and the wrapper.
@@ -15,6 +16,7 @@ OmniTerm is a desktop terminal, connection manager and IDE. This map covers the 
 
 - [Private workspace state](architecture/workspace-storage.md) – Look here for folder keys, private data, legacy reads and database contention in ide-core.
 - [Index exclusions and scan cancellation](features/indexing.md) – Start in projectIndexing and ide-index for the build template, search masks or Stop Scan.
+- [Settings window: IDE settings, Git page, scopes and layout](features/settings-window.md) – Hide IDE groups by default, read the six-part Version Control › Git page, and find scope, Reset and narrow-layout rules.
 - [Git projects in the Commit panel](features/commit-projects.md) – Find repository selection, clean rows and commit targeting in the IDE VCS picker.
 - [Project, appearance and Always Awake controls](features/workbench-controls.md) – Find the TLR paper treatment, titlebar controls, theme menu and Always Awake dialog sizing.
 
@@ -58,6 +60,8 @@ The checks below link behavior to regression suites, not to a claim of full line
 | Session and profile MCP server lists, run output and layout | `sessionMcp.test.tsx`, `mcp/global/tests.rs`, `SessionInspection.test.tsx` | Compare one shared name and one disabled global-only server. |
 | Skills and effort before the first message | `HomeEditor.test.tsx`, `drafts.rs`, `trust.rs` | Type `/` under a named profile in a trusted project. |
 | Rewind, quote and suggested prompt | `rewindMenu.test.tsx`, `quoteSelection.test.tsx`, `promptSuggestion.test.tsx` | Rewind a disposable chat; accept a real suggestion with Tab. |
+| Queue order, merging and argument hints | `queuedMessages.test.tsx`, `argumentHint.test.tsx`, `ide-agent` tests | Drag a waiting message on a phone. |
+| Rename a chat and search the rewind list | `headerRename.test.tsx`, `rewindList.test.tsx` | Clear a name and check that the original title returns. |
 | Working state for work the agent starts itself | `ide-agent/src/tests.rs`, `native/claude/tests.rs` | Suspend and resume a chat whose background task reports back. |
 | Open chats in the Sessions panel | `useSessionsChats.test.tsx`, `SessionsPanelChats.test.tsx` | Hand a chat to a terminal pane and close the pane. |
 | System notifications and unread badge | `osNotifications.test.ts`, `unreadBadge.test.ts`, `system_notify.rs` | Use an installed build; compare two windows. |
@@ -65,8 +69,12 @@ The checks below link behavior to regression suites, not to a claim of full line
 | TLR paper styling and theme switching | `terminalPaperTheme.test.tsx` | Compare both variants and a non-TLR theme in the workbench and preview. |
 | Web Access sign-in, allowed commands and live sharing | `crates/web-access` tests, `src-tauri/src/web_access` tests, `ide-app/src/web/tests.rs` | Sign in from a second device and compare the certificate fingerprint. |
 | Browser layout, terminals and file conflicts | `tests/web/web.test.mjs`, `ui/web/__tests__` | Use a real phone with its on-screen keyboard. |
+| QR sign-in and open sessions in the browser | `pairing_tests.rs`, `server_pair_tests.rs`, `publishOpenSessions.test.ts`, `openSessions.test.tsx` | Scan the code with a real phone. |
+| Hidden IDE settings, the Git page and theme values | `ideSettings.test.ts`, `vcsSettingsPage.test.tsx`, `settingsTokens.guard.test.ts` | Follow an old page link and switch themes. |
 | Project outline, theme pointer and modal sizing | `workspaceTitleItems.test.tsx`, `themePicker.test.tsx`, `AlwaysAwakeModal.test.tsx`, `AwakeStripeButton.test.tsx` | Check a narrow desktop window. |
 | Agents outside OmniTerm and session names | `src-tauri/tests/console_mirror.rs`, `src-tauri/src/external_agents/*_tests.rs`, `ui/features/outside-agents/__tests__/`, `session_names_tests.rs`, `ui/workbench/__tests__/sessionNames.test.ts`, `tests/web/flows/elsewhere.mjs` | Rename a session, then compare its tab, the Sessions panel and the terminal dock. |
+| **+** starts on the folder open in the pane | `paneQuickStartDefault.test.tsx` | Open **+** beside a worktree chat. |
+| Cargo target clean-up | `clean-target*.test.mjs` | Run `pnpm clean:target --dry-run`. |
 | Exact master CI before release | `release-gate.test.mjs`, `test-gate-workflow.test.mjs` | Confirm reruns, skipped checks and retargeted tags block publication. |
 | Version, NSIS icon and build format selection | `version:validate`, `app-assets.test.mjs`, `manual-build-workflow.test.mjs` | Inspect the packaged app, installer and uninstaller on Windows. |
 
