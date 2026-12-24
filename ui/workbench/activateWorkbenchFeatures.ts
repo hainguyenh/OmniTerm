@@ -2,6 +2,7 @@ import { diag } from '../diag'
 import { activate as editor } from '../ide/editor/core'
 import { activate as lsp } from '../ide/editor/lsp'
 import { activate as agents } from '../ide/features/agents'
+import { activateFreezeRecorder } from '../ide/features/perf/freezeFeature'
 import { activate as plugins } from '../ide/features/plugins'
 import { activate as projectTree } from '../ide/features/project-tree'
 import { activate as projectTrust } from '../ide/features/project-trust'
@@ -35,6 +36,7 @@ type Activate = () => void | (() => void)
  * - `profiler`, `logcat`, `notebook`, `http-client`, `graphql`, `deployment`, `services`, `vim`,
  *   `perf`, `macros`, `coverage` and `database`: outside OmniTerm's scope (JVM, Android,
  *   notebooks, API clients, servers, databases). They stay in the repository, switched off here.
+ *   Of `perf` only the freeze recorder and its two actions are mounted.
  * - `build-tools`: the Maven and Gradle tool windows; OmniTerm's projects are TS, .NET and Rust.
  *
  * Language servers are optional at run time: a server that is not installed leaves the editor
@@ -42,6 +44,7 @@ type Activate = () => void | (() => void)
  */
 export const WORKBENCH_STEPS: ReadonlyArray<readonly [string, Activate]> = [
   ['shell', activateWorkbench],
+  ['freeze-recorder', activateFreezeRecorder],
   ['project-trust', projectTrust],
   ['session-tabs', registerSessionKind],
   ['title-controls', registerTitleControls],

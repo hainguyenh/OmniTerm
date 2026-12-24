@@ -7570,5 +7570,13 @@
   "Move up": "上移",
   "Move down": "下移",
   "Drag to reorder, or use ↑ and ↓": "拖动以调整顺序，或使用 ↑ 和 ↓",
-  "Reorder message {index} of {total}": "调整第 {index} 条消息的顺序（共 {total} 条）"
+  "Reorder message {index} of {total}": "调整第 {index} 条消息的顺序（共 {total} 条）",
+  "Copy Freeze Report": "复制卡顿报告",
+  "Copy when this window stopped responding and which code was busy": "复制此窗口停止响应的时间以及当时正在运行的代码",
+  "Clear Freeze Report": "清除卡顿报告",
+  "Forget the recorded freezes": "删除已记录的卡顿",
+  "Freeze report copied": "已复制卡顿报告",
+  "Freezes in the report: {count}.": "报告中的卡顿次数：{count}。",
+  "Could not copy the freeze report": "无法复制卡顿报告",
+  "Freeze report cleared": "已清除卡顿报告"
 }

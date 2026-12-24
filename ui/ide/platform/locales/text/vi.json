@@ -7571,5 +7571,13 @@
   "Move up": "Chuyển lên",
   "Move down": "Chuyển xuống",
   "Drag to reorder, or use ↑ and ↓": "Kéo để sắp xếp lại, hoặc dùng ↑ và ↓",
-  "Reorder message {index} of {total}": "Sắp xếp lại tin nhắn {index} trên {total}"
+  "Reorder message {index} of {total}": "Sắp xếp lại tin nhắn {index} trên {total}",
+  "Copy Freeze Report": "Sao chép báo cáo đơ giao diện",
+  "Copy when this window stopped responding and which code was busy": "Sao chép thời điểm cửa sổ này ngừng phản hồi và đoạn mã đang chạy lúc đó",
+  "Clear Freeze Report": "Xóa báo cáo đơ giao diện",
+  "Forget the recorded freezes": "Bỏ các lần đơ đã ghi lại",
+  "Freeze report copied": "Đã sao chép báo cáo đơ giao diện",
+  "Freezes in the report: {count}.": "Số lần đơ trong báo cáo: {count}.",
+  "Could not copy the freeze report": "Không thể sao chép báo cáo đơ giao diện",
+  "Freeze report cleared": "Đã xóa báo cáo đơ giao diện"
 }

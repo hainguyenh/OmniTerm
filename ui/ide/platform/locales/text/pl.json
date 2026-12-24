@@ -6184,5 +6184,13 @@
   "Move up": "Przenieś w górę",
   "Move down": "Przenieś w dół",
   "Drag to reorder, or use ↑ and ↓": "Przeciągnij, aby zmienić kolejność, lub użyj ↑ i ↓",
-  "Reorder message {index} of {total}": "Zmień kolejność wiadomości {index} z {total}"
+  "Reorder message {index} of {total}": "Zmień kolejność wiadomości {index} z {total}",
+  "Copy Freeze Report": "Kopiuj raport zacięć",
+  "Copy when this window stopped responding and which code was busy": "Kopiuj, kiedy to okno przestawało odpowiadać i jaki kod był wtedy wykonywany",
+  "Clear Freeze Report": "Wyczyść raport zacięć",
+  "Forget the recorded freezes": "Usuń zapisane zacięcia",
+  "Freeze report copied": "Skopiowano raport zacięć",
+  "Freezes in the report: {count}.": "Zacięcia w raporcie: {count}.",
+  "Could not copy the freeze report": "Nie udało się skopiować raportu zacięć",
+  "Freeze report cleared": "Wyczyszczono raport zacięć"
 }

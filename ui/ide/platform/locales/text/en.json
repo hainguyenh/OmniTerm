@@ -1275,5 +1275,13 @@
   "Move up": "Move up",
   "Move down": "Move down",
   "Drag to reorder, or use ↑ and ↓": "Drag to reorder, or use ↑ and ↓",
-  "Reorder message {index} of {total}": "Reorder message {index} of {total}"
+  "Reorder message {index} of {total}": "Reorder message {index} of {total}",
+  "Copy Freeze Report": "Copy Freeze Report",
+  "Copy when this window stopped responding and which code was busy": "Copy when this window stopped responding and which code was busy",
+  "Clear Freeze Report": "Clear Freeze Report",
+  "Forget the recorded freezes": "Forget the recorded freezes",
+  "Freeze report copied": "Freeze report copied",
+  "Freezes in the report: {count}.": "Freezes in the report: {count}.",
+  "Could not copy the freeze report": "Could not copy the freeze report",
+  "Freeze report cleared": "Freeze report cleared"
 }

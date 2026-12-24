@@ -16,6 +16,7 @@ vi.mock('../../ide/features/debugger', () => ({ activate: vi.fn() }))
 vi.mock('../../ide/platform/keymap', () => ({ installKeyboardDispatcher: vi.fn() }))
 
 import { diag } from '../../diag'
+import { activateFreezeRecorder } from '../../ide/features/perf/freezeFeature'
 import {
   activateWorkbenchFeatures,
   DEFERRED_WORKBENCH_STEPS,
@@ -100,6 +101,12 @@ describe('activateWorkbenchFeatures', () => {
       expect(names).not.toContain(name)
       expect(DEFERRED_WORKBENCH_STEPS.map(([deferred]) => deferred)).not.toContain(name)
     }
+  })
+
+  it('mounts the freeze recorder at launch, without the rest of the perf feature', () => {
+    const steps = new Map(WORKBENCH_STEPS)
+    expect(steps.get('freeze-recorder')).toBe(activateFreezeRecorder)
+    expect(steps.has('perf')).toBe(false)
   })
 
   it('activates the language features right after the editor core they extend', () => {

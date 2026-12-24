@@ -6198,5 +6198,13 @@
   "Move up": "Mover para cima",
   "Move down": "Mover para baixo",
   "Drag to reorder, or use ↑ and ↓": "Arraste para reordenar ou use ↑ e ↓",
-  "Reorder message {index} of {total}": "Reordenar a mensagem {index} de {total}"
+  "Reorder message {index} of {total}": "Reordenar a mensagem {index} de {total}",
+  "Copy Freeze Report": "Copiar relatório de travamentos",
+  "Copy when this window stopped responding and which code was busy": "Copiar quando esta janela parou de responder e qual código estava ocupado",
+  "Clear Freeze Report": "Limpar relatório de travamentos",
+  "Forget the recorded freezes": "Esquecer os travamentos registrados",
+  "Freeze report copied": "Relatório de travamentos copiado",
+  "Freezes in the report: {count}.": "Travamentos no relatório: {count}.",
+  "Could not copy the freeze report": "Não foi possível copiar o relatório de travamentos",
+  "Freeze report cleared": "Relatório de travamentos limpo"
 }

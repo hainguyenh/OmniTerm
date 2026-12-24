@@ -6006,5 +6006,13 @@
   "Move up": "Monter",
   "Move down": "Descendre",
   "Drag to reorder, or use ↑ and ↓": "Faites glisser pour réorganiser, ou utilisez ↑ et ↓",
-  "Reorder message {index} of {total}": "Réorganiser le message {index} sur {total}"
+  "Reorder message {index} of {total}": "Réorganiser le message {index} sur {total}",
+  "Copy Freeze Report": "Copier le rapport des blocages",
+  "Copy when this window stopped responding and which code was busy": "Copier les moments où cette fenêtre ne répondait plus et le code alors en cours",
+  "Clear Freeze Report": "Effacer le rapport des blocages",
+  "Forget the recorded freezes": "Oublier les blocages enregistrés",
+  "Freeze report copied": "Rapport des blocages copié",
+  "Freezes in the report: {count}.": "Blocages dans le rapport : {count}.",
+  "Could not copy the freeze report": "Impossible de copier le rapport des blocages",
+  "Freeze report cleared": "Rapport des blocages effacé"
 }

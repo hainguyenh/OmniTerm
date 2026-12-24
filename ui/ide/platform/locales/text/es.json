@@ -6378,5 +6378,13 @@
   "Move up": "Subir",
   "Move down": "Bajar",
   "Drag to reorder, or use ↑ and ↓": "Arrastra para reordenar, o usa ↑ y ↓",
-  "Reorder message {index} of {total}": "Reordenar el mensaje {index} de {total}"
+  "Reorder message {index} of {total}": "Reordenar el mensaje {index} de {total}",
+  "Copy Freeze Report": "Copiar informe de bloqueos",
+  "Copy when this window stopped responding and which code was busy": "Copiar cuándo dejó de responder esta ventana y qué código estaba ocupado",
+  "Clear Freeze Report": "Borrar informe de bloqueos",
+  "Forget the recorded freezes": "Olvidar los bloqueos registrados",
+  "Freeze report copied": "Informe de bloqueos copiado",
+  "Freezes in the report: {count}.": "Bloqueos en el informe: {count}.",
+  "Could not copy the freeze report": "No se pudo copiar el informe de bloqueos",
+  "Freeze report cleared": "Informe de bloqueos borrado"
 }

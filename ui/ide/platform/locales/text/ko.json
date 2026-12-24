@@ -6495,5 +6495,13 @@
   "Move up": "위로 이동",
   "Move down": "아래로 이동",
   "Drag to reorder, or use ↑ and ↓": "끌어서 순서를 바꾸거나 ↑, ↓ 키를 사용하세요",
-  "Reorder message {index} of {total}": "메시지 순서 변경: {total}개 중 {index}번째"
+  "Reorder message {index} of {total}": "메시지 순서 변경: {total}개 중 {index}번째",
+  "Copy Freeze Report": "멈춤 보고서 복사",
+  "Copy when this window stopped responding and which code was busy": "이 창이 응답하지 않은 시점과 당시 실행 중이던 코드를 복사",
+  "Clear Freeze Report": "멈춤 보고서 지우기",
+  "Forget the recorded freezes": "기록된 멈춤 삭제",
+  "Freeze report copied": "멈춤 보고서를 복사했습니다",
+  "Freezes in the report: {count}.": "보고서의 멈춤 횟수: {count}.",
+  "Could not copy the freeze report": "멈춤 보고서를 복사할 수 없습니다",
+  "Freeze report cleared": "멈춤 보고서를 지웠습니다"
 }
