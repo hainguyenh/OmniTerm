@@ -370,6 +370,8 @@ const ICONS = {
   "new-chat": "omniterm/general/newChat",
   "new-terminal": "omniterm/general/newTerminal",
   "sign-out": "omniterm/general/signOut",
+  "sound-on": "omniterm/general/soundOn",
+  "sound-off": "omniterm/general/soundOff",
   "browser-chrome": "omniterm/browsers/chrome",
   "browser-chromium": "omniterm/browsers/chromium",
   "browser-firefox": "omniterm/browsers/firefox",

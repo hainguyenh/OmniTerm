@@ -4,7 +4,7 @@ import type { AgentEvent, AgentTask } from "@/bindings";
 import { useHomeDir } from "@/features/project-tree/home";
 import { useProject } from "@/platform/project";
 import { agentNoticeTitle, notifyAgent } from "@/workbench/agentNotifications";
-import { connect, disconnect, markVisible, useAgents } from "../store";
+import { connect, disconnect, markVisible, onAgentFinished, useAgents } from "../store";
 
 const { notify, expire, flash, subscribe, providers } = vi.hoisted(() => ({
   notify: vi.fn(), expire: vi.fn(), flash: vi.fn(), subscribe: vi.fn(),
@@ -176,4 +176,33 @@ it.each([
   useHomeDir.setState({ home: "/home/dummy" });
   expect(agentNoticeTitle({ agent: "Codex", folder })).toBe(`Codex - ${name}`);
   useHomeDir.setState({ home: null });
+});
+
+it("tells listeners of a finished turn even in view, but not of a cancelled one", () => {
+  vi.mocked(document.hasFocus).mockReturnValue(true);
+  const release = markVisible(task.id);
+  const listener = vi.fn();
+  const off = onAgentFinished(listener);
+  send("ready");
+  expect(listener).not.toHaveBeenCalled();
+  emit({ type: "turnCompleted", task: task.id });
+  expect(listener).toHaveBeenCalledTimes(1);
+  expect(notify).not.toHaveBeenCalled();
+  off();
+  emit({ type: "turnCompleted", task: task.id });
+  expect(listener).toHaveBeenCalledTimes(1);
+  release();
+});
+
+it("leaves the finished sound to the browser's own switch in Web Access", () => {
+  notifyAgent("chat", "finished", "agent:a", () => {});
+  expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ silent: false }));
+  const meta = document.createElement("meta");
+  meta.name = "omniterm-web";
+  document.head.append(meta);
+  notifyAgent("chat", "finished", "agent:a", () => {});
+  expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ silent: true }));
+  notifyAgent("chat", "input", "agent:a", () => {});
+  expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ silent: false }));
+  meta.remove();
 });

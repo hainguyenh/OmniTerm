@@ -18,14 +18,15 @@ import { notifyTabTitlesChanged } from '../ide/workbench/contributions'
 import { useUnifiedTheme } from '../platform/theme/unifiedTheme'
 import { QUICK_START_AGENTS } from '../utils/sessionQuickStart'
 import { renameSession } from '../workbench/sessions/sessionNames'
+import { toggleAgentSound, useAgentSound } from './agentSound'
 import { SessionRow } from './SessionRow'
 import { useLayoutSize } from './useLayoutSize'
 import { toggleWebTheme } from './webSettings'
 import { showScreen, useWebState } from './webState'
-import { errorText, launchWebTerminal, openWebTerminal, refreshWebSessions, useWebTerminals, type WebSession } from './webTerminals'
+import {
+  errorText, launchWebTerminal, openWebTerminal, refreshWebSessions, SESSION_POLL_MS, useWebTerminals, type WebSession,
+} from './webTerminals'
 import { signOut, webConnection, webSupports } from './webMode'
-
-export const SESSION_POLL_MS = 3000
 
 async function rename({ id, label }: WebSession): Promise<void> {
   if (!(await renameSession(id, label))) return
@@ -148,6 +149,7 @@ export function WebSessions() {
   const connection = useStore(webConnection, (state) => state.state)
   useStore(webConnection, (state) => state.commands)
   const dark = useUnifiedTheme((state) => state.mode === 'dark')
+  const sound = useAgentSound((state) => state.on)
   const tasks = useAgents((state) => state.tasks)
   const chatsError = useAgents((state) => state.error)
   const hasProject = useProject((state) => !!state.project)
@@ -174,34 +176,49 @@ export function WebSessions() {
         <span className="web-status" data-status={connection === 'open' ? 'done' : 'waiting'} role="status">
           {connection === 'open' ? tx('Connected') : tx('Connecting…')}
         </span>
-        <span className="web-spacer" />
-        {canChat && (
+        <div className="web-tools">
+          {canChat && (
+            <IconButton
+              icon="new-chat"
+              title="New Chat"
+              iconSize={20}
+              className="web-icon web-primary"
+              onClick={newChat}
+            />
+          )}
+          {canLaunch && (
+            <IconButton
+              icon="new-terminal"
+              title="New Terminal"
+              iconSize={20}
+              className="web-icon"
+              aria-expanded={starting}
+              onClick={() => setStarting(!starting)}
+            />
+          )}
           <IconButton
-            icon="new-chat"
-            title="New Chat"
-            iconSize={20}
-            className="web-icon web-primary"
-            onClick={newChat}
-          />
-        )}
-        {canLaunch && (
-          <IconButton
-            icon="new-terminal"
-            title="New Terminal"
+            icon={sound ? 'sound-on' : 'sound-off'}
+            title="Sound When an Agent Finishes"
+            pressed={sound}
             iconSize={20}
             className="web-icon"
-            aria-expanded={starting}
-            onClick={() => setStarting(!starting)}
+            onClick={toggleAgentSound}
           />
-        )}
-        <IconButton
-          icon={dark ? 'sun' : 'moon'}
-          title={dark ? 'Light Theme' : 'Dark Theme'}
-          iconSize={20}
-          className="web-icon"
-          onClick={() => void toggleWebTheme()}
-        />
-        <IconButton icon="sign-out" title="Sign Out" iconSize={20} className="web-icon" onClick={() => void signOut()} />
+          <IconButton
+            icon={dark ? 'sun' : 'moon'}
+            title={dark ? 'Light Theme' : 'Dark Theme'}
+            iconSize={20}
+            className="web-icon"
+            onClick={() => void toggleWebTheme()}
+          />
+          <IconButton
+            icon="sign-out"
+            title="Sign Out"
+            iconSize={20}
+            className="web-icon"
+            onClick={() => void signOut()}
+          />
+        </div>
       </div>
     </div>
   )

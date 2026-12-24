@@ -25,6 +25,7 @@ import { lazyComponent } from '../ide/ui'
 import { notificationServiceImpl } from '../ide/workbench/notificationStore'
 import { toolWindowServiceImpl } from '../ide/workbench/toolwindows/store'
 import { registerPreviewKinds } from '../workbench/registerPreviewKinds'
+import { installAgentSound } from './agentSound'
 import { applyNarrowDefaults } from './narrowDefaults'
 import { keepOnePaneOnPhones } from './onePane'
 import { registerWebPluginSource } from './webPluginSource'
@@ -105,6 +106,7 @@ export function activateWebFeatures(): () => void {
     ['plugins', plugins],
     ['viewers', viewers],
     ['agents', agents],
+    ['agent-sound', installAgentSound],
     ['outside-agents', registerOutsideAgents],
     // Last, as on the desktop: features' own key handlers run before the global dispatcher.
     ['keyboard', () => installKeyboardDispatcher()],

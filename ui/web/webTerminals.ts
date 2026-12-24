@@ -10,6 +10,8 @@ import { showScreen } from './webState'
 
 export const WEB_TERMINAL_KIND = 'web-terminal'
 
+export const SESSION_POLL_MS = 3000
+
 export interface WebSession {
   id: string
   label: string

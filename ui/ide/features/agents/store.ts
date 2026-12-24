@@ -401,6 +401,14 @@ export function disconnect() {
   });
 }
 
+const finishedListeners = new Set<(task: AgentTask) => void>();
+
+/** Calls `listener` when a chat's agent has finished, whether or not the chat is in view. */
+export function onAgentFinished(listener: (task: AgentTask) => void): () => void {
+  finishedListeners.add(listener);
+  return () => void finishedListeners.delete(listener);
+}
+
 function onEvent(e: AgentEvent) {
   const s = useAgents.getState();
   switch (e.type) {
@@ -422,7 +430,9 @@ function onEvent(e: AgentEvent) {
     }
     case "turnCompleted": {
       const task = s.tasks.get(e.task);
-      if (task?.status === "ready" && !task.paused && !viewing(task.id)) {
+      if (task?.status !== "ready" || task.paused) break;
+      for (const listener of finishedListeners) listener(task);
+      if (!viewing(task.id)) {
         notifyAgent("chat", "finished", sessionKey(task.id), () => openTask(task.id), noticeSubject(task, s.providers));
       }
       break;

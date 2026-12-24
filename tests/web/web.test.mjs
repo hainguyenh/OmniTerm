@@ -27,6 +27,7 @@ import { switchesPlugins } from './flows/plugins.mjs'
 import { reconnects } from './flows/reconnect.mjs'
 import { keepsFiguresOutOfTheWay, listsRewindPoints, namesTheChat, showsRunDetails } from './flows/screens.mjs'
 import { refusesStrangers, signsIn, signsOut } from './flows/session.mjs'
+import { soundsWhenDone } from './flows/sound.mjs'
 import { terminals } from './flows/terminal.mjs'
 
 const SIZES = [
@@ -79,6 +80,7 @@ for (const size of SIZES) {
     step('serves only the sign-in page without a session', refusesStrangers)
     step('refuses a wrong password and accepts the right one', signsIn)
     step('opens a chat, sends a message and answers the permission', chats)
+    step('plays a sound when an agent finishes, as this browser chose', soundsWhenDone)
     step('shows a terminal replay and types into it byte for byte', terminals)
     step('shows an agent of another terminal, types into it and replies in its chat', controlsOutsideAgent)
     step('opens, edits and saves a file', edits)

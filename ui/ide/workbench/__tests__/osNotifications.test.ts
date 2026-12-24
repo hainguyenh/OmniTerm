@@ -21,6 +21,7 @@ const plain = { level: "info", title: "Build finished", body: "All good" } as co
 vi.stubGlobal(
   "AudioContext",
   class {
+    state = "running";
     currentTime = 0;
     destination = {};
     createOscillator() {

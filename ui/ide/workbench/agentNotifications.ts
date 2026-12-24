@@ -3,6 +3,7 @@ import { loadHomeDir, useHomeDir } from "@/features/project-tree/home";
 import { t, tx } from "@/platform/i18n";
 import { call, commands, isTauri } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
+import { isWeb } from "../../web/webMode";
 import { notifications } from "./contributions";
 
 export type AgentSurface = "chat" | "terminal";
@@ -108,6 +109,8 @@ export function notifyAgent(
     // Names are shown as written, so the sentence and the button are translated here.
     verbatim: true,
     sticky: event === "input",
+    // A browser has its own switch for this sound (ui/web/agentSound.ts).
+    silent: event === "finished" && isWeb(),
     actions: [{ label: event === "input" ? tx("Open") : tx("Review"), run: open }],
   });
   if (hasOverride && effective.display !== "none" && prefs?.balloons !== false) flashBackgroundWindow();
