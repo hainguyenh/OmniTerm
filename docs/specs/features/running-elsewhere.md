@@ -9,11 +9,11 @@ tags: ["agents", "console", "take-control", "windows", "mirror", "transcript", "
 source_paths: ["src-tauri/src/external_agents/mod.rs", "src-tauri/src/external_agents/scan.rs", "src-tauri/src/external_agents/scan_tests.rs", "src-tauri/src/external_agents/commands.rs", "src-tauri/src/external_agents/commands_tests.rs", "src-tauri/src/external_agents/mirror.rs", "src-tauri/src/external_agents/mirror_tests.rs", "src-tauri/src/external_agents/console_host.rs", "src-tauri/src/external_agents/console_frame.rs", "src-tauri/src/external_agents/console_frame_tests.rs", "src-tauri/src/external_agents/console_keys.rs", "src-tauri/src/external_agents/console_keys_tests.rs", "src-tauri/src/external_agents/transcript.rs", "src-tauri/src/external_agents/transcript_tests.rs", "src-tauri/src/web_access/outside_agents.rs", "src-tauri/src/settings.rs", "src-tauri/src/session_names.rs", "src-tauri/src/session_names_tests.rs", "src-tauri/tests/console_mirror.rs", "ui/features/outside-agents/RunningElsewhere.tsx", "ui/features/outside-agents/OutsideAgentTab.tsx", "ui/features/outside-agents/MirrorTerminal.tsx", "ui/features/outside-agents/OutsideTranscript.tsx", "ui/features/outside-agents/outsideAgentsAPI.ts", "ui/features/outside-agents/outsideAgentsStore.ts", "ui/features/outside-agents/__tests__/outsideAgents.test.tsx", "ui/features/outside-agents/__tests__/outsideAgentsModel.test.ts", "ui/components/SessionsPanel.tsx", "ui/ide/features/agents/AgentsView.tsx", "ui/web/WebSessions.tsx", "ui/workbench/sessions/sessionNames.ts", "ui/workbench/sessions/sessionTabMenu.ts", "ui/workbench/__tests__/sessionNames.test.ts", "ui/workbench/__tests__/sessionTabMenu.test.ts", "tests/web/flows/elsewhere.mjs"]
 related_specs: ["feature.web-access", "workflow.agent-start"]
 last_doc_update_at: "2026-12-22T21:27:25Z"
-last_verified_at: "2026-12-24T11:52:01Z"
-last_verified_code_commit: "c2cf028"
-last_source_change_commit: "08f95f32a3597eec985682575a2052cf2497181b"
-last_source_change_at: "2026-12-24T18:44:19+07:00"
-source_fingerprint: "sha256:fed5896f0618680b0a063e519a158ac0ddb3d67ee7d3370bdcc8a437cb4623dc"
+last_verified_at: "2026-12-24T13:58:36Z"
+last_verified_code_commit: "91d27d1"
+last_source_change_commit: "91d27d1b1a74518bbb02a1a1c58fcc5a3036a606"
+last_source_change_at: "2026-12-24T20:58:18+07:00"
+source_fingerprint: "sha256:fcd1dbfbb704a80c10a5394196906b70a7aa2000ff3a91b3b9f3338ba2cafeb5"
 ---
 
 # Agents running elsewhere

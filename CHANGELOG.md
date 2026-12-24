@@ -7,6 +7,7 @@
 - **Argument hints**: A skill command that takes arguments shows its hint as faint text after the command. Press Tab to fill it in, or Escape to hide it. The hint is never sent.
 - **Rewind search**: The rewind list shows the newest messages first, with send times. For turns that edited files it shows the lines added and removed, and you can type to search messages and attachment names.
 - **Web Access sign-in by QR code**: Each address on your network has a QR code button; allow other devices on this network first. Scan the code with another device, then type the six-digit code that device shows into OmniTerm and press **Confirm**. Nothing is approved from the browser.
+- **Web Access sound**: A browser plays a short sound when an agent finishes, without asking for notification permission. Turn it on or off with the speaker button in the **Sessions** toolbar; each browser remembers its own choice.
 - **Clear All Notifications**: Right-click the **Notifications** button in the tool-window strip to clear the list and the balloons.
 
 ### Changed
