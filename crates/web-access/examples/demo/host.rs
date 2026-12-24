@@ -2,6 +2,7 @@
 //! plugins and built-in features, and its terminals.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 use web_access::Client;
@@ -60,6 +61,30 @@ fn language(id: &str, name: &str, extension: &str) -> Value {
         "blockComment": null,
         "indent": null,
     })
+}
+
+/// For the performance test: with `DEMO_OUTPUT_MS` set, an attached terminal keeps printing,
+/// as a working agent's does, until its browser is gone.
+fn print_steadily(client: Client, channel: u32) {
+    let period = std::env::var("DEMO_OUTPUT_MS")
+        .ok()
+        .and_then(|ms| ms.parse().ok());
+    let Some(period) = period.map(Duration::from_millis) else {
+        return;
+    };
+    std::thread::spawn(move || {
+        for line in 1_u64.. {
+            std::thread::sleep(period);
+            let text = format!(
+                "\x1b[32mok\x1b[0m {line} - made-up check of the greeting project\r\n\
+                 \x1b[2m    at src/greet.test.ts:{}\x1b[0m\r\n",
+                line % 900
+            );
+            if !client.bytes(channel, text.into_bytes()) {
+                break;
+            }
+        }
+    });
 }
 
 impl Host {
@@ -166,6 +191,7 @@ impl Host {
         );
         client.channel(status, json!({ "kind": "activity", "busy": false }));
         client.bytes(data, REPLAY.as_bytes().to_vec());
+        print_steadily(client.clone(), data);
         Ok(json!({
             "status": "ready", "label": "demo shell", "error": null, "busy": false,
             "generation": 1, "replayAvailable": true, "replayBytes": REPLAY.len(),

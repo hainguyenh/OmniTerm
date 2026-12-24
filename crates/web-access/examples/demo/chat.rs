@@ -155,13 +155,34 @@ impl Chat {
         );
     }
 
-    /// Fills the chat for the chat screens: see `scene.rs`.
+    /// Streams `text` onto the end of the last message, as the app batches a reply's chunks.
+    fn append(&mut self, browsers: &BTreeMap<String, Client>, text: &str) {
+        let Some(index) = self.entries.len().checked_sub(1) else {
+            return;
+        };
+        let Some(old) = self.entries[index]["text"].as_str() else {
+            return;
+        };
+        let from = old.encode_utf16().count();
+        self.entries[index]["text"] = json!(format!("{old}{text}"));
+        let event = json!({
+            "type": "append", "task": TASK, "subagent": null,
+            "index": index, "from": from, "text": text,
+        });
+        self.emit(browsers, &event);
+    }
+
+    /// Fills the chat for the chat screens: see `scene.rs`. `entries` replaces the made-up
+    /// conversation with the test's own, and `append` only streams onto its last message.
     pub(super) fn set_scene(
         &mut self,
         browsers: &BTreeMap<String, Client>,
         root: &str,
         asked: &Value,
     ) {
+        if let Some(text) = asked["append"].as_str() {
+            return self.append(browsers, text);
+        }
         self.status = if asked["status"] == "ready" {
             "ready"
         } else {
@@ -177,7 +198,8 @@ impl Chat {
             browsers,
             &json!({ "type": "truncated", "task": TASK, "length": 0 }),
         );
-        for entry in Scene::entries() {
+        let entries = asked["entries"].as_array().cloned();
+        for entry in entries.unwrap_or_else(Scene::entries) {
             self.add(browsers, entry);
         }
         for event in Scene::reports() {

@@ -20,7 +20,10 @@ export async function openPage(connection, { width, height, touch, shots }) {
 
   /** Console errors, uncaught exceptions and policy violations, in order. */
   const problems = []
+  /** A test's own handlers of DevTools events, by method. */
+  const handlers = new Map()
   connection.listen(sessionId, (method, params) => {
+    handlers.get(method)?.(params)
     if (method === 'Runtime.consoleAPICalled' && params.type === 'error') {
       const text = params.args.map((a) => a.description ?? String(a.value)).join(' ')
       problems.push({ kind: 'console', text })
@@ -163,6 +166,7 @@ export async function openPage(connection, { width, height, touch, shots }) {
     touch,
     problems,
     send,
+    on: (method, handler) => handlers.set(method, handler),
     evaluate,
     waitFor,
     exists,
