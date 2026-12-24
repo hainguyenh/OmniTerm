@@ -10,8 +10,8 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "pnpm assets:generate && node scripts/free-dev-port.mjs && vite",
-    "dev:frontend": "pnpm assets:generate && node scripts/free-dev-port.mjs && vite",
+    "dev": "pnpm assets:generate && node scripts/free-dev-port.mjs && vite --config vite.config.ts",
+    "dev:frontend": "pnpm assets:generate && node scripts/free-dev-port.mjs && vite --config vite.config.ts",
     "build:frontend": "pnpm assets:generate && tsc && tsc -p ui/ide --noEmit && vite build",
     "tauri:dev": "pnpm tauri:dev:basic",
     "tauri:dev:basic": "pnpm clean:target && pnpm assets:generate && pnpm stage:plugins && tauri dev --config src-tauri/tauri.dev.conf.json",
