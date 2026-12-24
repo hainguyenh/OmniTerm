@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 
+import { SettingHelp } from '../../ide/features/settings/components/SettingHelp'
 import { useTx } from '../../ide/platform/i18n'
 import { Button, Toggle } from '../../ide/ui'
 
@@ -22,9 +23,9 @@ export function WebAccessSettings() {
   const [switchFailure, setSwitchFailure] = useState<string | null>(null)
 
   if (!status) {
-    if (!error) return <p className={`p-4 ${NOTE}`}>{tx('Loading…')}</p>
+    if (!error) return <p className={`p-3 ${NOTE}`}>{tx('Loading…')}</p>
     return (
-      <div className="p-4 flex flex-col gap-3 items-start">
+      <div className="p-3 flex flex-col gap-3 items-start">
         <WebAccessAlert message={error} />
         <Button onClick={() => void refresh()}>{tx('Try Again')}</Button>
       </div>
@@ -50,12 +51,8 @@ export function WebAccessSettings() {
   const state = status.running ? tx('Running') : status.enabled ? tx('On, but not running') : tx('Off')
 
   return (
-    <div className="p-4 flex flex-col gap-4 max-w-[560px]">
-      <p className={NOTE}>{tx('Use OmniTerm in a browser on this computer, or on a phone, tablet or another computer.')}</p>
-      <p className="rounded-lg border border-theme-border p-3 text-[11px] text-theme-fg leading-relaxed">
-        {tx('Anyone who signs in can use the terminals, chats and files on this computer, and these may show personal or company data. Whoever turns Web Access on is responsible for who gets the password.')}
-      </p>
-      <div className="flex items-center gap-3">
+    <div className="p-3 flex flex-col gap-3">
+      <div className="flex items-center gap-2">
         <Toggle
           aria-label="Web Access"
           label="Web Access"
@@ -63,8 +60,15 @@ export function WebAccessSettings() {
           disabled={switching || (!status.enabled && !status.configured)}
           onChange={(enabled) => void setEnabled(enabled)}
         />
-        <span className={NOTE}>{state}</span>
+        <SettingHelp
+          label="Web Access"
+          description={tx('Use OmniTerm in a browser on this computer, or on a phone, tablet or another computer.')}
+        />
+        <span className={`ml-auto ${NOTE}`}>{state}</span>
       </div>
+      <p className="text-[11px] text-theme-fg leading-snug">
+        {tx('Anyone who signs in can use the terminals, chats and files on this computer, and these may show personal or company data. Whoever turns Web Access on is responsible for who gets the password.')}
+      </p>
       {!status.configured && <p className={NOTE}>{tx('Set a username and password below before you switch Web Access on.')}</p>}
       {failure && <WebAccessAlert message={failure} />}
       {status.running && <WebAccessAddresses urls={status.urls} fingerprint={status.fingerprint} />}

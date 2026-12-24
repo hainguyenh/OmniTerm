@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 
+import { SettingHelp } from '../../ide/features/settings/components/SettingHelp'
 import { useTx } from '../../ide/platform/i18n'
 import { Checkbox } from '../../ide/ui'
 
@@ -37,14 +38,17 @@ export function OutsideAgentsSwitch() {
 
   return (
     <div className="flex flex-col gap-1">
-      <Checkbox
-        checked={allowed}
-        onChange={(next) => void change(next)}
-        label={tx('Let browsers control agents started outside OmniTerm')}
-      />
-      <p className="text-[11px] text-theme-dim leading-relaxed">
-        {tx('Whoever signs in could then read and type into Claude, Codex and Antigravity in your other terminals. An open browser shows them after it is reloaded.')}
-      </p>
+      <div className="flex items-center gap-1">
+        <Checkbox
+          checked={allowed}
+          onChange={(next) => void change(next)}
+          label={tx('Let browsers control agents started outside OmniTerm')}
+        />
+        <SettingHelp
+          label="Let browsers control agents started outside OmniTerm"
+          description={tx('Whoever signs in could then read and type into Claude, Codex and Antigravity in your other terminals. An open browser shows them after it is reloaded.')}
+        />
+      </div>
       {failure && <WebAccessAlert message={failure} />}
     </div>
   )

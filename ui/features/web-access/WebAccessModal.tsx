@@ -14,12 +14,15 @@ export function WebAccessModal() {
       open
       title="Web Access"
       onClose={closeWebAccess}
-      width={600}
+      width={560}
       maxHeight={760}
       keepInside
       buttons={[{ label: tx('Close'), role: 'cancel' }]}
     >
-      <WebAccessSettings />
+      {/* Focus starts here, not on Close: its tooltip would stay over the form as the content loads. */}
+      <div data-autofocus tabIndex={-1} className="outline-none">
+        <WebAccessSettings />
+      </div>
     </Dialog>
   )
 }
