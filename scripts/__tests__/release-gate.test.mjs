@@ -128,9 +128,9 @@ test('matrix retains all native release formats and checks while avoiding full c
   assert.match(matrix, /apt-release-\${{ matrix.platform.target }}-\${{ steps.image.outputs.key }}/)
   assert.match(matrix, /pnpm install --frozen-lockfile/)
   assert.match(matrix, /sync-tauri-version.mjs validate/)
-  assert.equal(matrix.match(/compression-level: [01]/g)?.length, 4)
-  assert.equal(matrix.match(/if-no-files-found: error/g)?.length, 4)
-  for (const file of ['.exe', '.exe.sha256', '.zip', '.zip.sha256', '.deb', '.AppImage', '.dmg']) {
+  assert.equal(matrix.match(/compression-level: [01]/g)?.length, 5)
+  assert.equal(matrix.match(/if-no-files-found: error/g)?.length, 5)
+  for (const file of ['.exe', '.exe.sha256', '.zip', '.zip.sha256', '.deb', '.AppImage', '.dmg', '.oiplugin']) {
     assert.ok(matrix.includes('*' + file))
     assert.ok(release.includes('release-artifacts/**/*' + file))
   }

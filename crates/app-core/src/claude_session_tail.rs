@@ -34,7 +34,7 @@ impl Usage {
     /// `cache_read / (input + cache_creation + cache_read)`; `None` for an empty request.
     pub fn cache_hit_rate(self) -> Option<f64> {
         let total = self.context_tokens();
-        (total > 0).then(|| self.cache_read as f64 / total as f64)
+        (total > 0).then_some(self.cache_read as f64 / total as f64)
     }
 
     fn add(&mut self, other: Usage) {

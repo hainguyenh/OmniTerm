@@ -10,6 +10,7 @@
 - **Web Access sound**: A browser plays a short sound when an agent finishes, without asking for notification permission. Turn it on or off with the speaker button in the **Sessions** toolbar; each browser remembers its own choice.
 - **Clear All Notifications**: Right-click the **Notifications** button in the tool-window strip to clear the list and the balloons.
 - **Freeze report**: OmniTerm notes on this computer when its window stops responding for more than 200 ms and which part of the app was busy. Open Find Action and choose **Copy Freeze Report** or **Clear Freeze Report**. It never holds chat or terminal text, and nothing is sent.
+- **Plugin packages**: Each release page now offers the official plugins as separate downloads. Install one from **Settings → Plugins** with **Install Plugin from Package File…**.
 
 ### Changed
 - **Web Access window**: Web Access has its own window, opened from the **Web Access** button in the status bar, the button on the right sidebar, or an old link to its former Settings page. The window is compact, with icon-only QR code and Copy buttons for each address.
@@ -218,7 +219,7 @@
 - **Double Shift / Project Search**: Quickly search and open project files with Double Shift or `Ctrl+P`.
 - **Editor Shortcuts & Customization**: Configure editor keymaps, code folding, and column ruler in the built-in editor.
 
-## [v0.2.3] — 2026-12-24
+## [v0.1.10] — 2026-09-28
 
 ### Agent Quota (new bundled plugin)
 - **No credentials, no network**: Quota comes only from the agents' own CLIs and Codex's session logs; no token is read and no request is made, enforced by a build-failing test. Antigravity is not monitored.

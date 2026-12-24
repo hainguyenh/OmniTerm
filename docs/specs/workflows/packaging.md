@@ -6,14 +6,14 @@ kind: "workflow"
 status: "verified"
 summary: "Use the manual-build workflow and release scripts to trace the selected packages, version, Windows logo and target clean-up."
 tags: ["actions", "version", "installer"]
-source_paths: [".github/workflows/build-release.yml", ".github/workflows/manual-build.yml", ".github/workflows/test-gate.yml", "Cargo.lock", "Cargo.toml", "assets/OmniTerm-Logo-Original.png", "crates/app-core/Cargo.toml", "crates/app-protocol/Cargo.toml", "crates/ide-agent/Cargo.toml", "crates/ide-app/src/commands/app.rs", "crates/ide-app/src/commands/window.rs", "crates/ide-core/Cargo.toml", "package.json", "scripts/ReleasePackaging.ps1", "scripts/__tests__/app-assets.test.mjs", "scripts/__tests__/clean-target-fixtures.mjs", "scripts/__tests__/clean-target-sweep.test.mjs", "scripts/__tests__/clean-target-use.test.mjs", "scripts/__tests__/clean-target.test.mjs", "scripts/__tests__/manual-build-workflow.test.mjs", "scripts/__tests__/nsis-finish.test.mjs", "scripts/__tests__/release-gate.test.mjs", "scripts/clean-target-scan.mjs", "scripts/clean-target-use.mjs", "scripts/clean-target.mjs", "scripts/generate-app-assets.mjs", "scripts/pre-push-check.mjs", "scripts/release-gate.mjs", "scripts/run-rust-coverage.mjs", "scripts/sync-tauri-version.mjs", "src-tauri/Cargo.toml", "src-tauri/tauri.conf.json", "src-tauri/windows/installer-hooks.nsh", "scripts/free-dev-port.mjs", "src-tauri/tauri.dev.conf.json", "vite.config.ts", ".vscode/launch.json", "scripts/__tests__/dev-instance-config.test.mjs", "scripts/__tests__/free-dev-port.test.mjs"]
+source_paths: [".github/workflows/build-release.yml", ".github/workflows/manual-build.yml", ".github/workflows/test-gate.yml", "Cargo.lock", "Cargo.toml", "assets/OmniTerm-Logo-Original.png", "crates/app-core/Cargo.toml", "crates/app-protocol/Cargo.toml", "crates/ide-agent/Cargo.toml", "crates/ide-app/src/commands/app.rs", "crates/ide-app/src/commands/window.rs", "crates/ide-core/Cargo.toml", "package.json", "scripts/ReleasePackaging.ps1", "scripts/__tests__/app-assets.test.mjs", "scripts/__tests__/clean-target-fixtures.mjs", "scripts/__tests__/clean-target-sweep.test.mjs", "scripts/__tests__/clean-target-use.test.mjs", "scripts/__tests__/clean-target.test.mjs", "scripts/__tests__/manual-build-workflow.test.mjs", "scripts/__tests__/nsis-finish.test.mjs", "scripts/__tests__/release-gate.test.mjs", "scripts/clean-target-scan.mjs", "scripts/clean-target-use.mjs", "scripts/clean-target.mjs", "scripts/generate-app-assets.mjs", "scripts/pre-push-check.mjs", "scripts/release-gate.mjs", "scripts/release-notes.mjs", "scripts/__tests__/release-notes.test.mjs", "scripts/run-rust-coverage.mjs", "scripts/sync-tauri-version.mjs", "src-tauri/Cargo.toml", "src-tauri/tauri.conf.json", "src-tauri/windows/installer-hooks.nsh", "scripts/free-dev-port.mjs", "src-tauri/tauri.dev.conf.json", "vite.config.ts", ".vscode/launch.json", "scripts/__tests__/dev-instance-config.test.mjs", "scripts/__tests__/free-dev-port.test.mjs"]
 related_specs: ["feature.workbench-controls"]
-last_doc_update_at: "2026-12-24T13:12:52Z"
-last_verified_at: "2026-12-24T13:12:52Z"
-last_verified_code_commit: "e0184e6"
-last_source_change_commit: "392a5ca985b0acaff12f7f01852e6da623603025"
-last_source_change_at: "2026-12-24T20:12:01+07:00"
-source_fingerprint: "sha256:df4b385081e1de25183b610889d652f327acd3e84e14868e5507daad7df11aad"
+last_doc_update_at: "2026-12-24T20:05:26Z"
+last_verified_at: "2026-12-24T20:05:26Z"
+last_verified_code_commit: "44e096f"
+last_source_change_commit: "5c8e5b5335c1fd3c63c6d38d2aa2795d17b2918c"
+last_source_change_at: "2026-12-24T20:13:19+07:00"
+source_fingerprint: "sha256:68ed4d3080669a216b1395f23855563d6449675b4932209a55e6da09d0492e9d"
 ---
 
 # Manual desktop packages and version checks
@@ -56,10 +56,13 @@ App versions belong to `package.json`, the Tauri config and manifest, and the ap
 - Poll every 30 seconds, allowing five minutes for indexing and up to 90 minutes total for pending CI. A missing, failed or cancelled run, timeout or unverifiable API response blocks the build. Correct the failure or rerun all jobs of the original master push gate before retrying.
 - Build all three native packages from shallow checkouts of that SHA. Cache downloaded Linux packages by runner image and Rust dependencies by target before version stamping. Reduced compression applies only to Actions transport archives, not the distributed files.
 - Before publishing, check ancestry and the latest green gate again, then verify the remote tag still peels to the tested commit. Only the publish job can write to the repository. Master is never updated by the release.
+- The Linux build also packs every staged plugin with `omniterm-plugin pack` into `<id>-<version>.oiplugin`. The packages are unsigned and attached to the release beside the desktop files.
+- `scripts/release-notes.mjs` writes the release page: the tag's changelog section and one download table each for Windows, Linux, macOS and plugins. It has no contributors section, because GitHub adds its own for the accounts a page mentions; the script mentions them once inside the folded changelog.
 
 ## Code map
 
 - `.github/workflows/build-release.yml` and `scripts/release-gate.mjs`: bind release eligibility, builds and publication to one SHA.
+- `scripts/release-notes.mjs`: release page text and download tables.
 - `.github/workflows/test-gate.yml`: checks out the event commit for all five jobs or the pinned commit supplied by the release call.
 
 - `.github/workflows/manual-build.yml`: defines the dispatch defaults, target plan, matrix and artifact upload conditions.

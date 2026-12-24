@@ -1,4 +1,13 @@
-# OmniTerm
+<p align="center">
+  <img src="assets/OmniTerm-Logo-Original.png" alt="OmniTerm logo" width="128" height="128">
+</p>
+
+<h1 align="center">OmniTerm</h1>
+
+<p align="center">
+  <a href="https://github.com/hainguyenh/OmniTerm/releases"><img src="https://img.shields.io/github/downloads/hainguyenh/OmniTerm/total?label=downloads" alt="Total downloads of all release files"></a>
+  <a href="https://github.com/hainguyenh/OmniTerm/releases/latest"><img src="https://img.shields.io/github/v/release/hainguyenh/OmniTerm" alt="Latest release"></a>
+</p>
 
 An offline, multi-window SSH, RDP and local terminal and connection manager, with AI agent
 sessions built in.
@@ -53,6 +62,11 @@ the main window, and IDE plugins run as WebAssembly components.
   [plugins/README.md](plugins/README.md).
 
 ## Install
+
+Download the installer, the portable app or a plugin package from the
+[latest release](https://github.com/hainguyenh/OmniTerm/releases/latest).
+
+### Build from source
 
 Prerequisites (Node.js, pnpm, Rust and Git) and the full setup are in
 [GUIDELINE.md](GUIDELINE.md).
