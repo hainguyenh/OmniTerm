@@ -5,7 +5,7 @@ OmniTerm is a desktop terminal, connection manager and IDE. This map covers the 
 ## Agent sessions
 
 - [Launch an agent, select a profile and reopen work](workflows/agent-start.md) – Start a task, create or select a local Claude profile, reopen history, choose a worktree or rewind a chat.
-- [Queued messages, argument hints, rename and rewind in chats](features/agent-chat.md) – Reorder or merge waiting messages, fill skill argument hints, rename a chat, search the rewind list and open run details.
+- [Queued messages, argument hints, rename and rewind in chats](features/agent-chat.md) – Reorder or merge waiting messages, fill skill argument hints, rename a chat, search the rewind list, open run details and check smooth streaming in long chats.
 - [Agent completion and input alerts](features/agent-notifications.md) – Choose which chat and terminal events should get your attention, in the app or as system notifications.
 - [Chat attachments and path links](workflows/chat-paths.md) – Find files with `@`, reveal folders in Explorer and open a transcript path in an editor.
 - [Context budget, quota readings and suspension](features/session-usage.md) – Find effective Claude context, 5H and 7D indicators, compaction and dispatch holds in native events and the wrapper.
@@ -19,6 +19,7 @@ OmniTerm is a desktop terminal, connection manager and IDE. This map covers the 
 - [Settings window: IDE settings, Git page, scopes and layout](features/settings-window.md) – Hide IDE groups by default, read the six-part Version Control › Git page, and find scope, Reset and narrow-layout rules.
 - [Git projects in the Commit panel](features/commit-projects.md) – Find repository selection, clean rows and commit targeting in the IDE VCS picker.
 - [Project, appearance and Always Awake controls](features/workbench-controls.md) – Find the TLR paper treatment, titlebar controls, theme menu and Always Awake dialog sizing.
+- [Freeze report](features/freeze-report.md) – Find freezes over 200 ms, the slow window, Find Action commands and the recorder in `ui/ide/features/perf`.
 
 ## Browser access
 
@@ -78,5 +79,7 @@ The checks below link behavior to regression suites, not to a claim of full line
 | Cargo target clean-up | `clean-target*.test.mjs` | Run `pnpm clean:target --dry-run`. |
 | Exact master CI before release | `release-gate.test.mjs`, `test-gate-workflow.test.mjs` | Confirm reruns, skipped checks and retargeted tags block publication. |
 | Version, NSIS icon and build format selection | `version:validate`, `app-assets.test.mjs`, `manual-build-workflow.test.mjs` | Inspect the packaged app, installer and uninstaller on Windows. |
+| Freezes recorded privately and capped | `freezes.test.ts`, `freezeFeature.test.ts` | Use a build for a day, then run **Copy Freeze Report**. |
+| Only the streaming reply renders again; animations use transforms | `streamedReplies.test.tsx`, `editorZoomWatch.test.tsx`, `quotaStyles.test.ts` | `node tests/perf/chat-stream.mjs` |
 
 The verification commit records the Git baseline at inspection. Source fingerprints also cover the local changes reviewed on that baseline. A new repository-wide inventory should cover the rest of the app before treating this scoped map as a complete baseline.

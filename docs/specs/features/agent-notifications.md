@@ -9,11 +9,11 @@ tags: ["notifications", "agent", "settings", "terminal"]
 source_paths: ["crates/ide-agent/src/acp/mod.rs", "crates/ide-agent/src/acp/tests.rs", "crates/ide-agent/src/lib.rs", "crates/ide-agent/src/model.rs", "crates/ide-agent/src/tests.rs", "ui/ide/bindings.ts", "ui/ide/features/agents/__tests__/agentNotifications.test.ts", "ui/ide/features/agents/store.ts", "ui/ide/features/settings/pages/AgentNotificationSettings.tsx", "ui/ide/features/settings/pages/Behavior.module.css", "ui/ide/features/settings/pages/__tests__/AgentNotificationSettings.test.tsx", "ui/ide/features/settings/model/behaviorSchema.ts", "ui/ide/features/settings/pages/behavior.tsx", "ui/ide/workbench/agentNotifications.ts", "ui/ide/workbench/notificationStore.ts", "ui/ide/workbench/osNotifications.ts", "ui/ide/workbench/__tests__/osNotifications.test.ts", "ui/terminal/__tests__/agentAlerts.test.ts", "ui/terminal/agentAlerts.ts", "ui/utils/terminalStream.ts", "ui/ide/features/agents/noticeSubject.ts", "ui/ide/workbench/Notifications.tsx", "ui/ide/workbench/__tests__/notificationStripeMenu.test.tsx", "ui/ide/workbench/toolwindows/ToolWindows.tsx", "crates/ide-core/src/settings.rs", "ui/ide/workbench/unreadBadge.ts", "ui/ide/workbench/__tests__/unreadBadge.test.ts", "crates/ide-app/src/commands/system_notify.rs", "ui/ide/features/settings/pages/SystemNotificationsRow.tsx", "ui/ide/features/settings/pages/__tests__/SystemNotificationsRow.test.tsx", "ui/ide/workbench/chime.ts", "ui/ide/workbench/__tests__/chime.test.ts"]
 related_specs: ["workflow.agent-start", "workflow.process-confirmation", "feature.web-access"]
 last_doc_update_at: "2026-12-24T13:58:36Z"
-last_verified_at: "2026-12-24T13:58:36Z"
-last_verified_code_commit: "91d27d1"
-last_source_change_commit: "91d27d1b1a74518bbb02a1a1c58fcc5a3036a606"
-last_source_change_at: "2026-12-24T20:58:18+07:00"
-source_fingerprint: "sha256:adcb8ba219ed8e423641cf38362a12d750008e0d13e9627a151c980d90e97885"
+last_verified_at: "2026-12-24T18:35:34Z"
+last_verified_code_commit: "75cef49"
+last_source_change_commit: "d278ab27cfd7b5e3c05f91894104768fa73fd7d6"
+last_source_change_at: "2026-12-25T01:35:20+07:00"
+source_fingerprint: "sha256:e57b26afe696e475a6ba7180c53aec0d77230813c1722569d06f59cfb3380a4b"
 ---
 
 # Agent completion and input alerts

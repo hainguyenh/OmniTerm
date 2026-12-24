@@ -9,6 +9,7 @@
 - **Web Access sign-in by QR code**: Each address on your network has a QR code button; allow other devices on this network first. Scan the code with another device, then type the six-digit code that device shows into OmniTerm and press **Confirm**. Nothing is approved from the browser.
 - **Web Access sound**: A browser plays a short sound when an agent finishes, without asking for notification permission. Turn it on or off with the speaker button in the **Sessions** toolbar; each browser remembers its own choice.
 - **Clear All Notifications**: Right-click the **Notifications** button in the tool-window strip to clear the list and the balloons.
+- **Freeze report**: OmniTerm notes on this computer when its window stops responding for more than 200 ms and which part of the app was busy. Open Find Action and choose **Copy Freeze Report** or **Clear Freeze Report**. It never holds chat or terminal text, and nothing is sent.
 
 ### Changed
 - **Web Access window**: Web Access has its own window, opened from the **Web Access** button in the status bar, the button on the right sidebar, or an old link to its former Settings page. The window is compact, with icon-only QR code and Copy buttons for each address.
@@ -28,6 +29,7 @@
 
 ### Fixed
 - **Working state**: A chat stays working while sub-agents or background tools run, and its finished notice waits until they end.
+- **Long chats**: While an agent writes, only the reply being written is drawn again, so a long chat stays smooth. The moving header picture, usage lines and progress bar use less processor time.
 
 ## [v0.2.2] — 2026-12-23
 

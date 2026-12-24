@@ -6,14 +6,14 @@ kind: "feature"
 status: "partial"
 summary: "Reorder or merge waiting messages, fill skill argument hints, rename a chat, search the rewind list and open run details."
 tags: ["agents", "chat", "queue", "rewind", "rename", "hint"]
-source_paths: ["crates/ide-agent/src/lib.rs", "crates/ide-agent/src/model.rs", "crates/ide-agent/src/queue.rs", "crates/ide-agent/src/skills.rs", "crates/ide-host/src/ops/agent.rs", "crates/ide-host/src/trust.rs", "ui/ide/features/agents/ActivityDot.tsx", "ui/ide/features/agents/Composer.tsx", "ui/ide/features/agents/QueuedMessages.tsx", "ui/ide/features/agents/RewindList.tsx", "ui/ide/features/agents/RunDetails.tsx", "ui/ide/features/agents/SessionEditor.tsx", "ui/ide/features/agents/composerModel.ts", "ui/ide/features/agents/rewindPoints.ts", "ui/ide/features/agents/__tests__/argumentHint.test.tsx", "ui/ide/features/agents/__tests__/headerRename.test.tsx", "ui/ide/features/agents/__tests__/queuedMessages.test.tsx", "ui/ide/features/agents/__tests__/rewindList.test.tsx", "ui/ide/features/agents/__tests__/rewindMenu.test.tsx", "ui/ide/features/agents/__tests__/runOutput.test.tsx"]
-related_specs: ["workflow.agent-start", "feature.session-usage"]
-last_doc_update_at: "2026-12-24T11:52:01Z"
-last_verified_at: "2026-12-24T11:52:01Z"
-last_verified_code_commit: "c2cf028"
-last_source_change_commit: "dabd51d232cd0f7a12ee9f0503416c791c9381f3"
-last_source_change_at: "2026-12-24T18:42:21+07:00"
-source_fingerprint: "sha256:3fc3970c22ef5b895b3f3c9ccf1919db3e80606c6a54a090d6c7ba231e65d5d6"
+source_paths: ["crates/ide-agent/src/lib.rs", "crates/ide-agent/src/model.rs", "crates/ide-agent/src/queue.rs", "crates/ide-agent/src/skills.rs", "crates/ide-host/src/ops/agent.rs", "crates/ide-host/src/trust.rs", "crates/web-access/examples/demo/chat.rs", "crates/web-access/examples/demo/host.rs", "tests/perf/animation-cases.mjs", "tests/perf/animations.mjs", "tests/perf/app.mjs", "tests/perf/chat-idle.mjs", "tests/perf/chat-stream.mjs", "tests/perf/looks.mjs", "tests/perf/measure.mjs", "tests/perf/scene.mjs", "ui/features/agent-quota/agentQuota.css", "ui/features/agent-quota/headerBusyArt.css", "ui/features/agent-quota/zoneAnimations.css", "ui/ide/editor/core/view/EditorZoom.tsx", "ui/ide/editor/core/view/__tests__/editorZoomWatch.test.tsx", "ui/ide/features/agents/ActivityDot.tsx", "ui/ide/features/agents/Composer.tsx", "ui/ide/features/agents/QueuedMessages.tsx", "ui/ide/features/agents/RewindList.tsx", "ui/ide/features/agents/RunDetails.tsx", "ui/ide/features/agents/SessionEditor.tsx", "ui/ide/features/agents/composerModel.ts", "ui/ide/features/agents/model.ts", "ui/ide/features/agents/rewindPoints.ts", "ui/ide/features/agents/__tests__/argumentHint.test.tsx", "ui/ide/features/agents/__tests__/headerRename.test.tsx", "ui/ide/features/agents/__tests__/queuedMessages.test.tsx", "ui/ide/features/agents/__tests__/rewindList.test.tsx", "ui/ide/features/agents/__tests__/rewindMenu.test.tsx", "ui/ide/features/agents/__tests__/runOutput.test.tsx", "ui/ide/features/agents/__tests__/streamedReplies.test.tsx"]
+related_specs: ["workflow.agent-start", "feature.session-usage", "feature.freeze-report"]
+last_doc_update_at: "2026-12-24T18:35:34Z"
+last_verified_at: "2026-12-24T18:35:34Z"
+last_verified_code_commit: "75cef49"
+last_source_change_commit: "75cef49983e34079cdede44d0aa16f0ff461e4e7"
+last_source_change_at: "2026-12-25T01:35:27+07:00"
+source_fingerprint: "sha256:c8b3cb320fa006b1e60ba1e51c7b908cb7c9cd20ad795d4ec6c11d8e27624af9"
 ---
 
 # Queued messages, argument hints, rename and rewind in chats
@@ -33,6 +33,8 @@ Lets the user change what waits in a chat before the agent reads it, name a chat
 - **Rewind list.** Messages, newest first, with send time when known, wrapped text and, for turns with finished edits, +added and −deleted lines. Search needs every typed word in the message text or attachment names. Arrows, Enter, click and tap pick a message.
 - **Line counts** come only from finished edit-tool diffs. They are left out when there are none, for turns with a sub-agent, and for files changed by shell commands.
 - **Run details.** The background button opens a dialog with the run's name, whether it still runs, elapsed time, command and output, each with a copy button.
+- **Streamed replies.** Entry changes are batched for 40 ms (`FLUSH_DELAY`) before they are sent. When a new piece of streamed text arrives, only the reply being written renders again. Earlier replies keep the same time and turn objects until their turn changes (when it finishes, or when a message is steered into it). The editor zoom control beside it checks only the parts a change adds, not the whole pane.
+- **Busy animations.** The travelling header art, the lightning and fire usage lines and the endless progress bar move with CSS transforms, so they lay out and repaint nothing. The reduced-motion setting stops the usage lines and the art.
 
 ## Code map
 
@@ -43,18 +45,32 @@ Lets the user change what waits in a chat before the agent reads it, name a chat
 - `crates/ide-host/src/ops/agent.rs` and `trust.rs`: move and merge commands and the untrusted-project list.
 - `ui/ide/features/agents/QueuedMessages.tsx`: queue rows, handle and merge.
 - `ui/ide/features/agents/Composer.tsx` and `composerModel.ts`: hint ghost text, Tab and Fill hint.
-- `ui/ide/features/agents/SessionEditor.tsx` and `ActivityDot.tsx`: header and rename.
+- `ui/ide/features/agents/SessionEditor.tsx` and `ActivityDot.tsx`: header, rename and the memoized `Entry` row using `replyTurns` and `replyTimes`.
+- `ui/ide/features/agents/model.ts`: `keptTimes` and `keptTurns` `WeakMap` caches used by `replyTimes` and `replyTurns`.
 - `ui/ide/features/agents/RewindList.tsx` and `rewindPoints.ts`: rewind search and line counts.
 - `ui/ide/features/agents/RunDetails.tsx`: run dialog.
+- `ui/ide/editor/core/view/EditorZoom.tsx`: `bringsZoomable` decides whether a change can add something to zoom.
+- `ui/features/agent-quota/headerBusyArt.css` and `zoneAnimations.css` (imported by `agentQuota.css`): header art and usage line animations.
+- `tests/perf/chat-stream.mjs`, `tests/perf/scene.mjs` and `tests/perf/app.mjs`: browser speed test, made-up long conversation and chunks, and build-serving helpers.
+- `crates/web-access/examples/demo/chat.rs` and `host.rs`: `append` scene for streaming onto the last reply, and `DEMO_OUTPUT_MS` for steady terminal output during the speed test.
 
 ## Verification
 
-Rust: `cargo test -p ide-agent`. Vitest: `queuedMessages`, `argumentHint`, `headerRename`, `rewindList`, `rewindMenu` and `runOutput` tests under `ui/ide/features/agents/__tests__/`. A browser check with demo data at 390, 820 and 1440 px passed for these screens. Not verified: real drag on a phone, the desktop app, and live Claude or Codex sessions.
+Rust: `cargo test -p ide-agent`. Vitest: `queuedMessages`, `argumentHint`, `headerRename`, `rewindList`, `rewindMenu`, `runOutput` and `streamedReplies` tests under `ui/ide/features/agents/__tests__/`, `editorZoomWatch` for the zoom control and `quotaStyles` for the animations. A browser check with demo data at 390, 820 and 1440 px passed for these screens. Not verified: real drag on a phone, the desktop app, and live Claude or Codex sessions.
+
+Speed test (not part of the normal test run; uses made-up data and runs in a browser against the Web Access demo server, not in the desktop app):
+
+`node tests/perf/chat-stream.mjs [--runs N] [--updates N] [--dist label=folder]... [--profile file.cpuprofile] [--shot file.png]`
+
+Needs a Chromium browser (`OMNITERM_WEB_BROWSER`), the demo server (`cargo build -p omniterm-web-access --example demo`) and `pnpm build:frontend`. Defaults: `--runs 1`, `--updates 300`, and `dist/` when `--dist` is omitted. With more than one `--dist`, runs alternate between the builds. It opens a made-up 100-turn conversation beside a terminal printing every 40 ms (`DEMO_OUTPUT_MS=40`) and streams chunks every 40 ms. No measured results are recorded here.
+
+Three more scripts take the same browser: `chat-idle.mjs` measures a working chat with no new text and what each animation costs, `animations.mjs` compares single animations between checkouts (`--css label=folder`), and `looks.mjs --before <checkout>` compares their pictures.
 
 ## Related documentation
 
 - [Launch an agent, select a profile and reopen work](../workflows/agent-start.md)
 - [Context budget, quota readings and suspension](session-usage.md)
+- [Freeze report](freeze-report.md)
 
 ## Known limitations and open questions
 
