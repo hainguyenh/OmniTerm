@@ -74,6 +74,7 @@ The checks below link behavior to regression suites, not to a claim of full line
 | Project outline, theme pointer and modal sizing | `workspaceTitleItems.test.tsx`, `themePicker.test.tsx`, `AlwaysAwakeModal.test.tsx`, `AwakeStripeButton.test.tsx` | Check a narrow desktop window. |
 | Agents outside OmniTerm and session names | `src-tauri/tests/console_mirror.rs`, `src-tauri/src/external_agents/*_tests.rs`, `ui/features/outside-agents/__tests__/`, `session_names_tests.rs`, `ui/workbench/__tests__/sessionNames.test.ts`, `tests/web/flows/elsewhere.mjs` | Rename a session, then compare its tab, the Sessions panel and the terminal dock. |
 | **+** starts on the folder open in the pane | `paneQuickStartDefault.test.tsx` | Open **+** beside a worktree chat. |
+| Dev copy beside an installed OmniTerm | `free-dev-port.test.mjs`, `dev-instance-config.test.mjs` | Press F5 in VS Code while OmniTerm is open. |
 | Cargo target clean-up | `clean-target*.test.mjs` | Run `pnpm clean:target --dry-run`. |
 | Exact master CI before release | `release-gate.test.mjs`, `test-gate-workflow.test.mjs` | Confirm reruns, skipped checks and retargeted tags block publication. |
 | Version, NSIS icon and build format selection | `version:validate`, `app-assets.test.mjs`, `manual-build-workflow.test.mjs` | Inspect the packaged app, installer and uninstaller on Windows. |
