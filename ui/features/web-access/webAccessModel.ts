@@ -37,6 +37,9 @@ export function errorText(reason: unknown): string {
   return String(reason)
 }
 
+/** An address only this computer can open. */
+export const isLoopbackUrl = (url: string): boolean => /^https?:\/\/(127\.|localhost[:/]|\[::1\])/i.test(url)
+
 export const isPortInUse = (message: string): boolean => /in use|eaddrinuse|10048/i.test(message)
 
 /** When a device connected, in the user's own date format; empty when it cannot be read. */

@@ -15,14 +15,14 @@ const TOKEN_BYTES: usize = 32;
 /// A point in time on both clocks: the monotonic one may stand still while the
 /// computer sleeps, and the wall clock may be set back.
 #[derive(Clone, Copy)]
-struct Stamp(Instant, SystemTime);
+pub(crate) struct Stamp(Instant, SystemTime);
 
 impl Stamp {
-    fn now() -> Self {
+    pub(crate) fn now() -> Self {
         Self(Instant::now(), SystemTime::now())
     }
 
-    fn age(&self) -> Duration {
+    pub(crate) fn age(&self) -> Duration {
         self.0.elapsed().max(self.1.elapsed().unwrap_or_default())
     }
 }

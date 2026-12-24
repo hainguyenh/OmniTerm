@@ -90,8 +90,8 @@ The browser WebSocket reconnects with exponential backoff from 500 ms up to 15 s
 `WebShell` adapts to window width:
 
 - **Phone (`< 700 px`).** Shows one screen at a time with a bottom navigation bar (**Sessions**, **Work**, **Files**, **Git**, **Plugins**). What is used most sits at the bottom too: editor tabs, new chat and terminal, search and the commit form. Tapping a file in **Files** switches to **Work**. **Work** has one pane: tabs of split panes are gathered in it (`ui/web/onePane.ts`), the split commands are hidden, and a chat's sidebar replaces the conversation while open. The New Agent Task page scrolls as a whole: the agent, profile, model and mode pickers get rows of their own, a previous session shows its title above its details, and a single pane has no accent frame.
-- **Tablet (`700–1099 px`).** Shows a side navigation rail, a collapsible side panel (**Sessions**, **Files** or **Git**) and the editor. Clicking the active panel button folds it away.
-- **Desktop (`>= 1100 px`).** Shows the rail, side panel and editor side by side.
+- **Tablet (`700–1099 px`) and desktop (`>= 1100 px`).** Show a side navigation rail, a side panel (**Sessions**, **Files** or **Git**) and the editor side by side. The rail has icons only; each button's name is its tooltip and accessible name. Clicking the button of the panel shown folds it away, the rail stays to bring it back (`aria-expanded`), and the browser remembers the choice (`localStorage` key `omniterm.web.sidebar`).
+- **Splitting on a tablet or desktop.** **Split Right** sits at the right end of the tab strip of the pane it splits. A pane narrower than 200 px leaves it out to keep room for its tabs; **Tab Actions** still offers it. While the tabs are hidden it floats over the editor instead.
 
 On coarse-pointer devices (touch screens), single-click opens and expands files, and a manual **Save** banner appears above the editor when auto-save is off.
 

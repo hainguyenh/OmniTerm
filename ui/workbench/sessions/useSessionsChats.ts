@@ -2,7 +2,7 @@ import { useMemo, useSyncExternalStore } from 'react'
 import type { AgentTask } from '../../ide/bindings'
 
 import { useTabs } from '../../ide/editor/core/controller'
-import { isBusy, taskActivity } from '../../ide/features/agents/model'
+import { isBusy, isWorking, taskActivity } from '../../ide/features/agents/model'
 import { useAgents } from '../../ide/features/agents/store'
 import { agentBrandFor } from '../../utils/agentIdentity'
 import type { PanePresence } from '../../utils/agentPresenceStore'
@@ -19,8 +19,12 @@ const tabbedChats = (): string => [...openChatTasks()].sort().join('\n')
 const sameChat = (a: OpenChat, b: OpenChat | undefined): boolean =>
   b !== undefined && a.id === b.id && a.name === b.name && a.agent === b.agent && a.cwd === b.cwd
 
-/** Work the agent left running in the background outlives its turn. */
-const isWorking = (task: AgentTask): boolean => isBusy(task.status) || (task.background?.length ?? 0) > 0
+/**
+ * A chat that still holds a process without a tab: in a turn or waiting for an answer, working,
+ * or with anything at all left in the background.
+ */
+export const holdsWork = (task: AgentTask): boolean =>
+  isBusy(task.status) || isWorking(task) || (task.background?.length ?? 0) > 0
 
 /**
  * Selects the open chats: not archived, and working, suspended, docked in the Agents view or
@@ -38,7 +42,7 @@ function openChatSelector(shown: ReadonlySet<string>) {
     const next = [...tasks.values()].flatMap((task) => {
       // A quota hold alone keeps no process: `taskActivity` does not call it suspended.
       const open = task.status !== 'archived'
-        && (shown.has(task.id) || task.id === docked || isWorking(task) || taskActivity(task) === 'suspended')
+        && (shown.has(task.id) || task.id === docked || holdsWork(task) || taskActivity(task) === 'suspended')
       return open ? [{
         id: task.id,
         name: task.title,

@@ -15,6 +15,8 @@ export interface WebSession {
   label: string
   busy: boolean
   agent: string | null
+  /** Whether the desktop has it open, in a tab or the Terminal tool window. */
+  open: boolean
   /** The folder it was started in, when known. */
   folder?: string | null
   /** The session's grid; null until a resize was seen since the desktop app started. */
@@ -22,8 +24,16 @@ export interface WebSession {
   rows: number | null
 }
 
-export const useWebTerminals = create<{ sessions: WebSession[]; loaded: boolean; error: string | null }>(() => ({
+export const useWebTerminals = create<{
+  /** Every live session, listed or not: a tab open here keeps working after the list drops it. */
+  sessions: WebSession[]
+  /** The chats the desktop has open; null until its window has said so. */
+  chats: string[] | null
+  loaded: boolean
+  error: string | null
+}>(() => ({
   sessions: [],
+  chats: null,
   loaded: false,
   error: null,
 }))
@@ -35,10 +45,17 @@ export const errorText = (error: unknown): string =>
       ? String(error.message)
       : String(error)
 
+/** The server's answer; anything else counts as a desktop that has not reported what is open. */
+function parseList(answer: unknown): { sessions: WebSession[]; chats: string[] | null } {
+  const { sessions, chats } = (typeof answer === 'object' && answer !== null ? answer : {}) as Record<string, unknown>
+  if (!Array.isArray(sessions)) return { sessions: [], chats: null }
+  return { sessions: sessions as WebSession[], chats: Array.isArray(chats) ? chats as string[] : null }
+}
+
 export async function refreshWebSessions(): Promise<WebSession[]> {
   try {
-    const sessions = await invoke<WebSession[]>('web_sessions_list')
-    useWebTerminals.setState({ sessions, loaded: true, error: null })
+    const { sessions, chats } = parseList(await invoke<unknown>('web_sessions_list'))
+    useWebTerminals.setState({ sessions, chats, loaded: true, error: null })
     return sessions
   } catch (error) {
     useWebTerminals.setState({ loaded: true, error: errorText(error) })

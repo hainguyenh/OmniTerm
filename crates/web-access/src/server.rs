@@ -20,9 +20,12 @@ use crate::auth::Verifier;
 use crate::client::Client;
 use crate::devices::Devices;
 use crate::lockout::Lockout;
+use crate::pairing::{qr_rows, Pairings, PAIRING_TTL};
 use crate::protocol::close;
 use crate::sessions::{Sessions, ABSOLUTE_LIMIT, IDLE_LIMIT};
-use crate::{http, lan, tls, Backend, ClientInfo, WebConfig, WebError};
+use crate::{
+    http, lan, tls, Backend, ClientInfo, PairingOffer, PairingStatus, WebConfig, WebError,
+};
 
 /// Time and size limits; tests shorten them.
 #[derive(Clone)]
@@ -39,6 +42,7 @@ pub(crate) struct Limits {
     pub(crate) check_every: Duration,
     pub(crate) session_idle: Duration,
     pub(crate) session_absolute: Duration,
+    pub(crate) pairing_ttl: Duration,
     /// Keeps a test's network-mode server off the real interfaces.
     pub(crate) loopback_only: bool,
 }
@@ -56,6 +60,7 @@ impl Default for Limits {
             check_every: Duration::from_secs(5),
             session_idle: IDLE_LIMIT,
             session_absolute: ABSOLUTE_LIMIT,
+            pairing_ttl: PAIRING_TTL,
             loopback_only: false,
         }
     }
@@ -68,6 +73,7 @@ pub(crate) struct Shared {
     pub(crate) sessions: Sessions,
     pub(crate) lockout: Mutex<Lockout>,
     pub(crate) devices: Devices,
+    pub(crate) pairings: Pairings,
     clients: Mutex<BTreeMap<u64, (Client, ClientInfo)>>,
     pub(crate) stop: CancellationToken,
     pub(crate) tls: bool,
@@ -172,6 +178,7 @@ impl WebServer {
             sessions: Sessions::new(limits.session_idle, limits.session_absolute),
             lockout: Mutex::default(),
             devices: Devices::default(),
+            pairings: Pairings::new(limits.pairing_ttl),
             clients: Mutex::default(),
             stop: CancellationToken::new(),
             tls: config.network,
@@ -213,7 +220,39 @@ impl WebServer {
             .collect()
     }
 
+    /// A one-time link that signs another device in once its code is confirmed, for one of
+    /// [`urls`](Self::urls). It replaces any earlier one.
+    pub fn start_pairing(&self, url: &str) -> Result<PairingOffer, WebError> {
+        if self.shared.stop.is_cancelled() || !self.urls.iter().any(|served| served == url) {
+            return Err(WebError::NotServing);
+        }
+        let (id, token) = self.shared.pairings.offer()?;
+        // The fragment is not sent to a server, so the token stays out of request logs.
+        let link = format!("{url}/pair#{token}");
+        Ok(PairingOffer {
+            id,
+            qr: qr_rows(&link)?,
+            link,
+            expires_in: self.shared.pairings.ttl().as_secs(),
+        })
+    }
+
+    pub fn pairing_status(&self, id: u64) -> PairingStatus {
+        self.shared.pairings.status(id)
+    }
+
+    /// The code the connected device shows, as typed by the person here.
+    pub fn confirm_pairing(&self, id: u64, code: &str) -> PairingStatus {
+        self.shared.pairings.confirm(id, code)
+    }
+
+    pub fn cancel_pairing(&self, id: u64) {
+        self.shared.pairings.cancel(id);
+    }
+
     pub fn sign_out_all(&self) {
+        // Before the sessions: a device being approved cannot keep one.
+        self.shared.pairings.cancel_all();
         self.shared.sessions.end_all();
         self.shared.close_clients(close::SIGNED_OUT);
     }
@@ -223,6 +262,7 @@ impl WebServer {
         drop(self.listener.lock().take());
         self.shared.stop.cancel();
         self.shared.close_clients(close::SWITCHED_OFF);
+        self.shared.pairings.cancel_all();
         self.shared.sessions.end_all();
     }
 }
@@ -319,6 +359,9 @@ mod server_http_tests;
 #[cfg(test)]
 #[path = "server_net_tests.rs"]
 mod server_net_tests;
+#[cfg(test)]
+#[path = "server_pair_tests.rs"]
+mod server_pair_tests;
 #[cfg(test)]
 #[path = "server_socket_tests.rs"]
 mod server_socket_tests;

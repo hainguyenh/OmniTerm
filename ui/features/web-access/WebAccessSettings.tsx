@@ -13,7 +13,7 @@ import { OutsideAgentsSwitch } from './OutsideAgentsSwitch'
 
 const NOTE = 'text-[11px] text-theme-dim leading-relaxed'
 
-/** Settings › System Settings › Web Access. Reachable while the feature is off, to set it up first. */
+/** The body of the Web Access window. Reachable while the feature is off, to set it up first. */
 export function WebAccessSettings() {
   const tx = useTx()
   const { status, error, refresh, apply } = useWebAccessStatus()

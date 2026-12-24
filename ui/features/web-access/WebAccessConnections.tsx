@@ -1,20 +1,23 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 
 import { useTx } from '../../ide/platform/i18n'
 import { Button } from '../../ide/ui'
 
 import { webAccessAPI, type WebAccessStatus } from './webAccessAPI'
-import { errorText, formatSince } from './webAccessModel'
+import { errorText, formatSince, isLoopbackUrl } from './webAccessModel'
+import { WebAccessPairDialog } from './WebAccessPairDialog'
 
 const HEADING = 'text-xs font-semibold text-theme-fg'
 const NOTE = 'text-[11px] text-theme-dim leading-relaxed'
 const ROW = 'flex items-center justify-between gap-3 rounded-lg border border-theme-border/60 px-3 py-2'
 
-/** Where to connect: each address with its Copy button, and the certificate to expect. */
+/** Where to connect: each address with its Copy and QR buttons, and the certificate to expect. */
 export function WebAccessAddresses({ urls, fingerprint }: Pick<WebAccessStatus, 'urls' | 'fingerprint'>) {
   const tx = useTx()
   const [copied, setCopied] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
+  const [pairing, setPairing] = useState<string | null>(null)
+  const hint = useId()
 
   const copy = async (url: string) => {
     setFailed(false)
@@ -33,11 +36,28 @@ export function WebAccessAddresses({ urls, fingerprint }: Pick<WebAccessStatus, 
       {urls.map((url) => (
         <div key={url} className={ROW}>
           <code className="text-xs text-theme-fg break-all select-text">{url}</code>
-          <Button size="small" aria-label={tx`Copy address ${url}`} onClick={() => void copy(url)}>
-            {copied === url ? tx('Copied') : tx('Copy')}
-          </Button>
+          <div className="flex flex-none items-center gap-2">
+            <Button size="small" aria-label={tx`Copy address ${url}`} onClick={() => void copy(url)}>
+              {copied === url ? tx('Copied') : tx('Copy')}
+            </Button>
+            <Button
+              size="small"
+              aria-label={tx`Show QR code for ${url}`}
+              aria-describedby={isLoopbackUrl(url) ? hint : undefined}
+              disabled={isLoopbackUrl(url)}
+              onClick={() => setPairing(url)}
+            >
+              {tx('QR code')}
+            </Button>
+          </div>
         </div>
       ))}
+      {urls.some(isLoopbackUrl) && (
+        <p id={hint} className={NOTE}>
+          {tx('Only this computer can open this address. To sign in another device by QR code, allow other devices on this network.')}
+        </p>
+      )}
+      {pairing && urls.includes(pairing) && <WebAccessPairDialog url={pairing} onClose={() => setPairing(null)} />}
       {failed && (
         <p role="alert" className="text-[11px] text-theme-error">
           {tx('Could not copy the address. Select it and copy it yourself.')}

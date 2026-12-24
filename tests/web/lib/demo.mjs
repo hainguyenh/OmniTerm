@@ -73,6 +73,8 @@ export async function startDemo(binary) {
     password,
     log,
     mark: () => log.length,
+    /** Asks the demo for what the desktop app would do, one JSON line on its stdin. */
+    send: (message) => child.stdin.write(`${JSON.stringify(message)}\n`),
     calls: (command, from = 0) => log.slice(from).filter((line) => line.invoke === command),
     called: (command, options = {}) =>
       waitFor((line) => line.invoke === command, { what: command, ...options }),

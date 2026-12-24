@@ -56,6 +56,7 @@ export async function signsIn(ctx) {
   await demo.waitFor((line) => line.connected, { what: 'the browser connecting' })
   await page.see('.web-row', /Demo shell/)
   await page.see('.web-row', /Greet the reader/)
+  assert.equal(await page.evaluate(hasText('Plain shell')), false, 'a shell without an agent is not listed')
   await measure(ctx, 'sessions')
   // The refused password and the icon asked for without a session are the expected 401s.
   const expected = (p) => p.kind === 'network' && /401.*\/(login|favicon\.ico)$/.test(p.text)

@@ -3,6 +3,7 @@
 use std::net::IpAddr;
 use std::time::Instant;
 
+use bytes::Bytes;
 use http_body_util::{BodyExt as _, LengthLimitError, Limited};
 use hyper::body::Incoming;
 use hyper::header::{self, HeaderMap, HeaderValue};
@@ -23,14 +24,9 @@ pub(crate) async fn login(shared: &Shared, address: IpAddr, request: Request<Inc
     let secure = shared.tls || forwarded_https(request.headers());
     let device = cookies(request.headers(), DEVICE_COOKIE)
         .find_map(|token| shared.devices.recognize(token, Instant::now()));
-    let body = Limited::new(request.into_body(), MAX_LOGIN_BODY).collect();
-    let body = match timeout(shared.limits.body_timeout, body).await {
-        Ok(Ok(body)) => body.to_bytes(),
-        Ok(Err(e)) if e.is::<LengthLimitError>() => {
-            return text(StatusCode::PAYLOAD_TOO_LARGE, "request too large");
-        }
-        Ok(Err(_)) => return text(StatusCode::BAD_REQUEST, "request not read"),
-        Err(_) => return text(StatusCode::REQUEST_TIMEOUT, "request timed out"),
+    let body = match read_body(shared, request).await {
+        Ok(body) => body,
+        Err(answer) => return *answer,
     };
     let (mut username, mut password) = (String::new(), String::new());
     for (name, value) in form_urlencoded::parse(&body) {
@@ -65,12 +61,34 @@ pub(crate) async fn login(shared: &Shared, address: IpAddr, request: Request<Inc
     let mut answer = redirect("/");
     add_cookie(&mut answer, SESSION_COOKIE, &token, "Path=/", secure);
     if device.is_none() {
-        if let Ok(token) = shared.devices.issue(Instant::now()) {
-            let scope = format!("Path=/login; Max-Age={}", DEVICE_LIFETIME.as_secs());
-            add_cookie(&mut answer, DEVICE_COOKIE, &token, &scope, secure);
-        }
+        remember_device(shared, &mut answer, secure);
     }
     answer
+}
+
+/// The request's body, within the limits for a sign-in.
+pub(crate) async fn read_body(
+    shared: &Shared,
+    request: Request<Incoming>,
+) -> Result<Bytes, Box<Answer>> {
+    let body = Limited::new(request.into_body(), MAX_LOGIN_BODY).collect();
+    let (status, why) = match timeout(shared.limits.body_timeout, body).await {
+        Ok(Ok(body)) => return Ok(body.to_bytes()),
+        Ok(Err(e)) if e.is::<LengthLimitError>() => {
+            (StatusCode::PAYLOAD_TOO_LARGE, "request too large")
+        }
+        Ok(Err(_)) => (StatusCode::BAD_REQUEST, "request not read"),
+        Err(_) => (StatusCode::REQUEST_TIMEOUT, "request timed out"),
+    };
+    Err(Box::new(text(status, why)))
+}
+
+/// Gives a browser that just signed in the cookie that gets it limits of its own.
+pub(crate) fn remember_device(shared: &Shared, answer: &mut Answer, secure: bool) {
+    if let Ok(token) = shared.devices.issue(Instant::now()) {
+        let scope = format!("Path=/login; Max-Age={}", DEVICE_LIFETIME.as_secs());
+        add_cookie(answer, DEVICE_COOKIE, &token, &scope, secure);
+    }
 }
 
 pub(crate) fn logout(shared: &Shared, session: Session, headers: &HeaderMap) -> Answer {
@@ -111,7 +129,7 @@ pub(crate) async fn page(
     typed(status, "text/html; charset=utf-8", body)
 }
 
-fn add_cookie(answer: &mut Answer, name: &str, value: &str, scope: &str, secure: bool) {
+pub(crate) fn add_cookie(answer: &mut Answer, name: &str, value: &str, scope: &str, secure: bool) {
     let secure = if secure { "; Secure" } else { "" };
     let cookie = format!("{name}={value}; HttpOnly; SameSite=Strict; {scope}{secure}");
     if let Ok(cookie) = HeaderValue::from_str(&cookie) {
@@ -120,7 +138,7 @@ fn add_cookie(answer: &mut Answer, name: &str, value: &str, scope: &str, secure:
 }
 
 /// A tunnel that ends TLS in front of us says so. It only adds `Secure`.
-fn forwarded_https(headers: &HeaderMap) -> bool {
+pub(crate) fn forwarded_https(headers: &HeaderMap) -> bool {
     headers
         .get("x-forwarded-proto")
         .and_then(|v| v.to_str().ok())

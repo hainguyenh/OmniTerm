@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 
+import styles from '../ide/features/settings/pages/OmniTerm.module.css'
 import type { UseDialogReturn } from '../hooks/useDialog'
 
 import { PluginCard } from './PluginCard'
@@ -9,8 +10,8 @@ interface PluginManagerProps {
   showConfirm: UseDialogReturn['showConfirm']
   /** The action that opens a plugin's settings page, when it has one that can be shown now. */
   configureAction?: (pluginId: string) => (() => void) | undefined
-  /** Whether a plugin must be set up on its settings page before it can be switched on. */
-  needsSetup?: (pluginId: string) => Promise<boolean>
+  /** Why a plugin cannot be switched on yet; its switch is disabled while there is a reason. */
+  blockedReason?: (pluginId: string) => string | undefined
   /** Show only this plugin (the Plugins dialog's details pane). */
   onlyPluginId?: string
 }
@@ -20,7 +21,7 @@ export default function PluginManager({
   showAlert,
   showConfirm,
   configureAction,
-  needsSetup,
+  blockedReason,
   onlyPluginId,
 }: PluginManagerProps) {
   const [plugins, setPlugins] = useState<PluginDescriptor[]>([])
@@ -43,15 +44,6 @@ export default function PluginManager({
 
   const toggle = useCallback(async (plugin: PluginDescriptor) => {
     const enable = !plugin.enabled
-    const configure = configureAction?.(plugin.id)
-    if (enable && configure && await needsSetup?.(plugin.id)) {
-      const setUp = await showConfirm(
-        `“${plugin.name}” needs a username and password before it can be switched on.`,
-        { title: 'Set up plugin', confirmLabel: 'Set Up', tone: 'info' },
-      )
-      if (setUp) configure()
-      return
-    }
     const confirmed = await showConfirm(
       `${enable ? 'Enable' : 'Disable'} “${plugin.name}”? Its features will update immediately.`,
       {
@@ -73,23 +65,22 @@ export default function PluginManager({
     } finally {
       setBusyId(null)
     }
-  }, [configureAction, needsSetup, showAlert, showConfirm])
+  }, [showAlert, showConfirm])
 
   const shown = onlyPluginId ? plugins.filter(plugin => plugin.id === onlyPluginId) : plugins
   return (
-    <div className="px-4 py-3">
+    <div className={onlyPluginId ? styles.detailsPane : styles.page}>
       {shown.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-[var(--border-strong)] px-3 py-2 text-xs text-[var(--fg-muted)]">
-          No compatible plugins discovered.
-        </p>
+        <p className={`${styles.box} ${styles.note}`}>No compatible plugins discovered.</p>
       ) : (
-        <div>
+        <div className={styles.stack}>
           {shown.map(plugin => (
             <PluginCard
               key={plugin.id}
               plugin={plugin}
               busy={busyId === plugin.id}
               onConfigure={configureAction?.(plugin.id)}
+              blocked={plugin.enabled ? undefined : blockedReason?.(plugin.id)}
               onToggle={() => { void toggle(plugin) }}
             />
           ))}

@@ -6,7 +6,7 @@ use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use web_server::{Asset, Backend, Client, Hello, LoginTheme, Reply, SignInLock};
 
-use super::{assets, login_theme, table, IdeBridge, WebAccessState};
+use super::{actions, assets, login_theme, table, IdeBridge, WebAccessState};
 
 pub(crate) struct AppBackend<R: Runtime> {
     app: AppHandle<R>,
@@ -86,7 +86,8 @@ impl<R: Runtime> Backend for AppBackend<R> {
                     client.channel(id, data);
                 }
             });
-            return ide.invoke(label, cmd, args, emit);
+            let reply = ide.invoke(label, cmd.clone(), args, emit);
+            return actions::announce_chat(self.app.clone(), &cmd, reply);
         }
         table::invoke(self.app.clone(), client, cmd, args)
     }

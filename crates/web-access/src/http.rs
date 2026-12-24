@@ -17,6 +17,7 @@ use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
 use crate::login;
+use crate::pair_http;
 use crate::server::Shared;
 use crate::sessions::{SessionKey, Sessions};
 use crate::socket::{self, Peer};
@@ -98,6 +99,8 @@ async fn route(
         return match path.as_str() {
             "/login" => login::login(&shared, address, request).await,
             "/logout" => login::logout(&shared, session, request.headers()),
+            "/pair/claim" => pair_http::claim(&shared, address, request).await,
+            "/pair/status" => pair_http::status(&shared, address, request.headers()),
             _ => text(StatusCode::NOT_FOUND, "not found"),
         };
     }
@@ -105,6 +108,10 @@ async fn route(
         let mut answer = text(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
         set(&mut answer, header::ALLOW, "GET, HEAD, POST");
         return answer;
+    }
+    // Where a sign-in link leads: no session yet, and nothing of the app on it.
+    if path == "/pair" {
+        return pair_http::page(&shared).await;
     }
     if path == "/login" {
         return match session {

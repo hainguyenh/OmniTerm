@@ -7,8 +7,9 @@ use serde_json::{json, Value};
 use web_access::Client;
 
 use super::failure;
+use super::scene::Scene;
 
-const TASK: &str = "demo-task";
+pub(super) const TASK: &str = "demo-task";
 const BRANCH: &str = "feature/a-rather-long-branch-name";
 
 #[derive(Default)]
@@ -17,6 +18,8 @@ pub(super) struct Chat {
     subscribers: BTreeMap<String, u32>,
     entries: Vec<Value>,
     status: &'static str,
+    /// Set once the test asks for the chat full of made-up data.
+    scene: Option<Scene>,
 }
 
 /// The model and mode pickers under a message.
@@ -137,12 +140,54 @@ impl Chat {
         self.emit(browsers, &event);
     }
 
-    fn become_(&mut self, browsers: &BTreeMap<String, Client>, root: &str, status: &'static str) {
-        self.status = status;
+    fn task(&self, root: &str, status: &str) -> Value {
+        let mut task = task(root, status);
+        if let Some(scene) = &self.scene {
+            scene.apply(&mut task);
+        }
+        task
+    }
+
+    fn publish(&self, browsers: &BTreeMap<String, Client>, root: &str) {
         self.emit(
             browsers,
-            &json!({ "type": "task", "task": task(root, status) }),
+            &json!({ "type": "task", "task": self.task(root, self.status) }),
         );
+    }
+
+    /// Fills the chat for the chat screens: see `scene.rs`.
+    pub(super) fn set_scene(
+        &mut self,
+        browsers: &BTreeMap<String, Client>,
+        root: &str,
+        asked: &Value,
+    ) {
+        self.status = if asked["status"] == "ready" {
+            "ready"
+        } else {
+            "running"
+        };
+        let title = self.scene.take().and_then(|scene| scene.title);
+        let mut scene = Scene::new(asked["queue"] == true);
+        scene.title = title;
+        self.scene = Some(scene);
+        self.entries.clear();
+        self.publish(browsers, root);
+        self.emit(
+            browsers,
+            &json!({ "type": "truncated", "task": TASK, "length": 0 }),
+        );
+        for entry in Scene::entries() {
+            self.add(browsers, entry);
+        }
+        for event in Scene::reports() {
+            self.emit(browsers, &event);
+        }
+    }
+
+    fn become_(&mut self, browsers: &BTreeMap<String, Client>, root: &str, status: &'static str) {
+        self.status = status;
+        self.publish(browsers, root);
     }
 
     /// `None` for a command that is not about chats.
@@ -163,7 +208,12 @@ impl Chat {
                 match channel {
                     Some(channel) => {
                         self.subscribers.insert(client.label().to_owned(), channel);
-                        Ok(json!([task(root, self.status)]))
+                        if self.scene.is_some() {
+                            for event in Scene::reports() {
+                                client.channel(channel, event);
+                            }
+                        }
+                        Ok(json!([self.task(root, self.status)]))
                     }
                     None => Err(failure("invalidInput", "argument onEvent")),
                 }
@@ -197,8 +247,29 @@ impl Chat {
                 self.respond(browsers, root, args);
                 Ok(Value::Null)
             }
+            "agent_move_queued" | "agent_merge_queued" | "agent_unqueue" => {
+                let done = self.scene.as_mut().and_then(|s| s.edit_queue(cmd, args));
+                match done {
+                    Some(item) => {
+                        self.publish(browsers, root);
+                        Ok(item)
+                    }
+                    None => Err(failure("notFound", "already sent")),
+                }
+            }
+            "agent_rename" => {
+                let title = args["title"].as_str().unwrap_or("").to_owned();
+                if let Some(scene) = &mut self.scene {
+                    scene.title = Some(title).filter(|title| !title.is_empty());
+                }
+                self.publish(browsers, root);
+                Ok(Value::Null)
+            }
+            "agent_commands" => Ok(match &self.scene {
+                Some(_) => super::scene::commands(),
+                None => json!([]),
+            }),
             "agent_changes"
-            | "agent_commands"
             | "agent_external_sessions"
             | "agent_session_folders"
             | "agent_mcp_list"

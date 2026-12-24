@@ -56,14 +56,14 @@ describe('launchFromWeb', () => {
     ['claude-demo', 'claude-demo'],
   ])('opens profile %s in an open folder through the launcher', async (profileId, command) => {
     await expect(launchFromWeb({ folder: 'd:/work/api/', profileId })).resolves.toBe(true)
-    expect(onStart).toHaveBeenCalledWith(expect.objectContaining(project), command)
+    expect(onStart).toHaveBeenCalledWith(expect.objectContaining(project), command, { background: true })
     expect(mocks.notify).not.toHaveBeenCalled()
   })
 
   it('accepts a root of the project open in the desktop window', async () => {
     useProject.setState({ project: { root: 'D:/other/site' } as never })
     await expect(launchFromWeb({ folder: 'D:/other/site', profileId: null })).resolves.toBe(true)
-    expect(onStart).toHaveBeenCalledWith(expect.objectContaining({ cwd: 'D:/other/site' }), null)
+    expect(onStart).toHaveBeenCalledWith(expect.objectContaining({ cwd: 'D:/other/site' }), null, { background: true })
   })
 
   it.each([
@@ -108,7 +108,7 @@ describe('listenForWebLaunches', () => {
     const stop = listenForWebLaunches()
     expect(mocks.listen).toHaveBeenCalledWith('omniterm://web-launch-terminal', expect.any(Function))
     mocks.listen.mock.calls[0][1]({ payload: { folder: 'D:/work/api', profileId: 'codex' } })
-    await vi.waitFor(() => expect(onStart).toHaveBeenCalledWith(expect.objectContaining(project), 'codex'))
+    await vi.waitFor(() => expect(onStart).toHaveBeenCalledWith(expect.objectContaining(project), 'codex', { background: true }))
     stop()
     await vi.waitFor(() => expect(mocks.unlisten).toHaveBeenCalled())
   })

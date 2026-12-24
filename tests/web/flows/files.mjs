@@ -4,14 +4,10 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { sleep } from '../lib/page.mjs'
-import { DESKTOP, PHONE, go, hasText, measure, save } from './common.mjs'
+import { go, hasText, measure, save } from './common.mjs'
 
 const REFUSED = 'This file changed on disk. Your edits are not saved.'
 export const EDITOR = `(document.querySelector('.cm-content')?.innerText ?? '')`
-
-const ACTIONS = `[role="toolbar"][aria-label="Editor actions"]`
-const COVERED = `document.querySelector('${ACTIONS}').getBoundingClientRect().bottom >
-  document.querySelector('.cm-line').getBoundingClientRect().top + 1`
 
 export const notes = ({ demo }) => join(demo.folder, 'notes.txt')
 const onDisk = (ctx) => readFileSync(notes(ctx), 'utf8')
@@ -38,11 +34,6 @@ export async function edits(ctx) {
   await page.press('[role="treeitem"]', /notes\.txt/, page.touch ? 1 : 2)
   await page.waitFor(`${EDITOR}.includes('First line of the notes.')`, 'the file in the editor')
   await measure(ctx, 'editor')
-  // A phone has one pane, so there is no Split Right over the text.
-  if (page.width >= PHONE && page.width < DESKTOP) {
-    await page.waitFor(`!!document.querySelector('${ACTIONS} button')`, 'the buttons over the editor')
-    assert.equal(await page.evaluate(COVERED), false, 'the buttons do not cover the first line')
-  }
 
   await append(ctx, ' Edited in the browser.')
   await save(ctx)

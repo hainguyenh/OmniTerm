@@ -4,8 +4,9 @@
 //! may run. Everything lives in a temporary folder that goes away with the process.
 //!
 //! `DEMO_USER` and `DEMO_PASSWORD` name the sign-in (`DEMO_PORT` the port, 0 by default). Every
-//! line on stdout is JSON: first `{"ready":…}`, then what reaches the backend. It exits when its
-//! stdin closes, which also happens when the process that started it dies.
+//! line on stdout is JSON: first `{"ready":…}`, then what reaches the backend. Lines on stdin stand
+//! in for the desktop app (see `desktop`). It exits when its stdin closes, which also happens when
+//! the process that started it dies.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead as _, Write as _};
@@ -27,6 +28,8 @@ mod git;
 mod host;
 #[path = "demo/outside.rs"]
 mod outside;
+#[path = "demo/scene.rs"]
+mod scene;
 
 /// The product's own allow lists, read from their sources so the demo cannot drift from them.
 const WORKBENCH_LIST: &str = include_str!("../../ide-app/src/web/invoke.rs");
@@ -198,6 +201,24 @@ impl Backend for Demo {
     }
 }
 
+/// What the desktop app does for a sign-in by QR code, asked on stdin: `{"pair":true}` makes a
+/// link, `{"confirm":{"id":…,"code":…}}` types a code. `{"scene":{…}}` fills the chat.
+fn desktop(server: &WebServer, demo: &Demo, url: &str, asked: &Value) {
+    let confirm = &asked["confirm"];
+    if asked["scene"].is_object() {
+        let mut state = demo.state();
+        let State { browsers, chat, .. } = &mut *state;
+        chat.set_scene(browsers, ROOT, &asked["scene"]);
+    } else if asked["pair"] == json!(true) {
+        match server.start_pairing(url) {
+            Ok(offer) => report(&json!({ "pairing": { "id": offer.id, "link": offer.link } })),
+            Err(error) => report(&json!({ "failed": error.to_string() })),
+        }
+    } else if let (Some(id), Some(code)) = (confirm["id"].as_u64(), confirm["code"].as_str()) {
+        report(&json!({ "confirmed": server.confirm_pairing(id, code) }));
+    }
+}
+
 fn required(name: &str) -> Result<String, Box<dyn std::error::Error>> {
     std::env::var(name).map_err(|_| format!("set {name}").into())
 }
@@ -233,15 +254,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     let runtime = tokio::runtime::Runtime::new()?;
     let tls = temp.path().join("tls");
-    let server: Result<WebServer, WebError> = WebServer::start(config, tls, demo, runtime.handle());
+    let server: Result<WebServer, WebError> =
+        WebServer::start(config, tls, demo.clone(), runtime.handle());
     let server = server?;
     let url = format!("http://127.0.0.1:{}", server.port());
     report(&json!({ "ready": true, "url": url, "root": ROOT, "folder": project }));
 
     // Until the pipe closes: nothing is left running when the test or its shell ends.
     for line in std::io::stdin().lock().lines() {
-        if line.is_err() {
-            break;
+        let Ok(line) = line else { break };
+        if let Ok(asked) = serde_json::from_str::<Value>(&line) {
+            desktop(&server, &demo, &url, &asked);
         }
     }
     server.stop();

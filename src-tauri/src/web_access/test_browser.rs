@@ -22,7 +22,8 @@ use super::{SaveRequest, WebAccessState};
 pub(super) const WAIT: Duration = Duration::from_secs(30);
 const USERNAME: &str = "test-user";
 
-/// The workbench, recording what it is asked. `probe_echo` answers and streams its arguments.
+/// The workbench, recording what it is asked. `probe_echo` and `agent_create` answer and stream
+/// their arguments.
 #[derive(Default)]
 pub(super) struct FakeIde {
     pub(super) events: Mutex<HashMap<String, EventSink>>,
@@ -32,7 +33,7 @@ pub(super) struct FakeIde {
 
 impl IdeBridge for FakeIde {
     fn commands(&self) -> Vec<&'static str> {
-        vec!["probe_echo"]
+        vec!["probe_echo", "agent_create"]
     }
 
     fn connect(&self, label: &str, event: EventSink) {

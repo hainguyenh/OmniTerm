@@ -15,6 +15,7 @@ mod ide;
 mod lanes;
 mod login_theme;
 mod outside_agents;
+mod pairing;
 mod sessions;
 mod settings;
 mod sizes;
@@ -49,6 +50,7 @@ pub(crate) struct WebAccessState {
     control: Mutex<Control>,
     pub(crate) hub: hub::Hub,
     pub(crate) sizes: sizes::Sizes,
+    pub(crate) open: sessions::OpenSessions,
     pub(crate) lanes: Arc<lanes::Lanes>,
     ide: OnceLock<Arc<dyn IdeBridge>>,
 }

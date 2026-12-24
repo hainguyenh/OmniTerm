@@ -36,6 +36,7 @@ import { installImeInput } from '../utils/imeInput'
 import { installTerminalInterruptReset } from '../utils/terminalInterruptReset'
 import { createViewerTerminal } from '../terminal/viewerTerminal'
 import { isWeb } from '../web/webMode'
+import { focusHeld } from '../workbench/sessions/quietSessions'
 import { usePaneAgent } from './usePaneAgent'
 import TerminalViewLinkMenuHost from './TerminalViewLinkMenuHost'
 import PastedImageViewerHost from './PastedImageViewerHost'
@@ -433,7 +434,7 @@ const TerminalView: React.FC<TerminalViewProps> = ({ id, connection, onStatus, o
       if (buffer) wasAtBottomRef.current = buffer.viewportY == null || buffer.baseY == null || buffer.viewportY >= buffer.baseY - 1
       return
     }
-    term.focus()
+    if (!focusHeld(id)) term.focus()
     // The pane the user is looking at must be the last to lose hardware rendering.
     touchRendererRef.current()
     let settleFrame = 0

@@ -7,6 +7,7 @@ import { selectedWorkspaceId, useWorkspaceStore } from '../../platform/workspace
 import { SESSIONS_KIND } from '../sessionsHostCore'
 import { isDocked, useTerminalDock } from '../terminalDock/terminalDockStore'
 
+import { holdSessionFocus, isQuietSession } from './quietSessions'
 import { setLegacyLayout, useSessionBridge, type LegacyLayout, type SessionBridgeApi, type SessionInfo } from './sessionBridge'
 import { closeTabSilently, isClosePending } from './sessionClose'
 import { SESSION_KIND, parseSessionInput, sessionInput } from './sessionInput'
@@ -66,7 +67,8 @@ function collect(state: TabsState): TabRef[] {
  *   becomes a new shell in the same folder;
  * - live sessions of the workspace shown that have no tab get one (the first time, from the old grid);
  * - with no project open, tabs of other workspaces' sessions close silently (their sessions keep running);
- * - a session docked in the Terminal tool window has no tab: one it still has closes silently.
+ * - a session docked in the Terminal tool window has no tab: one it still has closes silently;
+ * - a session a browser started gets its tab in the background (see quietSessions).
  * A project switch closes nothing: sessions keep running, parked, and return with that project's tabs.
  */
 export function createSessionTabsReconciler(host: ReconcilerHost) {
@@ -99,6 +101,15 @@ export function createSessionTabsReconciler(host: ReconcilerHost) {
     const tabs = pane.tabs.map((tab) => (tab.id === tabId ? { ...tab, input } : tab))
     host.setTabs(activateTab(setActivePane({ ...state, panes: { ...state.panes, [paneId]: { ...pane, tabs } } }, paneId), paneId, tabId))
     return true
+  }
+
+  /** A tab that takes neither the pane in use nor the keyboard. */
+  function openQuietly(id: string): void {
+    const state = host.tabs()
+    // An empty pane shows the tab at once: its terminal must not take the keys from elsewhere.
+    if (!state.panes[state.activePane]?.active) holdSessionFocus(id)
+    const options = { activate: false, preservePreview: true }
+    host.setTabs(openTab(state, state.activePane, sessionInput(id), options).state)
   }
 
   async function pass(): Promise<void> {
@@ -185,6 +196,10 @@ export function createSessionTabsReconciler(host: ReconcilerHost) {
         const input = sessionInput(session.id)
         // A session created after the start is shown; restored and returning ones stay in the background.
         const fresh = knownSessions !== null && !knownSessions.has(session.id)
+        if (fresh && isQuietSession(session.id)) {
+          openQuietly(session.id)
+          continue
+        }
         const split = fresh ? pendingSplits.shift() : undefined
         if (split && retarget(split.tabId, input)) continue
         if (fresh) await host.openAndShow(input)

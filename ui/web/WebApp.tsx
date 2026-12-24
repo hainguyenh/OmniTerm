@@ -14,6 +14,8 @@ import { followDesktop, loadProject } from './webProject'
 import { loadWebSettings, restoreWebTheme, useWebSettings } from './webSettings'
 import { WebShell } from './WebShell'
 import { webConnection } from './webMode'
+// Before web.css, whose touch sizes override these as they stand.
+import './webNav.css'
 import './web.css'
 
 function installTheme(): () => void {

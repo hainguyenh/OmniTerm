@@ -33,7 +33,7 @@ fn a_browser_is_told_the_listed_commands_and_refused_the_rest() {
     block_on(async {
         let mut browser = fixture.browser().await;
         assert!(browser.label.starts_with("web-main-"));
-        let mut expected = vec!["probe_echo"];
+        let mut expected = vec!["probe_echo", "agent_create"];
         expected.extend_from_slice(COMMANDS);
         assert_eq!(browser.commands, expected);
         for cmd in [

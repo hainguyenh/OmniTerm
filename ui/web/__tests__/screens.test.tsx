@@ -62,7 +62,7 @@ vi.mock('../WebGit', () => ({ WebGit: () => <div data-testid="git" /> }))
 vi.mock('../WebPlugins', () => ({ WebPlugins: () => <div data-testid="plugins" /> }))
 
 const session = (id: string, extra: Partial<WebSession> = {}): WebSession => ({
-  id, label: `Shell ${id}`, busy: false, agent: null, cols: 80, rows: 24, ...extra,
+  id, label: `Shell ${id}`, busy: false, agent: null, open: true, cols: 80, rows: 24, ...extra,
 })
 
 let sessions: WebSession[] = []
@@ -78,14 +78,14 @@ beforeEach(() => {
   mocks.terminal.length = 0
   mocks.mounts = 0
   mocks.invoke.mockReset().mockImplementation(async (command: string) => {
-    if (command === 'web_sessions_list') return sessions
+    if (command === 'web_sessions_list') return { sessions, chats: ['a', 'b'] }
     if (command === 'list_workspaces') {
       return [{ folders: [{ path: '/work/app' }, { path: '/work/off', disabled: true }] }]
     }
     return null
   })
   useWebState.setState({ screen: 'sessions', sidebarOpen: true, generation: 0, following: false })
-  useWebTerminals.setState({ sessions: [], loaded: false, error: null })
+  useWebTerminals.setState({ sessions: [], chats: null, loaded: false, error: null })
   useProject.setState({ project: { root: '/work/app', name: 'app' } as never })
 })
 
@@ -132,7 +132,7 @@ describe('layout', () => {
     expect(screen.getByTestId('editor')).not.toBeNull()
   })
 
-  it('has a folding side panel on a tablet and a fixed one on a desktop', async () => {
+  it('has a folding side panel on a tablet and a desktop', async () => {
     setWidth(820)
     render(<WebShell />)
     await settle()
@@ -147,6 +147,8 @@ describe('layout', () => {
     await settle()
     expect(screen.queryByRole('button', { name: 'Work' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Sessions', current: 'page' }))
+    expect(screen.queryByRole('complementary')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Sessions' }))
     expect(screen.getByRole('complementary')).not.toBeNull()
     act(() => showScreen('plugins'))
     await settle()
@@ -242,7 +244,7 @@ describe('sessions', () => {
     mocks.invoke.mockImplementation(async (command: string) => {
       if (command !== 'web_sessions_list') return null
       lists += 1
-      return lists > 2 ? [session('old'), session('new')] : [session('old')]
+      return { sessions: lists > 2 ? [session('old'), session('new')] : [session('old')], chats: [] }
     })
     const launched = launchWebTerminal('/work/app', 'claude')
     await vi.advanceTimersByTimeAsync(2000)

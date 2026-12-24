@@ -42,7 +42,7 @@ async function pressSpecials({ page }) {
 export async function terminals(ctx) {
   const { page, demo } = ctx
   await go(ctx, 'Sessions')
-  await page.waitFor(hasText('demo-project · Terminal'), 'the folder it runs in')
+  await page.waitFor(hasText('demo-project · codex'), 'the folder it runs in and its agent')
   await page.press('section[aria-label="Terminals"] button[aria-label="Rename…"]')
   await page.waitFor(`document.querySelector('[role="dialog"] input')?.value === 'Demo shell'`, 'the name to change')
   await measure(ctx, 'rename')

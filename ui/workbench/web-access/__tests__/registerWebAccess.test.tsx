@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { testPassword, webStatus } from '../../../features/web-access/__tests__/webAccessFake'
+import { closeWebAccess, useWebAccessModal } from '../../../features/web-access/webAccessModalStore'
+import { useSettingsDialog } from '../../../ide/features/settings/model/staging'
 import { StripeItems } from '../../../ide/workbench/toolwindows/stripeItems'
 import { useContributions, useSettingsPages } from '../../../ide/workbench/contributions'
 import { OmniTermPluginDetails } from '../../plugins/OmniTermPluginDetails'
@@ -15,13 +17,11 @@ import { WebAccessStripeButton } from '../WebAccessStripeButton'
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   listen: vi.fn(),
-  openSettingsWindow: vi.fn(),
   executeAction: vi.fn(),
 }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }))
 vi.mock('@tauri-apps/api/event', () => ({ listen: mocks.listen }))
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ label: 'main' }) }))
-vi.mock('../../settings/openSettingsWindow', () => ({ openSettingsWindow: mocks.openSettingsWindow }))
 vi.mock('../../../ide/platform/actions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../ide/platform/actions')>()),
   executeAction: mocks.executeAction,
@@ -42,7 +42,7 @@ const serveToBrowser = () => {
 beforeEach(() => {
   mocks.invoke.mockReset().mockResolvedValue(webStatus())
   mocks.listen.mockReset().mockResolvedValue(() => {})
-  mocks.openSettingsWindow.mockClear()
+  closeWebAccess()
   useSettingsPages.setState({ pages: new Map() })
   useContributions.setState({ statusItems: new Map() })
   ;(window as unknown as { omnitermAPI: unknown }).omnitermAPI = {
@@ -69,26 +69,43 @@ describe('Web Access registration', () => {
     expect([...useContributions.getState().statusItems.keys()]).not.toContain('omniterm.webAccess')
   })
 
-  it('has its settings page while the feature is off', () => {
+  it('has no Settings page, and Settings still leads to its card', () => {
     const stop = registerOmniTermSettingsPages()
-    expect(useSettingsPages.getState().pages.get(PAGE)).toMatchObject({ title: 'Web Access' })
+    const pages = useSettingsPages.getState().pages
+    expect(pages.has(PAGE)).toBe(false)
+    expect(pages.get('plugins.installed')?.keywords).toContain('web access')
     stop()
-    expect(useSettingsPages.getState().pages.has(PAGE)).toBe(false)
+  })
+
+  it('adds its modal to the workbench, and removes it', () => {
+    const stop = registerWebAccess()
+    expect([...useContributions.getState().overlays.keys()]).toContain('omniterm.webAccess')
+    stop()
+    expect([...useContributions.getState().overlays.keys()]).not.toContain('omniterm.webAccess')
+  })
+
+  it.each([false, true])('opens the modal for a link to the old settings page, Settings open: %s', (open) => {
+    const stop = registerWebAccess()
+    useSettingsDialog.setState({ open, pageId: 'appearance' })
+    act(() => useSettingsDialog.setState({ open: true, pageId: PAGE }))
+    expect(useWebAccessModal.getState().open).toBe(true)
+    expect(useSettingsDialog.getState()).toMatchObject({ open, pageId: 'appearance' })
+    stop()
+    useSettingsDialog.setState({ open: false })
   })
 
   it('neither appears nor listens in the browser', () => {
     serveToBrowser()
-    registerWebAccess()()
-    const stop = registerOmniTermSettingsPages()
+    const stop = registerWebAccess()
     expect(useContributions.getState().statusItems.size).toBe(0)
-    expect(useSettingsPages.getState().pages.has(PAGE)).toBe(false)
+    expect(useContributions.getState().overlays.has('omniterm.webAccess')).toBe(false)
     expect(mocks.listen).not.toHaveBeenCalled()
     stop()
   })
 })
 
 describe('WebAccessStripeButton', () => {
-  it('is on the right stripe only, while the feature is on', async () => {
+  it('is on the right stripe only, and opens the modal', async () => {
     const stop = registerWebAccess()
     mocks.invoke.mockResolvedValue(webStatus({ enabled: true, running: true }))
     const { rerender } = render(<StripeItems side="right" />)
@@ -97,7 +114,7 @@ describe('WebAccessStripeButton', () => {
     expect(button).not.toHaveAttribute('title')
     expect(button.querySelector('.omt-stripe-button-dot')).toBeNull()
     fireEvent.click(button)
-    expect(mocks.openSettingsWindow).toHaveBeenCalledWith(PAGE)
+    expect(useWebAccessModal.getState().open).toBe(true)
     rerender(<StripeItems side="left" />)
     expect(screen.queryByRole('button', { name: 'Web Access' })).toBeNull()
     act(stop)
@@ -105,16 +122,21 @@ describe('WebAccessStripeButton', () => {
     expect(screen.queryByRole('button', { name: 'Web Access' })).toBeNull()
   })
 
-  it('marks a connected device, and hides while the feature is off', async () => {
+  it('marks a connected device', async () => {
     const client = { label: 'web-main-1', address: '192.0.2.10', since: 1 }
     mocks.invoke.mockResolvedValue(webStatus({ enabled: true, running: true, clients: [client] }))
     const on = render(<WebAccessStripeButton side="right" />)
     expect((await screen.findByRole('button', { name: 'Web Access' })).querySelector('.omt-stripe-button-dot')).not.toBeNull()
     on.unmount()
-    mocks.invoke.mockClear().mockResolvedValue(webStatus())
-    const off = render(<WebAccessStripeButton side="right" />)
+  })
+
+  it('is there while Web Access is off, so that it can be set up', async () => {
+    render(<WebAccessStripeButton side="right" />)
     await vi.waitFor(() => expect(mocks.invoke).toHaveBeenCalled())
-    expect(off.container).toBeEmptyDOMElement()
+    const button = screen.getByRole('button', { name: 'Web Access' })
+    expect(button).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(button)
+    expect(useWebAccessModal.getState().open).toBe(true)
   })
 })
 
@@ -125,7 +147,7 @@ describe('WebAccessStatusItem', () => {
     expect(view.container).toBeEmptyDOMElement()
   })
 
-  it('shows the number of connected devices and opens the settings page', async () => {
+  it('shows the number of connected devices and opens the modal', async () => {
     const client = { label: 'web-main-1', address: '192.0.2.10', since: 1 }
     mocks.invoke.mockResolvedValue(webStatus({ enabled: true, running: true, clients: [client, client] }))
     render(<WebAccessStatusItem />)
@@ -133,7 +155,7 @@ describe('WebAccessStatusItem', () => {
     expect(item).toHaveTextContent('2')
     expect(item).not.toHaveAttribute('title')
     fireEvent.click(item)
-    expect(mocks.openSettingsWindow).toHaveBeenCalledWith(PAGE)
+    expect(useWebAccessModal.getState().open).toBe(true)
   })
 
   it('stays hidden when the status cannot be read', async () => {
@@ -145,7 +167,7 @@ describe('WebAccessStatusItem', () => {
 })
 
 describe('Web Access in the Plugins dialog', () => {
-  it('leaves the dialog for the settings page', async () => {
+  it('leaves the dialog for the old page link, which opens the modal', async () => {
     render(<OmniTermPluginDetails id="omniterm.web-access" />)
     fireEvent.click(await screen.findByRole('button', { name: 'open page' }))
     expect(mocks.executeAction).toHaveBeenCalledWith('file.settings', PAGE)

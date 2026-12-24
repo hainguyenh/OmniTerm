@@ -1,12 +1,12 @@
 //! What the made-up desktop knows besides files and chats: the project, its settings, the
-//! plugins and built-in features, and one terminal.
+//! plugins and built-in features, and its terminals.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value};
 use web_access::Client;
 
-use super::{failure, report};
+use super::{chat, failure, report};
 
 /// `ide_core::Settings::default()`, as the workbench serializes it.
 const SETTINGS: &str = include_str!("settings.json");
@@ -14,6 +14,8 @@ const SETTINGS: &str = include_str!("settings.json");
 const PROMPT: &str = "demo$ ";
 const REPLAY: &str = "demo$ echo replayed\r\nreplayed\r\ndemo$ ";
 const TERMINAL: &str = "demo-terminal_0a1b2c3d";
+/// A shell with no agent in it, which a browser does not list.
+const PLAIN: &str = "demo-plain_4e5f6a7b";
 
 #[derive(Default)]
 pub(super) struct Host {
@@ -131,21 +133,25 @@ impl Host {
         }
     }
 
+    /// The terminals, and the chat, the made-up desktop has open.
     fn sessions(&self) -> Value {
-        let session = |id: String, label: String| {
-            json!({ "id": id, "label": label, "busy": false, "agent": null,
+        let session = |id: String, label: String, agent: Option<&str>| {
+            json!({ "id": id, "label": label, "busy": false, "agent": agent, "open": true,
                     "folder": "C:/demo/demo-project", "cols": null, "rows": null })
         };
         let name = self
             .renamed
             .clone()
             .unwrap_or_else(|| "Demo shell".to_owned());
-        let mut list = vec![session(TERMINAL.to_owned(), name)];
-        list.extend(
-            (1..=self.launched)
-                .map(|n| session(format!("demo-launched-{n}"), format!("Launched shell {n}"))),
-        );
-        Value::Array(list)
+        let mut list = vec![
+            session(TERMINAL.to_owned(), name, Some("codex")),
+            session(PLAIN.to_owned(), "Plain shell".to_owned(), None),
+        ];
+        list.extend((1..=self.launched).map(|n| {
+            let label = format!("Launched shell {n}");
+            session(format!("demo-launched-{n}"), label, None)
+        }));
+        json!({ "sessions": list, "chats": [chat::TASK] })
     }
 
     fn attach(&mut self, client: &Client, args: &Value) -> Result<Value, Value> {

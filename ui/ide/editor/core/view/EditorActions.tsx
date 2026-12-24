@@ -2,7 +2,8 @@
  * OmniTerm: the editor's own actions (contributed `editor.title` buttons such as maximize and
  * detach, a wrapper's layout toggle, Split Right) float at the editor's top-right corner, joined to
  * the inspection widget the way IDEA's floating editor toolbar sits beside the problem counts. The
- * tab strip keeps only what acts on tabs and the pane (Tab Actions ⋮, new session).
+ * tab strip keeps only what acts on tabs and the pane (Tab Actions ⋮, new session). A browser is
+ * the exception: there Split Right ends the tab strip of its pane, where it covers no text.
  */
 import { useEffect, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
@@ -11,7 +12,6 @@ import { IconButton } from "@/ui";
 import { editorController } from "../controller";
 import type { Tab } from "../model/tabs";
 import { textEditorWrapperFor, useTextEditorWrappers } from "@/workbench/contributions";
-import { usePhoneBrowser } from "../../../../web/useLayoutSize";
 import styles from "./EditorArea.module.css";
 import { activatePane } from "./paneActivation";
 
@@ -67,9 +67,34 @@ function useCornerSlot(contentRef: RefObject<HTMLElement | null>, key: string): 
   return slot;
 }
 
-function Actions({ paneId, tab, actionSlotRef }: { paneId: string; tab: Tab; actionSlotRef: (node: HTMLElement | null) => void }) {
+/** Splits the pane it belongs to, showing `tab` in both halves. */
+export function SplitRightButton({ paneId, tab, className }: { paneId: string; tab: Tab; className?: string }) {
   const ctrl = editorController();
-  const phone = usePhoneBrowser();
+  return (
+    <IconButton
+      icon="split"
+      title="Split Right"
+      size="small"
+      className={className}
+      onClick={() => {
+        ctrl.activate(paneId, tab.id, false);
+        ctrl.split(paneId, "row");
+      }}
+    />
+  );
+}
+
+function Actions({
+  paneId,
+  tab,
+  split,
+  actionSlotRef,
+}: {
+  paneId: string;
+  tab: Tab;
+  split: boolean;
+  actionSlotRef: (node: HTMLElement | null) => void;
+}) {
   const wrappers = useTextEditorWrappers((s) => s.wrappers);
   const LayoutActions =
     tab.input.kind === "file" && tab.input.path
@@ -79,17 +104,7 @@ function Actions({ paneId, tab, actionSlotRef }: { paneId: string; tab: Tab; act
     <>
       <ContributedToolbar slot="editor.title" />
       {LayoutActions && <LayoutActions path={tab.input.path!} tabId={tab.id} />}
-      {!phone && (
-        <IconButton
-          icon="split"
-          title="Split Right"
-          size="small"
-          onClick={() => {
-            ctrl.activate(paneId, tab.id, false);
-            ctrl.split(paneId, "row");
-          }}
-        />
-      )}
+      {split && <SplitRightButton paneId={paneId} tab={tab} />}
       <span className={styles.editorActionSlot} ref={actionSlotRef} />
     </>
   );
@@ -99,11 +114,14 @@ function Actions({ paneId, tab, actionSlotRef }: { paneId: string; tab: Tab; act
 export function FloatingEditorActions({
   paneId,
   tab,
+  split,
   contentRef,
   actionSlotRef,
 }: {
   paneId: string;
   tab: Tab;
+  /** Whether Split Right is one of these: not while it is on the tab strip, or left out. */
+  split: boolean;
   contentRef: RefObject<HTMLElement | null>;
   actionSlotRef: (node: HTMLElement | null) => void;
 }) {
@@ -114,7 +132,7 @@ export function FloatingEditorActions({
       // Pressing an action makes its pane the active one first, so the action runs for this pane.
       onPointerDownCapture={() => activatePane(paneId)}
     >
-      <Actions paneId={paneId} tab={tab} actionSlotRef={actionSlotRef} />
+      <Actions paneId={paneId} tab={tab} split={split} actionSlotRef={actionSlotRef} />
     </div>
   );
   if (slot) return createPortal(body, slot);

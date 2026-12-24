@@ -1,8 +1,7 @@
 import { useWebAccessStatus } from '../../features/web-access/useWebAccessStatus'
-import { WEB_ACCESS_PAGE_ID } from '../../features/web-access/webAccessAPI'
+import { openWebAccess } from '../../features/web-access/webAccessModalStore'
 import { useTx } from '../../ide/platform/i18n'
 import { BarButton, Icon } from '../../ide/ui'
-import { openSettingsWindow } from '../settings/openSettingsWindow'
 
 import { WEB_ACCESS_ICON } from './webAccessIcon'
 
@@ -17,7 +16,7 @@ export function WebAccessStatusItem() {
     <BarButton
       tooltip={label}
       aria-label={label}
-      onClick={() => openSettingsWindow(WEB_ACCESS_PAGE_ID)}
+      onClick={openWebAccess}
       data-testid="web-access-status"
     >
       <Icon name={WEB_ACCESS_ICON} size={14} />
