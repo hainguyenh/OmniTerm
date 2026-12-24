@@ -13,6 +13,10 @@
   display: block;
   width: 100%;
   height: 100%;
+  /* The travel below is measured in the zone's width (cqw). The containment that comes with it
+     must not put the art under the pane it stands over. */
+  container-type: inline-size;
+  z-index: 10;
   /* Clip sideways only: the large size may stand a little taller than the 24px header row. */
   overflow-x: clip;
   overflow-y: visible;
@@ -31,7 +35,7 @@
   /* A larger tier stands over the terminal's first row; clicks must still reach it. */
   pointer-events: none;
   animation: aq-busy-art-travel calc(var(--aq-art-travel) * var(--aq-art-distance-factor) / var(--aq-art-speed)) ease-in-out infinite;
-  will-change: left, transform;
+  will-change: transform;
 }
 
 /*
@@ -77,34 +81,30 @@
   --aq-art-speed: 1.6;
 }
 
-/* `left` is a percentage of the zone, so the path adapts to any zone width. */
+/* `cqw` is a percentage of the zone, so the path adapts to any zone width. A transform, so the
+   trip lays nothing out again. */
 @keyframes aq-busy-art-travel {
   0%,
   8% {
-    left: 0;
-    transform: translateY(-50%) scaleX(1);
+    transform: translateX(0) translateY(-50%) scaleX(1);
   }
 
   45%,
   50% {
-    left: calc(100% - var(--aq-art-box));
-    transform: translateY(-50%) scaleX(1);
+    transform: translateX(calc(100cqw - var(--aq-art-box))) translateY(-50%) scaleX(1);
   }
 
   50.1% {
-    left: calc(100% - var(--aq-art-box));
-    transform: translateY(-50%) scaleX(-1);
+    transform: translateX(calc(100cqw - var(--aq-art-box))) translateY(-50%) scaleX(-1);
   }
 
   92% {
-    left: 0;
-    transform: translateY(-50%) scaleX(-1);
+    transform: translateX(0) translateY(-50%) scaleX(-1);
   }
 
   92.1%,
   100% {
-    left: 0;
-    transform: translateY(-50%) scaleX(1);
+    transform: translateX(0) translateY(-50%) scaleX(1);
   }
 }
 

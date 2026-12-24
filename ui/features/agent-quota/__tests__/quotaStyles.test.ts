@@ -63,6 +63,22 @@ describe('agent quota styles', () => {
     expect(rule(lines, '.aq-strip')).toContain('padding: 1px 8px')
   })
 
+  // The sweeps ran on `background-position` and `left`, which redraw or lay out the page each frame.
+  it('moves the sweeps and the busy art with transforms only, and stops them on request', () => {
+    const zones = css('zoneAnimations.css')
+    const lines = css('agentQuota.css')
+    const frames = (source: string, name: string) => source.slice(source.indexOf(`@keyframes ${name} {`)).split('\n}')[0]
+    expect(lines).toContain("@import './zoneAnimations.css'")
+    for (const name of ['aq-lightning', 'aq-flame-slide']) {
+      expect(frames(zones, name)).toContain('transform: translateX(')
+      expect(frames(zones, name)).not.toContain('background-position')
+    }
+    const travel = frames(css('headerBusyArt.css'), 'aq-busy-art-travel')
+    expect(travel).toContain('100cqw')
+    expect(travel).not.toMatch(/\bleft:/)
+    expect(lines.slice(lines.indexOf('prefers-reduced-motion'))).toContain('.aq-fill::after')
+  })
+
   it('paints the profiles dialog with a theme colour that exists', () => {
     expect(rule(css('profilesDashboard.css'), '.aq-pd-dialog')).toContain('background: var(--theme-popup-bg')
   })

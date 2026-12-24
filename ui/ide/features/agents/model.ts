@@ -179,9 +179,11 @@ export const startsTurn = (entry: AgentEntry) => entry.type === "user" && !entry
 export const canRetract = (task: AgentTask) =>
   !task.paused && task.status !== "archived" && !!task.capabilities?.rollback;
 
+type UserEntry = Extract<AgentEntry, { type: "user" }>;
+
 export interface ReplyTurn {
   turn: number;
-  prompt: Extract<AgentEntry, { type: "user" }>;
+  prompt: UserEntry;
   steered: boolean;
 }
 
@@ -190,17 +192,37 @@ export interface ReplyTimes {
   doneMs: number | null;
 }
 
+/**
+ * A streamed chunk derives these anew, while the message that asked a turn stays the same
+ * object. Handing its earlier result back keeps an unchanged reply's props identical, so the
+ * conversation doesn't render every reply again for each chunk.
+ */
+const keptTimes = new WeakMap<UserEntry, ReplyTimes>();
+const keptTurns = new WeakMap<UserEntry, ReplyTurn>();
+
+function timesOf(prompt: UserEntry): ReplyTimes {
+  let times = keptTimes.get(prompt);
+  if (!times) {
+    times = { sentMs: prompt.sentMs ?? null, doneMs: prompt.doneMs ?? null };
+    keptTimes.set(prompt, times);
+  }
+  return times;
+}
+
+function keptTurn(reply: ReplyTurn): ReplyTurn {
+  const kept = keptTurns.get(reply.prompt);
+  if (kept && kept.turn === reply.turn && kept.steered === reply.steered) return kept;
+  keptTurns.set(reply.prompt, reply);
+  return reply;
+}
+
 /** When the turn behind each agent reply was asked and finished, by entry index. */
 export function replyTimes(entries: AgentEntry[]): Map<number, ReplyTimes> {
   const out = new Map<number, ReplyTimes>();
-  let current: Extract<AgentEntry, { type: "user" }> | null = null;
+  let current: UserEntry | null = null;
   entries.forEach((entry, i) => {
     if (entry.type === "user" && !entry.steered) current = entry;
-    else if (entry.type === "agent" && current)
-      out.set(i, {
-        sentMs: current.sentMs ?? null,
-        doneMs: current.doneMs ?? null,
-      });
+    else if (entry.type === "agent" && current) out.set(i, timesOf(current));
   });
   return out;
 }
@@ -223,6 +245,8 @@ export function replyTurns(entries: AgentEntry[]): Map<number, ReplyTurn> {
       previous = i;
     }
   });
+  // Compared once the whole turn is read: a message steered into it comes after its prompt.
+  for (const [i, reply] of out) out.set(i, keptTurn(reply));
   return out;
 }
 

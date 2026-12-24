@@ -44,23 +44,37 @@ export function stepFontZoomAt(target: Element, delta: number): boolean {
   return true;
 }
 
+/** What a pane shows that has a font size of its own: an editor, a terminal or a web view. */
+const ZOOMABLE = ".cm-editor, [data-session-tab], [data-font-zoom]";
+
+/** Whether `change` brought something zoomable into `root`, looking only at what changed. */
+function bringsZoomable(root: Element, change: MutationRecord): boolean {
+  const changed = change.type === "attributes" ? [change.target] : [...change.addedNodes];
+  return changed.some(
+    (node) =>
+      node instanceof Element && root.contains(node) && (node.matches(ZOOMABLE) || !!node.querySelector(ZOOMABLE)),
+  );
+}
+
 /** Whether `root` shows something zoomable; follows the DOM, since editors mount after the pane. */
 function useZoomable(contentRef: RefObject<HTMLElement | null>, key: string): boolean {
   const [zoomable, setZoomable] = useState(false);
   useEffect(() => {
     const root = contentRef.current;
     if (!root) return;
-    let observer: MutationObserver | null = null;
-    // Stops watching once found: a terminal rewrites its DOM all the time.
-    const sync = () => {
-      const found = !!root.querySelector(".cm-editor, [data-session-tab], [data-font-zoom]");
-      setZoomable(found);
-      if (found) observer?.disconnect();
-    };
-    observer = typeof MutationObserver === "undefined" ? null : new MutationObserver(sync);
-    observer?.observe(root, { childList: true, subtree: true });
-    sync();
-    return () => observer?.disconnect();
+    const found = !!root.querySelector(ZOOMABLE);
+    setZoomable(found);
+    if (found || typeof MutationObserver === "undefined") return;
+    // A streaming chat changes its DOM all the time: searching the whole pane for each change
+    // costs more the longer the conversation is. Stops watching once found.
+    const observer = new MutationObserver((changes) => {
+      if (!changes.some((change) => bringsZoomable(root, change))) return;
+      setZoomable(true);
+      observer.disconnect();
+    });
+    // The attributes: a mounted terminal is marked once its session is known.
+    observer.observe(root, { childList: true, subtree: true, attributeFilter: ["data-session-tab", "data-font-zoom"] });
+    return () => observer.disconnect();
   }, [contentRef, key]);
   return zoomable;
 }
