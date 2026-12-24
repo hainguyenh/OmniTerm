@@ -31,11 +31,9 @@ export async function unlockChime(): Promise<void> {
 
 export async function playChime(): Promise<void> {
   const asked = Date.now();
+  await unlockChime();
   try {
-    audio ??= new AudioContext();
-    // Only a held back page waits: otherwise the sound starts with the call.
-    if (audio.state !== "running") await audio.resume();
-    if (Date.now() - asked <= LATE_MS) ring(audio);
+    if (audio?.state === "running" && Date.now() - asked <= LATE_MS) ring(audio);
   } catch {
     /* no audio output */
   }

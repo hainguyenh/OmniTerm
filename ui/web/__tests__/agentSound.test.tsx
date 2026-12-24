@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createTerminalWatch, installAgentSound, readAgentSound, STEADY_MS, useAgentSound,
 } from '../agentSound'
+import { webConnection } from '../webMode'
 import { WebSessions } from '../WebSessions'
 import { SESSION_POLL_MS, useWebTerminals, type WebSession } from '../webTerminals'
 import { asBrowser } from './asBrowser'
@@ -158,6 +159,34 @@ describe('the installed sound', () => {
     expect(mocks.play).toHaveBeenCalledTimes(2)
     stop()
     expect(mocks.finished.size).toBe(0)
+  })
+
+  it('asks the server for nothing while the connection is down', async () => {
+    vi.useFakeTimers()
+    stop = installAgentSound()
+    webConnection.setState({ state: 'closed' })
+    await pass(SESSION_POLL_MS * 3)
+    expect(mocks.invoke).not.toHaveBeenCalled()
+    webConnection.setState({ state: 'open' })
+    await pass(SESSION_POLL_MS)
+    expect(mocks.invoke).toHaveBeenCalled()
+  })
+
+  it('follows the choice made in another tab of the browser', () => {
+    stop = installAgentSound()
+    const elsewhere = (key: string | null) => window.dispatchEvent(new StorageEvent('storage', { key }))
+    window.localStorage.setItem('omniterm.web.agentSound', 'off')
+    elsewhere('something.else')
+    expect(useAgentSound.getState().on).toBe(true)
+    elsewhere('omniterm.web.agentSound')
+    expect(useAgentSound.getState().on).toBe(false)
+    window.localStorage.clear()
+    elsewhere(null)
+    expect(useAgentSound.getState().on).toBe(true)
+    stop()
+    window.localStorage.setItem('omniterm.web.agentSound', 'off')
+    elsewhere('omniterm.web.agentSound')
+    expect(useAgentSound.getState().on).toBe(true)
   })
 
   it('unlocks audio on a tap or a key, only while it is on', () => {

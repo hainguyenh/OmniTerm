@@ -49,6 +49,14 @@ it("sends what would be a balloon to the system and only logs it, with one chime
   expect(chime).toHaveBeenCalledTimes(1);
 });
 
+it("shows a silent notice without the chime", async () => {
+  settings({});
+  notify({ ...plain, silent: true });
+  await settled();
+  expect(items()[0]).toMatchObject({ balloon: true });
+  expect(chime).not.toHaveBeenCalled();
+});
+
 it("keeps balloons and sends nothing while the setting is off", async () => {
   settings({});
   notify(plain);

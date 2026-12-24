@@ -6,6 +6,7 @@ import { create } from 'zustand'
 
 import { onAgentFinished } from '../ide/features/agents/store'
 import { playChime, unlockChime } from '../ide/workbench/chime'
+import { webConnection } from './webMode'
 import { refreshWebSessions, SESSION_POLL_MS, useWebTerminals, type WebSession } from './webTerminals'
 
 const SOUND_KEY = 'omniterm.web.agentSound'
@@ -83,6 +84,10 @@ export function installAgentSound(): () => void {
   const unlock = () => {
     if (useAgentSound.getState().on) void unlockChime()
   }
+  // Another tab of this browser changed the choice; a null key means that storage was emptied.
+  const follow = ({ key }: StorageEvent) => {
+    if (key === SOUND_KEY || key === null) useAgentSound.setState({ on: readAgentSound() })
+  }
   const watch = createTerminalWatch()
   let listedAt = 0
   const offSessions = useWebTerminals.subscribe(({ sessions }, previous) => {
@@ -93,16 +98,19 @@ export function installAgentSound(): () => void {
   })
   // The Sessions screen reads the list only while it is shown; the sound is for when it is not.
   const timer = setInterval(() => {
-    if (useAgentSound.getState().on && Date.now() - listedAt >= FRESH_MS) void refreshWebSessions()
+    if (!useAgentSound.getState().on || webConnection.getState().state !== 'open') return
+    if (Date.now() - listedAt >= FRESH_MS) void refreshWebSessions()
   }, SESSION_POLL_MS)
   const offChats = onAgentFinished(chime)
   document.addEventListener('pointerup', unlock)
   document.addEventListener('keydown', unlock)
+  window.addEventListener('storage', follow)
   return () => {
     offSessions()
     clearInterval(timer)
     offChats()
     document.removeEventListener('pointerup', unlock)
     document.removeEventListener('keydown', unlock)
+    window.removeEventListener('storage', follow)
   }
 }
