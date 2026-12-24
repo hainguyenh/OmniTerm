@@ -7,6 +7,7 @@ import { create } from "zustand";
 import { call, commands, isTauri, type Settings } from "@/platform/ipc";
 import { loadSettings, useProject } from "@/platform/project";
 import { deepEqual, getAt, putAt, setAt, validateSettings, type ValidSettings } from "./schema";
+import { sectionPage } from "./sections";
 
 export type Scope = "global" | "project";
 
@@ -103,10 +104,13 @@ export const useSettingsDialog = create<SettingsDialogState>(() => ({
 
 const stageKey = (scope: Scope, key: string) => `${scope}|${key}`;
 
-/** `page#focus` → the page and what to select on it. */
+/** `page#focus` → the page and what to select on it. A section's id leads to its page, at it. */
 export function splitPageTarget(target: string): { pageId: string; focus: string | null } {
   const i = target.indexOf("#");
-  return i < 0 ? { pageId: target, focus: null } : { pageId: target.slice(0, i), focus: target.slice(i + 1) || null };
+  const id = i < 0 ? target : target.slice(0, i);
+  const focus = i < 0 ? null : target.slice(i + 1) || null;
+  const page = sectionPage(id);
+  return page ? { pageId: page, focus: focus ?? id } : { pageId: id, focus };
 }
 
 export function openSettings(pageId?: string, opts: { newProjects?: boolean } = {}) {

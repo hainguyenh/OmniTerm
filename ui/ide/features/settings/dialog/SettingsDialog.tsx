@@ -4,9 +4,8 @@
  *
  * `SettingsLayout` renders inside `SettingsDialog`, the in-app modal over the workbench.
  */
-import { useMemo, useRef, useState, type RefObject } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import clsx from "clsx";
-import { useProject } from "@/platform/project";
 import { SettingsFormContext, useSettingsPages, type SettingsPageContribution } from "@/workbench/contributions";
 import {
   Checkbox,
@@ -24,23 +23,23 @@ import {
 } from "@/ui";
 import { PageContext, useSettingsFormFor } from "../components/context";
 import { SearchLabel } from "../components/Form";
+import { hasIdeSettings, setShowIdeSettings, useIdeSettings, withoutIdeGroups } from "../model/ideSettings";
 import { breadcrumb, buildPageTree, filterPageTree, flatten, groupKey, type PageNode } from "../model/pages";
-import { hasSimpleView, setSimpleView, simplePageTree, useSimpleView } from "../model/simpleView";
+import { sectionMatching } from "../model/sections";
 import {
   applySettings,
   closeSettings,
   pendingChanges,
   resetPage,
   selectPage,
-  setPageScope,
   setQuery,
   settingsTitle,
   SSH_SETTINGS_PAGE,
   useSettingsDialog,
-  type Scope,
 } from "../model/staging";
 import { builtinSpec, pageLabels } from "../pages/registry";
 import { PageErrorBoundary } from "./PageErrorBoundary";
+import { PROJECT_SCOPE_NOTE, ScopeNote, ScopeSwitch, useScope } from "./ScopeControls";
 import { SettingsTree, type SettingsTreeHandle } from "./SettingsTree";
 import styles from "./SettingsDialog.module.css";
 import { tx } from "@/platform/i18n";
@@ -60,15 +59,25 @@ function firstPage(nodes: readonly PageNode[]): string | null {
   return (list.find((n) => n.matched) ?? list[0])?.key ?? null;
 }
 
+const APPEARANCE =
+  "Customize IDE appearance and behavior: change themes and font size, configure system settings and notifications.";
+const LANGUAGES = "Configure language servers, interpreters, SDKs and framework support.";
+const BUILD = "Configure build tools, run configurations, debugger and deployment.";
+const VERSION_CONTROL = "Configure the settings related to version control used in your project";
+
+/** By title: the IDE's own group names, and the short ones OmniTerm's layout gives them. */
 const GROUP_DESCRIPTIONS: Record<string, string> = {
-  "Appearance & Behavior":
-    "Customize IDE appearance and behavior: change themes and font size, configure system settings and notifications.",
+  "Appearance & Behavior": APPEARANCE,
+  General: APPEARANCE,
   Editor: "Configure code editing: completion, folding, tabs, fonts, colors, code style and inspections.",
-  "Build, Execution, Deployment": "Configure build tools, run configurations, debugger and deployment.",
-  "Languages & Frameworks": "Configure language servers, interpreters, SDKs and framework support.",
+  "Build, Execution, Deployment": BUILD,
+  Run: BUILD,
+  "Languages & Frameworks": LANGUAGES,
+  Code: LANGUAGES,
   Agents: "Install coding agents and configure how they launch, chat and connect to the IDE.",
   Tools: "Configure external tools, terminal, database and other integrations.",
-  "Version Control": "Configure the settings related to version control used in your project",
+  "Version Control": VERSION_CONTROL,
+  VCS: VERSION_CONTROL,
 };
 
 function GroupPage({ node }: { node: PageNode }) {
@@ -76,7 +85,7 @@ function GroupPage({ node }: { node: PageNode }) {
   return (
     <div className={styles.groupPage}>
       {description && (
-        <p className={styles.groupDescription}>
+        <p className={styles.groupDescription} data-group-description="">
           <T>{description}</T>
         </p>
       )}
@@ -87,29 +96,6 @@ function GroupPage({ node }: { node: PageNode }) {
           </button>
         ))}
       </div>
-    </div>
-  );
-}
-
-function ScopeSwitch({ pageId, scope }: { pageId: string; scope: Scope }) {
-  const options: Array<[Scope, string]> = [
-    ["global", "Global"],
-    ["project", "This project"],
-  ];
-  return (
-    <div className={styles.scope} role="radiogroup" aria-label={tx("Settings scope")}>
-      {options.map(([value, label]) => (
-        <button
-          key={value}
-          type="button"
-          role="radio"
-          aria-checked={scope === value}
-          className={clsx(styles.scopeButton, scope === value && styles.scopeOn)}
-          onClick={() => setPageScope(pageId, value)}
-        >
-          {label}
-        </button>
-      ))}
     </div>
   );
 }
@@ -130,15 +116,15 @@ function PageHost({
   history: { back?: () => void; forward?: () => void };
 }) {
   const pageId = node?.key ?? "";
-  const hasProject = useProject((s) => !!s.project);
-  const newProjects = useSettingsDialog((s) => s.newProjects);
   const spec = page ? builtinSpec(page.id) : undefined;
-  const projectScope = !!(spec?.projectScope ?? page?.projectScope) && hasProject && !newProjects;
   const scopeKey = spec?.scopeGroup ?? pageId;
-  const chosen = useSettingsDialog((s) => s.scopes[scopeKey]) ?? spec?.defaultScope;
-  const scope: Scope = projectScope && chosen === "project" ? "project" : "global";
+  const { scope, available, newProjects } = useScope(
+    scopeKey,
+    spec?.projectScope ?? page?.projectScope,
+    spec?.defaultScope,
+  );
   // Where a project value is the norm, say what the global one is for.
-  const globalNote = newProjects || (projectScope && scope === "global" && spec?.defaultScope === "project");
+  const globalNote = newProjects || (available && scope === "global" && spec?.defaultScope === "project");
   const ctx = useMemo(() => ({ pageId, scope }), [pageId, scope]);
   const form = useSettingsFormFor(pageId, scope);
   if (!node) return <EmptyState title="Nothing found" icon="search" />;
@@ -161,7 +147,7 @@ function PageHost({
               <T>Reset</T>
             </button>
           )}
-          {projectScope && !spec?.ownScopeSwitch && <ScopeSwitch pageId={scopeKey} scope={scope} />}
+          {available && !spec?.ownScopeSwitch && <ScopeSwitch scopeKey={scopeKey} scope={scope} />}
           <span className={styles.history}>
             <IconButton icon="arrow-left" title="Back" size="small" disabled={!history.back} onClick={history.back} />
             <IconButton
@@ -173,17 +159,9 @@ function PageHost({
             />
           </span>
         </div>
-        {scope === "project" && (
-          <div className={styles.scopeNote}>
-            <Icon name="info" size={14} />
-            <T>Saved in OmniTerm’s workspace database; overrides the global value.</T>
-          </div>
-        )}
+        {scope === "project" && <ScopeNote text={PROJECT_SCOPE_NOTE} />}
         {globalNote && (
-          <div className={styles.scopeNote}>
-            <Icon name="info" size={14} />
-            <T>Saved to the global settings: used by new projects and by projects without their own value.</T>
-          </div>
+          <ScopeNote text="Saved to the global settings: used by new projects and by projects without their own value." />
         )}
         <div className={styles.pageBody}>
           <PageErrorBoundary pageId={pageId}>{Body ? <Body /> : <GroupPage node={node} />}</PageErrorBoundary>
@@ -231,28 +209,32 @@ function usePageTree() {
   const pageId = useSettingsDialog((s) => s.pageId);
   const query = useSettingsDialog((s) => s.query);
   const fullTree = useMemo(() => buildPageTree(pages.values()), [pages]);
-  // OmniTerm: the simple view lists the everyday pages; a search still looks through all of them.
-  const simple = useSimpleView((v) => v.simple) && hasSimpleView();
-  const narrowed = simple && !query.trim();
+  // OmniTerm: the IDE's groups are listed on request; a search still looks through all of them.
+  const showIde = useIdeSettings((v) => v.shown) || !hasIdeSettings();
+  const narrowed = !showIde && !query.trim();
   const tree = useMemo(
-    () => (narrowed ? simplePageTree(fullTree, pageId ?? undefined) : fullTree),
+    () => (narrowed ? withoutIdeGroups(fullTree, pageId) : fullTree),
     [fullTree, narrowed, pageId],
   );
-  return { fullTree, tree, simple, query, pageId };
+  return { fullTree, tree, showIde, query, pageId };
 }
 
 /** Search and list options for the page tree; in the footer, so that the tree gets the height. */
 function NavigationTools({ treeRef }: { treeRef: RefObject<SettingsTreeHandle | null> }) {
-  const { fullTree, tree, simple, query, pageId } = usePageTree();
+  const { fullTree, tree, showIde, query, pageId } = usePageTree();
   const onQuery = (q: string) => {
     setQuery(q);
     const next = flatten(filterPageTree(q.trim() ? fullTree : tree, q, pageLabels));
     const all = flatten(tree);
     const current = all.find((n) => n.key === pageId) ?? all.find((n) => n.page);
+    let shown = current?.key;
     if (q && current && !next.some((n) => n.key === current.key && n.matched)) {
       const first = firstPage(next);
-      if (first) selectPage(first);
+      if (first) selectPage((shown = first));
     }
+    // A page of sections: the search also goes to the one that holds what was typed.
+    const section = shown ? sectionMatching(shown, q) : null;
+    if (shown && section) selectPage(`${shown}#${section}`);
   };
 
   return (
@@ -294,12 +276,12 @@ function NavigationTools({ treeRef }: { treeRef: RefObject<SettingsTreeHandle | 
             onClick={() => treeRef.current?.setAllOpen(false)}
           />
         </span>
-        {hasSimpleView() && (
+        {hasIdeSettings() && (
           <Checkbox
-            className={styles.simple}
-            checked={!simple}
-            onChange={(showAll) => setSimpleView(!showAll)}
-            label="Show advanced settings"
+            className={styles.ideToggle}
+            checked={showIde}
+            onChange={setShowIdeSettings}
+            label="Show IDE settings"
           />
         )}
       </div>
@@ -307,12 +289,24 @@ function NavigationTools({ treeRef }: { treeRef: RefObject<SettingsTreeHandle | 
   );
 }
 
+/** Below this the page list goes above the page instead of beside it (phones). */
+const NARROW = "(max-width: 640px)";
+
+function watchNarrow(onChange: () => void) {
+  const media = window.matchMedia?.(NARROW);
+  media?.addEventListener("change", onChange);
+  return () => media?.removeEventListener("change", onChange);
+}
+
+const useNarrow = () => useSyncExternalStore(watchNarrow, () => !!window.matchMedia?.(NARROW).matches);
+
 /** Page tree + current page; reads the shared settings staging store. */
 function SettingsLayout({ treeRef }: { treeRef: RefObject<SettingsTreeHandle | null> }) {
   const { staged, stagedSecrets, stagedExternal, saving, pagesLoading } = useSettingsDialog();
   const { tree, query, pageId } = usePageTree();
   const filtered = useMemo(() => filterPageTree(tree, query, pageLabels), [tree, query]);
   const all = useMemo(() => flatten(tree), [tree]);
+  const narrow = useNarrow();
 
   const current = all.find((n) => n.key === pageId) ?? all.find((n) => n.page);
   const crumbs = current ? breadcrumb(tree, current.key) : [];
@@ -350,9 +344,23 @@ function SettingsLayout({ treeRef }: { treeRef: RefObject<SettingsTreeHandle | n
     );
   }
 
+  // One tree at every width, so that crossing it keeps the open page and what it has not saved.
   return (
-    <SplitGroup id="settings" orientation="horizontal" storageKey="omniterm.settings.layout" className={styles.layout}>
-      <SplitPanel id="navigation" defaultSize="270px" minSize="160px" maxSize="40%" className={styles.sidebar}>
+    <SplitGroup
+      id="settings"
+      orientation={narrow ? "vertical" : "horizontal"}
+      // Stacked, the split is not the user's to drag, and so is never stored.
+      disabled={narrow}
+      storageKey="omniterm.settings.layout"
+      className={clsx(styles.layout, narrow && styles.stacked)}
+    >
+      <SplitPanel
+        id="navigation"
+        defaultSize={narrow ? "32%" : "270px"}
+        minSize={narrow ? "25%" : "160px"}
+        maxSize="40%"
+        className={styles.sidebar}
+      >
         <div className={styles.tree}>
           <SettingsTree
             handleRef={treeRef}
@@ -366,7 +374,7 @@ function SettingsLayout({ treeRef }: { treeRef: RefObject<SettingsTreeHandle | n
           />
         </div>
       </SplitPanel>
-      <SplitHandle aria-label={tx("Settings pages")} />
+      {!narrow && <SplitHandle aria-label={tx("Settings pages")} />}
       <SplitPanel id="content" minSize="60%" className={styles.main}>
         <PageHost
           node={current}

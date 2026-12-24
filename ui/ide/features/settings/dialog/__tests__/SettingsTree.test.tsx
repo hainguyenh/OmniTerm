@@ -38,7 +38,7 @@ describe("Settings navigation icons", () => {
 describe("Top-level icons", () => {
   it("tell the pages apart that can stand at the top level together", () => {
     const together = [
-      "General", "Log", "Git Utilities", "GitHub", "Backup & Restore", "OmniTerm Shortcuts", "Web Access",
+      "General", "Backup & Restore", "OmniTerm Shortcuts",
       "Terminal", "Artwork", "Editor Shortcuts", "Editor", "Agents", "Code", "Plugins", "Updates",
     ];
     const icons = together.map((title) => GROUP_ICONS[title]);

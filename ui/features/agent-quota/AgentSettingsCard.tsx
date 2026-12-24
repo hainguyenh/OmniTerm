@@ -1,22 +1,30 @@
 import { ChevronDown, ChevronRight } from 'lucide-react'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 
 import type { AgentKind, QuotaWindow, WindowKind } from './usage/types'
 import type { AgentConfig, WakeMode } from './quotaConfig'
 
+import { Row, Section, Select } from '../../ide/features/settings/components/Form'
+import styles from '../../ide/features/settings/pages/OmniTerm.module.css'
+import { Checkbox, Input } from '../../ide/ui'
 import { isSafePrompt } from './usage/prompt'
 import { confirmDisableSuspend } from './dangerConfirm'
 import { AgentIcon, QuotaLine } from './QuotaLine'
 import { AGENT_LABELS, clampLimit, WINDOW_KINDS, WINDOW_LABELS } from './quotaConfig'
 import { useCoarseNow } from './quotaStore'
-import { CompactSwitch, FIELD, SubHeading, Switch } from './settingsControls'
-import { Tooltip } from '../../components/Tooltip'
+import { CheckOption, Switch } from './settingsControls'
 
-const WAKE_MODES: Array<{ id: WakeMode; label: string }> = [
-  { id: 'off', label: 'Off' },
-  { id: 'afterReset', label: 'After each session reset' },
-  { id: 'timeOfDay', label: 'Every day at a time' },
+const WAKE_MODES: Array<{ value: WakeMode; label: string }> = [
+  { value: 'off', label: 'Off' },
+  { value: 'afterReset', label: 'After each session reset' },
+  { value: 'timeOfDay', label: 'Every day at a time' },
 ]
+
+const MODEL_POOLS = [
+  { value: 'auto', label: 'Auto (from agy settings)' },
+  { value: 'gemini', label: 'Google (Gemini Models)' },
+  { value: 'claude', label: 'Claude & GPT models' },
+] as const
 
 /** Sample usage for the limits preview, so each line shows how its limit colours a typical reading. */
 const PREVIEW_USED: Record<WindowKind, number> = { session: 62, weekly: 48, monthly: 30 }
@@ -46,6 +54,7 @@ function agentSummary(config: AgentConfig): string {
  */
 export function AgentSettingsCard({ agent, config, onChange, defaultExpanded = false }: AgentSettingsCardProps) {
   const [expanded, setExpanded] = useState(defaultExpanded)
+  const id = useId()
   const now = useCoarseNow()
   const patch = (fields: Partial<AgentConfig>) => onChange({ ...config, ...fields })
   const toggleSuspend = () => {
@@ -58,56 +67,51 @@ export function AgentSettingsCard({ agent, config, onChange, defaultExpanded = f
   const Chevron = open ? ChevronDown : ChevronRight
 
   return (
-    <section className="rounded-xl border border-theme-border text-xs" aria-label={`${name} quota settings`}>
-      <div className="flex items-center gap-2 px-3 py-2">
+    <section className={styles.card} aria-label={`${name} quota settings`}>
+      <div className={styles.cardHead}>
         <button
           type="button"
           aria-expanded={open}
           aria-label={`${open ? 'Hide' : 'Show'} ${name} settings`}
           disabled={!config.enabled}
           onClick={() => setExpanded((value) => !value)}
-          className="flex flex-1 min-w-0 items-center gap-2 text-left disabled:cursor-default"
+          className={styles.cardToggle}
         >
-          <Chevron className={`w-3.5 h-3.5 shrink-0 text-theme-dim ${config.enabled ? '' : 'opacity-0'}`} />
-          <AgentIcon agent={agent} className="w-4 h-4 shrink-0" />
-          <span className="font-semibold text-theme-fg text-sm shrink-0">{name}</span>
-          <span className="truncate text-[11px] text-theme-dim" data-testid={`${agent}-summary`}>{agentSummary(config)}</span>
+          {config.enabled && <Chevron className={styles.icon} />}
+          <AgentIcon agent={agent} className={styles.icon} />
+          <span className={styles.title}>{name}</span>
+          <span className={`${styles.note} ${styles.ellipsis}`} data-testid={`${agent}-summary`}>{agentSummary(config)}</span>
         </button>
         <Switch checked={config.enabled} onChange={() => patch({ enabled: !config.enabled })} ariaLabel={`Monitor ${name}`} />
       </div>
 
       {open && (
-        <div className="flex flex-col gap-3 px-3 pb-3 pt-1 border-t border-theme-border">
-          <div className="flex flex-col gap-1.5 pt-2">
-            <SubHeading hint="The used % at which a window counts as exhausted: past it the line turns red and the agent can be suspended.">Limits</SubHeading>
+        <div className={`${styles.cardBody} ${styles.page}`}>
+          <Section title="Limits">
+            <p className={styles.note}>The used % at which a window counts as exhausted: past it the line turns red and the agent can be suspended.</p>
             {WINDOW_KINDS.map((kind) => (
-              <label key={kind} className="flex items-center gap-2 text-theme-fg">
-                <span className="w-20 text-theme-dim">{WINDOW_LABELS[kind].long}</span>
+              <Row key={kind} label={WINDOW_LABELS[kind].long} htmlFor={`${id}-${kind}`}>
                 <input
+                  id={`${id}-${kind}`}
                   type="range" min={5} max={100} value={config.limits[kind]}
                   aria-label={`${name} ${WINDOW_LABELS[kind].long} limit`}
                   onChange={(event) => patch({ limits: { ...config.limits, [kind]: clampLimit(Number(event.target.value)) } })}
-                  className="flex-1 accent-[var(--theme-accent)]"
+                  className={styles.range}
                 />
-                <span className="w-10 text-right tabular-nums">{config.limits[kind]}%</span>
-              </label>
+                <span className={styles.value}>{config.limits[kind]}%</span>
+              </Row>
             ))}
             {agent === 'agy' && (
-              <label className="flex items-center gap-2 text-theme-fg">
-                <span className="w-20 text-theme-dim">Model pool</span>
-                <select
-                  value={config.agyModelFamily ?? 'auto'}
+              <Row label="Model pool">
+                <Select
                   aria-label={`${name} model quota pool`}
-                  className={`${FIELD} flex-1 min-w-0`}
-                  onChange={(event) => patch({ agyModelFamily: event.target.value as 'auto' | 'gemini' | 'claude' })}
-                >
-                  <option value="auto">Auto (from agy settings)</option>
-                  <option value="gemini">Google (Gemini Models)</option>
-                  <option value="claude">Claude & GPT models</option>
-                </select>
-              </label>
+                  value={config.agyModelFamily ?? 'auto'}
+                  options={MODEL_POOLS}
+                  onChange={(agyModelFamily) => patch({ agyModelFamily })}
+                />
+              </Row>
             )}
-            <div className="aq-strip aq-size-normal rounded-lg border border-theme-border" aria-label={`${name} limits preview`}>
+            <div className={`aq-strip aq-size-normal ${styles.preview}`} aria-label={`${name} limits preview`}>
               <div className="aq-lines">
                 {WINDOW_KINDS.map((kind) => {
                   const window: QuotaWindow = { kind, label: 'Preview', usedPct: PREVIEW_USED[kind] }
@@ -115,107 +119,96 @@ export function AgentSettingsCard({ agent, config, onChange, defaultExpanded = f
                 })}
               </div>
             </div>
-          </div>
+          </Section>
 
-          <div className="flex flex-col gap-1">
-            <SubHeading>Protection</SubHeading>
-            <CompactSwitch
+          <Section title="Protection">
+            <CheckOption
               label="Suspend at limit"
               note="freeze the agent and its sub-agents"
               hint="Freeze the agent and its AI sub-agents when a limit is reached. Scripts keep running."
               checked={config.suspendAtLimit}
               onChange={toggleSuspend}
-              ariaLabel={`Suspend ${name} at its limit`}
+              context={name}
             />
-            <CompactSwitch
+            <CheckOption
               label="Resume after reset"
               note="thaw once usage is under every limit"
               checked={config.autoResume}
               onChange={() => patch({ autoResume: !config.autoResume })}
-              ariaLabel={`Resume ${name} after the reset`}
+              context={name}
             />
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-theme-dim">
-              <Tooltip content="Minutes after a reset before resuming, so the provider has really rolled over." placement="top">
-                <label className="flex items-center gap-1.5">
-                  Resume delay (min)
-                  <input type="number" min={0} max={120} value={config.resumeDelayMinutes} className={`${FIELD} w-14`}
-                    onChange={(event) => patch({ resumeDelayMinutes: minutes(event.target.value, 0, 120) })} />
-                </label>
-              </Tooltip>
-              <Tooltip content="How long usage keeps being checked often after a suspend." placement="top">
-                <label className="flex items-center gap-1.5">
-                  Watch after suspend (min)
-                  <input type="number" min={1} max={60} value={config.guardMinutes} className={`${FIELD} w-14`}
-                    onChange={(event) => patch({ guardMinutes: minutes(event.target.value, 1, 60) })} />
-                </label>
-              </Tooltip>
-              <label className="flex items-center gap-1.5">
-                <input type="checkbox" checked={config.hardStopAtPct !== null}
-                  onChange={() => patch({ hardStopAtPct: config.hardStopAtPct === null ? 99 : null })} />
-                Stop if usage still rises past
-                <input type="number" min={5} max={100} disabled={config.hardStopAtPct === null} value={config.hardStopAtPct ?? 99}
-                  aria-label="Hard stop percentage" className={`${FIELD} w-14`}
-                  onChange={(event) => patch({ hardStopAtPct: clampLimit(Number(event.target.value)) })} />%
-              </label>
+            <Row label="Resume delay (min)" htmlFor={`${id}-delay`} hint="Minutes after a reset before resuming, so the provider has really rolled over.">
+              <Input id={`${id}-delay`} type="number" min={0} max={120} value={config.resumeDelayMinutes} className={styles.number}
+                onChange={(event) => patch({ resumeDelayMinutes: minutes(event.target.value, 0, 120) })} />
+            </Row>
+            <Row label="Watch after suspend (min)" htmlFor={`${id}-guard`} hint="How long usage keeps being checked often after a suspend.">
+              <Input id={`${id}-guard`} type="number" min={1} max={60} value={config.guardMinutes} className={styles.number}
+                onChange={(event) => patch({ guardMinutes: minutes(event.target.value, 1, 60) })} />
+            </Row>
+            <div className={styles.inline}>
+              <Checkbox
+                checked={config.hardStopAtPct !== null}
+                onChange={(on) => patch({ hardStopAtPct: on ? 99 : null })}
+                label="Stop if usage still rises past"
+              />
+              <Input type="number" min={5} max={100} disabled={config.hardStopAtPct === null} value={config.hardStopAtPct ?? 99}
+                aria-label="Hard stop percentage" className={styles.number}
+                onChange={(event) => patch({ hardStopAtPct: clampLimit(Number(event.target.value)) })} />
+              <span className={styles.note}>%</span>
             </div>
-            <CompactSwitch
+            <CheckOption
               label="Auto-continue on interrupted response"
               note="send prompt if response stopped arriving after resume"
               checked={config.resumeRecovery.enabled}
               onChange={() => patch({ resumeRecovery: { ...config.resumeRecovery, enabled: !config.resumeRecovery.enabled } })}
-              ariaLabel={`Auto-continue ${name} on interrupted response`}
+              context={name}
             />
             {config.resumeRecovery.enabled && (
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-theme-dim">
-                <Tooltip content="Seconds to wait after resume before checking for interrupted response error." placement="top">
-                  <label className="flex items-center gap-1.5">
-                    Check delay (s)
-                    <input type="number" min={1} max={30} value={config.resumeRecovery.delaySeconds} className={`${FIELD} w-14`}
-                      onChange={(event) => patch({ resumeRecovery: { ...config.resumeRecovery, delaySeconds: minutes(event.target.value, 1, 30) } })} />
-                  </label>
-                </Tooltip>
-                <Tooltip content="Command to send into the terminal when the interrupted error is detected (e.g. continue or tiếp tục)." placement="top">
-                  <label className="flex flex-1 min-w-[12rem] items-center gap-1.5">
-                    Continue command
-                    <input type="text" maxLength={120} value={config.resumeRecovery.prompt} className={`${FIELD} flex-1`}
-                      aria-label={`${name} continue command`}
-                      onChange={(event) => patch({ resumeRecovery: { ...config.resumeRecovery, prompt: event.target.value } })} />
-                  </label>
-                </Tooltip>
-              </div>
+              <>
+                <Row label="Check delay (s)" htmlFor={`${id}-check`} hint="Seconds to wait after resume before checking for interrupted response error.">
+                  <Input id={`${id}-check`} type="number" min={1} max={30} value={config.resumeRecovery.delaySeconds} className={styles.number}
+                    onChange={(event) => patch({ resumeRecovery: { ...config.resumeRecovery, delaySeconds: minutes(event.target.value, 1, 30) } })} />
+                </Row>
+                <Row label="Continue command" htmlFor={`${id}-continue`} hint="Command to send into the terminal when the interrupted error is detected (e.g. continue or tiếp tục).">
+                  <Input id={`${id}-continue`} maxLength={120} value={config.resumeRecovery.prompt} className={styles.fill}
+                    aria-label={`${name} continue command`}
+                    onChange={(event) => patch({ resumeRecovery: { ...config.resumeRecovery, prompt: event.target.value } })} />
+                </Row>
+              </>
             )}
-          </div>
+          </Section>
 
-          <div className="flex flex-col gap-1.5 text-theme-dim">
-            <SubHeading hint="Sends one tiny prompt so a new session window starts on time. Only profiles open in a terminal are woken.">Wake-up</SubHeading>
-            <div className="flex flex-wrap items-center gap-2">
-              <select value={config.wake.mode} aria-label={`${name} wake-up schedule`} className={FIELD}
-                onChange={(event) => patch({ wake: { ...config.wake, mode: event.target.value as WakeMode } })}
-              >
-                {WAKE_MODES.map((mode) => <option key={mode.id} value={mode.id}>{mode.label}</option>)}
-              </select>
-              {config.wake.mode === 'timeOfDay' && (
-                <input type="time" value={config.wake.time} aria-label="Wake time" className={FIELD}
+          <Section title="Wake-up">
+            <p className={styles.note}>Sends one tiny prompt so a new session window starts on time. Only profiles open in a terminal are woken.</p>
+            <Row label="Schedule">
+              <Select
+                aria-label={`${name} wake-up schedule`}
+                value={config.wake.mode}
+                options={WAKE_MODES}
+                onChange={(mode) => patch({ wake: { ...config.wake, mode } })}
+              />
+            </Row>
+            {config.wake.mode === 'timeOfDay' && (
+              <Row label="Time">
+                <Input type="time" value={config.wake.time} aria-label="Wake time"
                   onChange={(event) => event.target.value && patch({ wake: { ...config.wake, time: event.target.value } })} />
-              )}
-              {config.wake.mode === 'afterReset' && (
-                <label className="flex items-center gap-1">
-                  +
-                  <input type="number" min={0} max={120} value={config.wake.delayMinutes} aria-label="Minutes after the reset" className={`${FIELD} w-14`}
-                    onChange={(event) => patch({ wake: { ...config.wake, delayMinutes: minutes(event.target.value, 0, 120) } })} />
-                  min
-                </label>
-              )}
-              {config.wake.mode !== 'off' && (
-                <label className="flex flex-1 min-w-[10rem] items-center gap-1.5">
-                  Prompt
-                  <input type="text" maxLength={120} value={config.wake.prompt} className={`${FIELD} flex-1 ${promptValid ? '' : 'border-theme-error'}`}
-                    onChange={(event) => patch({ wake: { ...config.wake, prompt: event.target.value } })} />
-                </label>
-              )}
-            </div>
-            {config.wake.mode !== 'off' && !promptValid && <span className="text-theme-error">Use letters, digits and simple punctuation only.</span>}
-          </div>
+              </Row>
+            )}
+            {config.wake.mode === 'afterReset' && (
+              <Row label="After the reset">
+                <Input type="number" min={0} max={120} value={config.wake.delayMinutes} aria-label="Minutes after the reset" className={styles.number}
+                  onChange={(event) => patch({ wake: { ...config.wake, delayMinutes: minutes(event.target.value, 0, 120) } })} />
+                <span className={styles.note}>min</span>
+              </Row>
+            )}
+            {config.wake.mode !== 'off' && (
+              <Row label="Prompt" htmlFor={`${id}-prompt`}>
+                <Input id={`${id}-prompt`} maxLength={120} value={config.wake.prompt} className={styles.fill} invalid={!promptValid}
+                  onChange={(event) => patch({ wake: { ...config.wake, prompt: event.target.value } })} />
+              </Row>
+            )}
+            {config.wake.mode !== 'off' && !promptValid && <p className={styles.error}>Use letters, digits and simple punctuation only.</p>}
+          </Section>
         </div>
       )}
     </section>

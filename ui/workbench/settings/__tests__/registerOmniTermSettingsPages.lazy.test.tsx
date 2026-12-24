@@ -23,6 +23,7 @@ vi.mock('../OmniTermPages', () => {
 })
 vi.mock('../ShortcutsPage', () => ({ ShortcutsPage: () => <div data-testid="page">ShortcutsPage</div> }))
 
+import { useSettingsSections } from '../../../ide/features/settings/model/sections'
 import { useSettingsPages } from '../../../ide/workbench/contributions'
 import { registerOmniTermSettingsPages } from '../registerOmniTermSettingsPages'
 import { agentSettingsPage, OMNITERM_SETTINGS_PAGES as IDS } from '../settingsPageIds'
@@ -30,7 +31,6 @@ import { agentSettingsPage, OMNITERM_SETTINGS_PAGES as IDS } from '../settingsPa
 const EXPECTED: Array<[string, string]> = [
   [IDS.terminal, 'TerminalPage'],
   [IDS.agentSessions, 'AgentSessionsPage'],
-  [IDS.gitUtilities, 'GitUtilitiesPage'],
   [IDS.files, 'FilesPage'],
   [IDS.backup, 'BackupPage'],
   [IDS.artwork, 'ArtworkPage'],
@@ -62,6 +62,14 @@ describe('registerOmniTermSettingsPages lazy views', () => {
     const Page = useSettingsPages.getState().pages.get(id)!.component as React.ComponentType
     const view = render(<Page />)
     await waitFor(() => expect(view.getByTestId('page').textContent).toBe(name))
+    stop()
+  })
+
+  it('loads the Git Utilities section view', async () => {
+    const stop = registerOmniTermSettingsPages()
+    const Section = useSettingsSections.getState().sections.get(IDS.gitUtilities)!.component
+    const view = render(<Section />)
+    await waitFor(() => expect(view.getByTestId('page').textContent).toBe('GitUtilitiesPage'))
     stop()
   })
 })

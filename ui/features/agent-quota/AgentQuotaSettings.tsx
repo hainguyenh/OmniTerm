@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { AgentKind } from './usage/types'
 import type { AgentConfig, DisplayConfig, QuotaConfig } from './quotaConfig'
 
+import styles from '../../ide/features/settings/pages/OmniTerm.module.css'
+import { Button, Checkbox, Tabs } from '../../ide/ui'
 import './agentQuota.css'
 import { isSafePrompt } from './usage/prompt'
 import { AgentSettingsCard } from './AgentSettingsCard'
@@ -90,32 +92,25 @@ export default function AgentQuotaSettings({ refreshCustomArt = () => {}, scope 
   const handleReset = () => { setDraft(committed); setResetOverridesToo(false) }
 
   return (
-    <div className="p-5 flex flex-col gap-3 text-theme-fg">
+    <div className={styles.page}>
       {!oneAgent && <QuotaSummaryForm draft={draft} onChange={setDraft} onEnabledChange={setEnabled} />}
 
-      <div className="flex flex-wrap items-center gap-2 p-2 rounded-xl border border-theme-border text-xs sticky top-0 bg-theme-bg z-10">
+      <div className={`${styles.inline} ${styles.applyBar}`}>
         {applied
-          ? <span role="status" className="flex-1 text-theme-accent font-medium">Applied</span>
-          : <span className="flex-1 text-theme-dim">{dirty ? 'Unsaved changes' : 'No unsaved changes'}</span>}
+          ? <span role="status" className={`${styles.grow} ${styles.ok}`}>Applied</span>
+          : <span className={`${styles.grow} ${styles.note}`}>{dirty ? 'Unsaved changes' : 'No unsaved changes'}</span>}
         {overrideCount > 0 && (
-          <label className="flex items-center gap-1.5 text-theme-dim">
-            <input type="checkbox" checked={resetOverridesToo} onChange={() => setResetOverridesToo((v) => !v)} />
-            Also reset {overrideCount} profile{overrideCount === 1 ? '' : 's'} or terminal{overrideCount === 1 ? '' : 's'} with custom settings
-          </label>
+          <Checkbox
+            checked={resetOverridesToo}
+            onChange={setResetOverridesToo}
+            label={`Also reset ${overrideCount} profile${overrideCount === 1 ? '' : 's'} or terminal${overrideCount === 1 ? '' : 's'} with custom settings`}
+          />
         )}
-        <button type="button" disabled={!dirty} onClick={handleReset}
-          className="px-2.5 py-1 rounded-lg border border-theme-border hover:border-theme-accent disabled:opacity-40"
-        >
-          Reset
-        </button>
+        <Button size="small" disabled={!dirty} onClick={handleReset}>Reset</Button>
         <Tooltip content={dirty && !promptsValid(draft) ? 'Fix a wake prompt before applying' : undefined} placement="top">
           {/* A disabled button gets no mouse events, so the tooltip belongs to a wrapper. */}
-          <span className="inline-flex">
-            <button type="button" disabled={!canApply} onClick={handleApply}
-              className="px-2.5 py-1 rounded-lg bg-theme-accent text-theme-accent-fg font-semibold disabled:opacity-40"
-            >
-              Apply
-            </button>
+          <span className={styles.inline}>
+            <Button size="small" variant="primary" disabled={!canApply} onClick={handleApply}>Apply</Button>
           </span>
         </Tooltip>
       </div>
@@ -127,30 +122,20 @@ export default function AgentQuotaSettings({ refreshCustomArt = () => {}, scope 
             {oneAgent === 'claude' && <ClaudeBridgeSettings />}
           </>
         )
-        : <p className="px-1 text-xs text-theme-dim">Agent quota is off. Turn it on under Agents › Quota to monitor this agent.</p>)}
+        : <p className={styles.note}>Agent quota is off. Turn it on under Agents › Quota to monitor this agent.</p>)}
 
       {!oneAgent && draft.enabled && (
         <>
-          <div role="tablist" aria-label="Agent Quota settings groups" className="flex gap-1 p-0.5 rounded-xl border border-theme-border text-xs">
-            {groups.map(({ id, label }) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                id={`aq-settings-tab-${id}`}
-                aria-selected={group === id}
-                aria-controls="aq-settings-panel"
-                onClick={() => setGroup(id)}
-                className={`flex-1 px-2 py-1 rounded-lg transition-colors ${
-                  group === id ? 'bg-theme-accent text-theme-accent-fg font-semibold' : 'text-theme-dim hover:text-theme-fg'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <Tabs
+            variant="compact"
+            aria-label="Agent Quota settings groups"
+            panelIdPrefix="aq-settings"
+            items={groups.map(({ id, label }) => ({ id, label }))}
+            activeId={group}
+            onSelect={(id) => setGroup(id as SettingsGroup)}
+          />
 
-          <div role="tabpanel" id="aq-settings-panel" aria-labelledby={`aq-settings-tab-${group}`} className="flex flex-col gap-2">
+          <div role="tabpanel" id={`aq-settings-panel-${group}`} aria-labelledby={`aq-settings-tab-${group}`} className={styles.page}>
             {group === 'agents' && AGENT_KINDS.map((agent) => (
               <AgentSettingsCard
                 key={agent}

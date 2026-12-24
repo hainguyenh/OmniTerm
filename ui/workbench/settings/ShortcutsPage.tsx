@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 
 import { DEFAULT_SHORTCUTS, shortcutLabels } from '../../components/mainLayoutShared'
 import { ShortcutRow, ShortcutsHeader } from '../../components/ShortcutRow'
+import { Section } from '../../ide/features/settings/components/Form'
+import styles from '../../ide/features/settings/pages/OmniTerm.module.css'
 import { SHORTCUT_DESCRIPTIONS } from '../../shortcutHelp'
 
 import { comboFromKeyEvent } from './keyCombo'
@@ -37,14 +39,14 @@ export function ShortcutsPage() {
 
   if (!appSettings) return null
   return (
-    <div className="flex flex-col gap-3 p-4">
+    <div className={styles.page}>
       <ShortcutsHeader
         resetTooltip="Reset all shortcuts to default bindings"
         onReset={() => patch({ shortcuts: { ...DEFAULT_SHORTCUTS } })}
       >
         Click a binding to record a new shortcut. Modifiers combine automatically.
       </ShortcutsHeader>
-      <div className="flex flex-col border-t border-[var(--border)] pt-2">
+      <Section title="Shortcuts">
         {(Object.keys(shortcutLabels) as Array<keyof ShortcutBindings>).map((key) => (
           <ShortcutRow
             key={key}
@@ -57,7 +59,7 @@ export function ShortcutsPage() {
             onRecord={() => setRecording(recording === key ? null : key)}
           />
         ))}
-      </div>
+      </Section>
       {host}
     </div>
   )

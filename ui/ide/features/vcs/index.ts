@@ -3,6 +3,7 @@
  * editor change markers / annotations, Commit and Git tool windows, diff,
  * merge and Local History editors, remote operations.
  */
+import { registerSettingsSection } from "@/features/settings/model/sections";
 import { onWorkflowSettingsChange, workflowSettings } from "@/platform/workflowSettings";
 import { COMBINED_DIFF_KIND, type CombinedDiffData } from "./allInOneDiff";
 import { editorsFor, registerEditorContribution } from "@/editor/api";
@@ -11,7 +12,6 @@ import {
   registerEditorKind,
   registerMenuGroup,
   registerOverlay,
-  registerSettingsPage,
   registerTitleItem,
   registerToolWindow,
 } from "@/workbench/contributions";
@@ -35,6 +35,7 @@ import { VcsDialogHost } from "./dialogs";
 import { changeMarkers } from "./gutter";
 import { installHunkPopup } from "./HunkPopup";
 import { LOCAL_HISTORY_KIND } from "./localHistoryKind";
+import { LOG_COLUMNS, LOG_OPTIONS } from "./logSettingsOptions";
 import { SELECTION_HISTORY_KIND, type SelectionHistoryData } from "./selectionHistoryKind";
 import { registerLocalHistoryActions } from "./localHistoryActions";
 import { MERGE_KIND, type MergeData } from "./mergeKind";
@@ -177,12 +178,16 @@ export function activateDiffViewer(): () => void {
   };
 }
 
+/** The Log section of Version Control › Git. */
 export function activateSettingsPages(): () => void {
-  return registerSettingsPage({
+  return registerSettingsSection({
     id: "vcs.log",
+    page: "vcs.git",
     title: "Log",
-    order: 6,
+    order: 3,
     keywords: ["git log", "references", "tags", "columns", "commit time"],
+    searchTexts: ["Visible columns"],
+    labels: [...LOG_OPTIONS, ...LOG_COLUMNS].map((o) => o.label),
     component: lazyComponent(() => import("./LogSettingsPage").then((m) => m.LogSettingsPage)),
   });
 }

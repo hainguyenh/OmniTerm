@@ -1,20 +1,19 @@
 /**
- * Settings › Version Control › GitHub (`GithubSettingsConfigurable`); accounts are gh's, so
- * only the pull request option is here. Applies at once, like the Log page.
+ * Settings › Version Control › Git › GitHub (`GithubSettingsConfigurable`); accounts are gh's, so
+ * only the pull request option is here. Applies at once, like the Log section.
  */
-import { Checkbox } from "@/ui";
+import { Section, Toggle } from "../../settings/components/Form";
 import { setReviewDiffSettings, useReviewDiffSettings } from "./settings";
-import styles from "./ReviewDiff.module.css";
 
 export function GithubSettingsPage() {
   const autoMarkViewed = useReviewDiffSettings((s) => s.autoMarkViewed);
   return (
-    <div className={styles.page}>
-      <Checkbox
+    <Section>
+      <Toggle
+        label="Automatically mark opened files as viewed"
         checked={autoMarkViewed}
         onChange={(v) => setReviewDiffSettings({ autoMarkViewed: v })}
-        label="Automatically mark opened files as viewed"
       />
-    </div>
+    </Section>
   );
 }

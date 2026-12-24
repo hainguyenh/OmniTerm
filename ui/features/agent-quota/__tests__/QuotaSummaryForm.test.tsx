@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { QuotaConfig } from '../quotaConfig'
 
+import { chooseOption } from '../../../testUtils'
+
 import { DEFAULT_QUOTA_CONFIG } from '../quotaConfig'
 import { getQuotaState, resetQuotaStore } from '../quotaStore'
 import { placementOf, withPlacement } from '../quotaPlacement'
@@ -31,7 +33,7 @@ describe('QuotaSummaryForm', () => {
     const onChange = vi.fn()
     const draft = config({ pinned: true, footer: false })
     render(<QuotaSummaryForm draft={draft} onChange={onChange} onEnabledChange={vi.fn()} />)
-    fireEvent.change(screen.getByRole('combobox', { name: 'Agent quota display' }), { target: { value: 'both' } })
+    chooseOption('Agent quota display', 'Activity bar icon + footer')
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ pinned: true, footer: true }))
     fireEvent.click(screen.getByRole('checkbox', { name: /Show animations/ }))
     expect(onChange.mock.lastCall?.[0].display.animations).toBe(!draft.display.animations)

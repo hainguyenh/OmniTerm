@@ -2,6 +2,7 @@
 import { commands } from "@/platform/ipc";
 import { UPDATES_PAGE } from "./updates";
 import { onLanguageListChanged } from "@/platform/languageList";
+import { registerSettingsSection } from "../model/sections";
 import { registerSettingsPage, type SettingsPageContribution } from "@/workbench/contributions";
 import { BEHAVIOR_PAGES } from "./behavior";
 import { BUILTIN_PAGES as CORE_PAGES } from "./builtins";
@@ -15,7 +16,7 @@ import { RUN_TARGET_PAGES } from "./runTargets";
 import { specLabels, type PageSpec } from "./spec";
 import { SSH_PAGES } from "./ssh";
 import { TOOLS_PAGES } from "./tools";
-import { VCS_PAGES } from "./vcs";
+import { VCS_PAGES, VCS_SECTIONS } from "./vcs";
 
 const BUILTIN_PAGES = [
   ...BEHAVIOR_PAGES,
@@ -63,6 +64,7 @@ export function registerBuiltinPages(): () => void {
   const disposers = BUILTIN_PAGES.filter((spec) => spec !== UPDATES_PAGE).map((spec) =>
     registerSettingsPage(toContribution(spec)),
   );
+  disposers.push(...VCS_SECTIONS.map(registerSettingsSection));
   // Code Style › <Language> pages come from the backend's language list, which plugins change.
   let live = true;
   void commands

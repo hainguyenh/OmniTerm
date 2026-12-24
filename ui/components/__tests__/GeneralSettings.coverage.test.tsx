@@ -3,7 +3,7 @@
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { mockOmnitermAPI } from '../../testUtils'
+import { mockOmnitermAPI, chooseOption } from '../../testUtils'
 import GeneralSettings from '../GeneralSettings'
 
 const shells = [{ id: 'powershell', label: 'PowerShell' }, { id: 'cmd', label: 'Command Prompt' }]
@@ -21,8 +21,8 @@ describe('GeneralSettings', () => {
     await act(async () => {
       render(<GeneralSettings appSettings={{}} setAppSettings={vi.fn()} shellOptions={shells} onCloseSettings={vi.fn()} sections={['git']} />)
     })
-    expect(screen.getByLabelText('Git Integration Preferences')).toBeTruthy()
-    for (const other of ['Terminal & Shell Preferences', 'AI Agents Preferences', 'Files & Attachments Preferences', 'Backup & Restore']) {
+    expect(screen.getByRole('region', { name: 'Git Utilities' })).toBeTruthy()
+    for (const other of ['Terminal & Shell', 'AI Agents', 'Files', 'Attachments', 'Backup & restore']) {
       expect(screen.queryByLabelText(other)).toBeNull()
     }
   })
@@ -32,9 +32,8 @@ describe('GeneralSettings', () => {
     const settings = { defaultShell: 'missing', maxOpenFileMb: 3, excludedViewableExts: [] }
     render(<GeneralSettings appSettings={settings} setAppSettings={setAppSettings} shellOptions={shells} onCloseSettings={vi.fn()} />)
     await waitFor(() => expect(window.omnitermAPI.settings.systemExcludedViewExts).toHaveBeenCalled())
-    const shell = screen.getByLabelText('Default Terminal') as HTMLSelectElement
-    expect(shell.value).toBe('powershell')
-    fireEvent.change(shell, { target: { value: 'cmd' } })
+    expect(screen.getByLabelText('Default Terminal')).toHaveTextContent('PowerShell')
+    chooseOption('Default Terminal', 'Command Prompt')
     expect(setAppSettings).toHaveBeenCalledWith(expect.objectContaining({ defaultShell: 'cmd' }))
     expect(window.omnitermAPI.settings.save).toHaveBeenCalledWith({ defaultShell: 'cmd' })
 
@@ -52,7 +51,7 @@ describe('GeneralSettings', () => {
     await act(async () => {
       render(<GeneralSettings appSettings={{}} setAppSettings={setAppSettings} shellOptions={shells} onCloseSettings={vi.fn()} />)
     })
-    const toggle = screen.getByRole('switch', { name: 'Command completion' })
+    const toggle = screen.getByRole('checkbox', { name: 'Command completion' })
     expect(toggle).toHaveAttribute('aria-checked', 'true')
     fireEvent.click(toggle)
     expect(window.omnitermAPI.settings.save).toHaveBeenCalledWith({ commandCompletion: false })
@@ -63,7 +62,7 @@ describe('GeneralSettings', () => {
     await act(async () => {
       render(<GeneralSettings appSettings={{}} setAppSettings={setAppSettings} shellOptions={shells} onCloseSettings={vi.fn()} />)
     })
-    const toggle = screen.getByRole('switch', { name: 'Enable Git utilities' })
+    const toggle = screen.getByRole('checkbox', { name: 'Enable Git utilities' })
     expect(toggle).toHaveAttribute('aria-checked', 'true')
     fireEvent.click(toggle)
     expect(window.omnitermAPI.settings.save).toHaveBeenCalledWith({ gitUtilEnabled: false })
@@ -119,25 +118,26 @@ describe('GeneralSettings', () => {
     )
     await waitFor(() => expect(window.omnitermAPI.settings.systemExcludedViewExts).toHaveBeenCalled())
 
-    const select = screen.getByLabelText('Default workspace for new terminals') as HTMLSelectElement
-    expect(select.value).toBe('unset')
+    const select = 'Default workspace for new terminals'
+    expect(screen.getByLabelText(select)).toHaveTextContent('Last used')
 
     // Folder selection encodes workspace + folder; the stored shape is the discriminated union.
-    fireEvent.change(select, { target: { value: 'sel:ws1::f1' } })
+    chooseOption(select, 'Alpha / Core')
     expect(setAppSettings).toHaveBeenCalledWith(expect.objectContaining({
       defaultWorkspace: { mode: 'folder', workspaceId: 'ws1', folderId: 'f1' },
     }))
 
     // A folder-less workspace stays plain workspace mode.
-    fireEvent.change(select, { target: { value: 'sel:ws2' } })
+    chooseOption(select, 'Beta')
     expect(setAppSettings).toHaveBeenCalledWith(expect.objectContaining({
       defaultWorkspace: { mode: 'workspace', workspaceId: 'ws2' },
     }))
 
     // Explicit home and back to unset both persist, so the chain is fully controllable.
-    fireEvent.change(select, { target: { value: 'home' } })
+    chooseOption(select, 'System home')
     expect(setAppSettings).toHaveBeenCalledWith(expect.objectContaining({ defaultWorkspace: { mode: 'home' } }))
-    fireEvent.change(select, { target: { value: 'unset' } })
+    // The trigger still shows the saved (unset) value: setAppSettings is a stub.
+    chooseOption(select, 'Last used')
     expect(setAppSettings).toHaveBeenCalledWith(expect.objectContaining({ defaultWorkspace: undefined }))
   })
 
@@ -153,8 +153,21 @@ describe('GeneralSettings', () => {
         />,
       )
     })
-    const select = screen.getByLabelText('Default workspace for new terminals') as HTMLSelectElement
-    expect(select.value).toBe('sel:ws1::f1')
+    expect(screen.getByLabelText('Default workspace for new terminals')).toHaveTextContent('Alpha / Core')
+  })
+
+  it('reads a saved default workspace that no longer exists as "Last used"', async () => {
+    await act(async () => {
+      render(
+        <GeneralSettings
+          appSettings={{ defaultWorkspace: { mode: 'workspace', workspaceId: 'gone' } }}
+          setAppSettings={vi.fn()}
+          shellOptions={shells}
+          onCloseSettings={vi.fn()}
+        />,
+      )
+    })
+    expect(screen.getByLabelText('Default workspace for new terminals')).toHaveTextContent('Last used')
   })
 
   it('exports the backend settings envelope unchanged', async () => {
@@ -246,14 +259,14 @@ describe('GeneralSettings', () => {
     )
     await waitFor(() => expect(window.omnitermAPI.settings.systemExcludedViewExts).toHaveBeenCalled())
 
-    fireEvent.click(screen.getByRole('switch', { name: 'Skip terminal close confirmation' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: "Don't ask before closing connected terminals" }))
     expect(setAppSettings).toHaveBeenLastCalledWith(expect.objectContaining({ skipTerminalCloseConfirm: true }))
     expect(window.omnitermAPI.settings.save).toHaveBeenLastCalledWith({ skipTerminalCloseConfirm: true })
 
     rerender(
       <GeneralSettings appSettings={{ skipTerminalCloseConfirm: true }} setAppSettings={setAppSettings} shellOptions={shells} onCloseSettings={vi.fn()} />,
     )
-    fireEvent.click(screen.getByRole('switch', { name: 'Skip terminal close confirmation' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: "Don't ask before closing connected terminals" }))
     expect(window.omnitermAPI.settings.save).toHaveBeenLastCalledWith({ skipTerminalCloseConfirm: false })
   })
 
@@ -269,10 +282,9 @@ describe('GeneralSettings', () => {
     )
     await waitFor(() => expect(window.omnitermAPI.settings.systemExcludedViewExts).toHaveBeenCalled())
 
-    const select = screen.getByLabelText('AI Agent Renew Strategy') as HTMLSelectElement
-    expect(select.value).toBe('reopen')
+    expect(screen.getByLabelText('AI Agent Renew Strategy')).toHaveTextContent('Restart session with profile')
 
-    fireEvent.change(select, { target: { value: 'new-command' } })
+    chooseOption('AI Agent Renew Strategy', 'Start a new conversation in the agent (/clear, /new)')
     expect(setAppSettings).toHaveBeenLastCalledWith(expect.objectContaining({ agentRenewStrategy: 'new-command' }))
     expect(window.omnitermAPI.settings.save).toHaveBeenLastCalledWith({ agentRenewStrategy: 'new-command' })
   })

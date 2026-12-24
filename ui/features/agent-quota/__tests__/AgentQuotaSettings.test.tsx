@@ -10,6 +10,8 @@ import AgentQuotaSettings from '../AgentQuotaSettings'
 import { DEFAULT_QUOTA_CONFIG } from '../quotaConfig'
 import { getQuotaState, registerQuotaCommands, resetQuotaStore, setOverride, updateQuota } from '../quotaStore'
 
+import { chooseOption } from '../../../testUtils'
+
 import { seed, shareGuardrails, sharedOverride } from './quotaFixtures'
 
 /** saveConfig that behaves like the real one: the store picks up what was saved. */
@@ -38,7 +40,7 @@ describe('AgentQuotaSettings', () => {
     render(<AgentQuotaSettings />)
     expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled()
     // Seeded pinned only; "Hidden" clears the pin in the draft.
-    fireEvent.change(screen.getByRole('combobox', { name: 'Agent quota display' }), { target: { value: 'hidden' } })
+    chooseOption('Agent quota display', 'Hidden')
     expect(save).not.toHaveBeenCalled()
     expect(getQuotaState().config.pinned).toBe(true)
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
@@ -56,7 +58,7 @@ describe('AgentQuotaSettings', () => {
     expect(screen.queryByRole('region', { name: 'Custom agent session artwork' })).toBeNull()
     expect(screen.getByText('off: plain running dots')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('switch', { name: 'Show agent loading artwork' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Agent loading artwork' }))
     const panel = screen.getByRole('region', { name: 'Custom agent session artwork' })
     // Uploads live on each built-in slot; the separate "Custom artwork overrides" section is gone.
     expect(within(panel).queryByText('Custom artwork overrides')).toBeNull()
@@ -86,7 +88,7 @@ describe('AgentQuotaSettings', () => {
     seed()
     const save = liveSave()
     render(<AgentQuotaSettings />)
-    fireEvent.change(screen.getByRole('combobox', { name: 'Agent quota display' }), { target: { value: 'hidden' } })
+    chooseOption('Agent quota display', 'Hidden')
     fireEvent.click(screen.getByRole('switch', { name: 'Agent Quota' }))
     expect(screen.queryByRole('region', { name: 'Claude Code quota settings' })).toBeNull()
     expect(screen.getByTestId('aq-master-state')).toHaveTextContent('Off')
@@ -116,12 +118,12 @@ describe('AgentQuotaSettings', () => {
     liveSave()
     render(<AgentQuotaSettings />)
     fireEvent.change(claudeCard().getByLabelText('Claude Code Weekly limit'), { target: { value: '80' } })
-    fireEvent.click(claudeCard().getByRole('switch', { name: 'Resume Claude Code after the reset' }))
+    fireEvent.click(claudeCard().getByRole('checkbox', { name: 'Resume after reset, Claude Code' }))
     fireEvent.change(claudeCard().getByLabelText('Resume delay (min)'), { target: { value: '500' } })
     fireEvent.change(claudeCard().getByLabelText('Watch after suspend (min)'), { target: { value: 'x' } })
     const hardStop = claudeCard().getByLabelText('Hard stop percentage')
     expect(hardStop).toBeDisabled()
-    fireEvent.click(claudeCard().getByRole('checkbox'))
+    fireEvent.click(claudeCard().getByRole('checkbox', { name: 'Stop if usage still rises past' }))
     fireEvent.change(hardStop, { target: { value: '97' } })
     apply()
     const claude = getQuotaState().config.agents.claude
@@ -132,7 +134,7 @@ describe('AgentQuotaSettings', () => {
     seed()
     liveSave()
     render(<AgentQuotaSettings />)
-    const toggle = claudeCard().getByRole('switch', { name: 'Auto-continue Claude Code on interrupted response' })
+    const toggle = claudeCard().getByRole('checkbox', { name: 'Auto-continue on interrupted response, Claude Code' })
     expect(toggle).toHaveAttribute('aria-checked', 'true')
     fireEvent.change(claudeCard().getByLabelText('Check delay (s)'), { target: { value: '5' } })
     fireEvent.change(claudeCard().getByLabelText('Claude Code continue command'), { target: { value: 'tiếp tục' } })
@@ -155,7 +157,7 @@ describe('AgentQuotaSettings', () => {
     seed()
     liveSave()
     render(<AgentQuotaSettings />)
-    const suspend = claudeCard().getByRole('switch', { name: 'Suspend Claude Code at its limit' })
+    const suspend = claudeCard().getByRole('checkbox', { name: 'Suspend at limit, Claude Code' })
     fireEvent.click(suspend)
     expect(getQuotaState().confirm?.title).toBeDefined()
     act(() => getQuotaState().confirm?.onConfirm())
@@ -168,8 +170,7 @@ describe('AgentQuotaSettings', () => {
     seed()
     liveSave()
     render(<AgentQuotaSettings />)
-    const schedule = claudeCard().getByLabelText('Claude Code wake-up schedule')
-    fireEvent.change(schedule, { target: { value: 'afterReset' } })
+    chooseOption('Claude Code wake-up schedule', 'After each session reset')
     fireEvent.change(claudeCard().getByLabelText('Minutes after the reset'), { target: { value: '7' } })
     fireEvent.change(claudeCard().getByLabelText('Prompt', { exact: false }), { target: { value: 'hi & bye' } })
     expect(claudeCard().getByText('Use letters, digits and simple punctuation only.')).toBeInTheDocument()
@@ -223,7 +224,7 @@ describe('AgentQuotaSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'thick' }))
     fireEvent.click(screen.getByRole('checkbox', { name: 'Monthly' }))
     fireEvent.click(screen.getByRole('checkbox', { name: 'Reset countdown' }))
-    fireEvent.click(screen.getByRole('switch', { name: 'Quota warning animations' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Warning animations' }))
     const preview = screen.getByLabelText('Preview')
     expect(preview).toHaveClass('aq-size-thick')
     expect(within(preview).getAllByTestId('aq-line-session').map((line) => line.getAttribute('data-zone')))
@@ -287,7 +288,7 @@ describe('AgentQuotaSettings', () => {
 
     openGroup('Loading artwork')
     expect(screen.queryByLabelText('Preview')).toBeNull()
-    expect(screen.getByRole('switch', { name: 'Show agent loading artwork' })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Agent loading artwork' })).toBeInTheDocument()
   })
 
   it('summarises each agent on one line and expands it on demand', () => {

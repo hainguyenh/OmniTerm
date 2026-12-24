@@ -1,9 +1,12 @@
 import type { QuotaWindow } from './usage/types'
 import type { DisplayConfig, IconConfig, LineSize } from './quotaConfig'
 
+import { Row, Section } from '../../ide/features/settings/components/Form'
+import styles from '../../ide/features/settings/pages/OmniTerm.module.css'
+import { Checkbox, Input } from '../../ide/ui'
 import { QuotaLine } from './QuotaLine'
 import { WINDOW_KINDS, WINDOW_LABELS } from './quotaConfig'
-import { CompactSwitch, FIELD, Segmented, SubHeading } from './settingsControls'
+import { CheckOption, Segmented } from './settingsControls'
 
 const SIZES: ReadonlyArray<{ value: LineSize; text: string }> = [
   { value: 'thin', text: 'thin' },
@@ -32,84 +35,79 @@ export function QuotaLinesSettings({ display, onChange, now }: {
 }) {
   const threshold = display.weeklyThresholdPct ?? 60
   return (
-    <section className="flex flex-col gap-3 text-xs" aria-label="Quota line display">
-      <div className="flex flex-col gap-1.5">
-        <SubHeading>Look</SubHeading>
-        <Segmented label="Size" options={SIZES} value={display.size} onChange={(size) => onChange({ ...display, size })} />
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="w-14 text-theme-dim">Lines</span>
+    <section className={styles.page} aria-label="Quota line display">
+      <Section title="Look">
+        <Row label="Size">
+          <Segmented label="Size" options={SIZES} value={display.size} onChange={(size) => onChange({ ...display, size })} />
+        </Row>
+        <Row label="Lines">
           {WINDOW_KINDS.map((kind) => (
-            <label key={kind} className="flex items-center gap-1">
-              <input type="checkbox" checked={display.lines[kind]}
-                onChange={() => onChange({ ...display, lines: { ...display.lines, [kind]: !display.lines[kind] } })} />
-              {WINDOW_LABELS[kind].long}
-            </label>
+            <Checkbox
+              key={kind}
+              checked={display.lines[kind]}
+              onChange={(on) => onChange({ ...display, lines: { ...display.lines, [kind]: on } })}
+              label={WINDOW_LABELS[kind].long}
+            />
           ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="w-14 text-theme-dim">Icons</span>
+        </Row>
+        <Row label="Icons">
           {ICONS.map(({ key, label }) => (
-            <label key={key} className="flex items-center gap-1">
-              <input type="checkbox" checked={display.icons[key]}
-                onChange={() => onChange({ ...display, icons: { ...display.icons, [key]: !display.icons[key] } })} />
-              {label}
-            </label>
+            <Checkbox
+              key={key}
+              checked={display.icons[key]}
+              onChange={(on) => onChange({ ...display, icons: { ...display.icons, [key]: on } })}
+              label={label}
+            />
           ))}
-        </div>
-      </div>
+        </Row>
+      </Section>
 
-      <div className="flex flex-col gap-0.5">
-        <SubHeading>Behaviour</SubHeading>
-        <CompactSwitch
+      <Section title="Behaviour">
+        <CheckOption
           label="Warning animations"
           note="lightning, fire and danger near the limit"
           hint="Off when the system asks for reduced motion."
           checked={display.animations}
           onChange={() => onChange({ ...display, animations: !display.animations })}
-          ariaLabel="Quota warning animations"
         />
-        <CompactSwitch
+        <CheckOption
           label="Pace glyph"
           note="turtle → superman beside the 5h line"
           hint="How fast usage is on track to land by the reset."
           checked={display.pace.enabled}
           onChange={() => onChange({ ...display, pace: { ...display.pace, enabled: !display.pace.enabled } })}
-          ariaLabel="Show the usage pace glyph"
         />
-        <CompactSwitch
+        <CheckOption
           label="Quota strip above terminals"
           note="off: only the footer line"
           hint="Hide the strip over each terminal and keep the small quota line in the app footer."
           checked={display.paneStrip}
           onChange={() => onChange({ ...display, paneStrip: !display.paneStrip })}
-          ariaLabel="Show the quota strip above each terminal"
         />
-        <CompactSwitch
+        <CheckOption
           label="Auto-hide weekly quota"
           note={`while under ${threshold}%`}
           hint={'Each terminal can still show or hide it with "Show weekly quota" in its quota settings.'}
           checked={display.weeklyAutoHide}
           onChange={() => onChange({ ...display, weeklyAutoHide: !display.weeklyAutoHide })}
-          ariaLabel="Auto-hide the weekly line when plenty remains"
         />
         {display.weeklyAutoHide && (
-          <label className="flex items-center gap-2 pl-3 text-theme-dim">
-            Hide while weekly usage &lt;
-            <input
+          <Row label="Hide while weekly usage is under">
+            <Input
               type="number"
               min={0}
               max={100}
               value={threshold}
               onChange={(event) => onChange({ ...display, weeklyThresholdPct: Math.max(0, Math.min(100, Number(event.target.value) || 0)) })}
-              className={`${FIELD} w-16 py-0.5 text-right font-mono`}
+              className={styles.number}
               aria-label="Auto-hide weekly while usage is below this percentage"
             />
-            %
-          </label>
+            <span className={styles.note}>%</span>
+          </Row>
         )}
-      </div>
+      </Section>
 
-      <div className={`aq-strip aq-size-${display.size} rounded-lg border border-theme-border`} aria-label="Preview">
+      <div className={`aq-strip aq-size-${display.size} ${styles.preview}`} aria-label="Preview">
         <div className="aq-lines">
           {PREVIEW.map((window) => (
             <QuotaLine key={window.usedPct} window={window} limit={90} animations={display.animations} showReset={false} now={now} />

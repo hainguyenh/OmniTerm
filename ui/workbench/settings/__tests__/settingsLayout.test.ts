@@ -37,12 +37,12 @@ const PAGES = [
   page('editor.codeStyle.python', 'Python', 'Editor', 100),
   page('editor.liveTemplates', 'Live Templates', 'Editor', 28),
   page('editor.files', 'File Types', 'Editor', 29),
-  page(IDS.files, 'Files & Attachments', 'Editor', 28),
+  page(IDS.files, 'Files & Attachments', undefined, 28),
   page('editor.todo', 'TODO', 'Editor', 40),
   page('plugins', 'Plugins', undefined, 250),
   page(IDS.nodePlugins, 'Installed', undefined, 10),
   page('vcs', 'Version Control', undefined, 300),
-  page(IDS.gitUtilities, 'Git Utilities', undefined, 8.5),
+  page('vcs.git', 'Git', undefined, 8),
   page('projectStructure', 'Project Structure', undefined, 350),
   page('build.run', 'Run/Debug', BUILD, 363),
   page('build.cmake', 'CMake', BUILD, 357),
@@ -109,10 +109,10 @@ describe('the Settings tree arranged by feature', () => {
     const tree = buildPageTree(PAGES)
     expect(under(tree, GENERAL)).toEqual(['Appearance', 'System Settings', 'Project Trust'])
     expect(under(tree, GENERAL, 'System Settings')).toEqual(['Backup & Restore', 'Always awake'])
-    expect(under(tree, 'VCS')).toEqual(['Git Utilities'])
+    expect(under(tree, 'VCS')).toEqual(['Git'])
     expect(under(tree, 'Plugins')).toEqual(['Installed'])
     expect(under(tree, 'Keymap')).toEqual(['OmniTerm Shortcuts', 'Vim'])
-    expect(under(tree, 'Terminal')).toEqual(['SSH Configurations'])
+    expect(under(tree, 'Terminal')).toEqual(['SSH Configurations', 'Files & Attachments'])
     expect(under(tree, RUN)).toEqual(['Run/Debug', 'External Tools'])
   })
 
@@ -132,7 +132,7 @@ describe('the Settings tree arranged by feature', () => {
     expect(under(tree, 'Editor', 'Look')).toEqual(['Font', 'Color Scheme'])
     expect(under(tree, 'Editor', 'Style')).toEqual(['Code Style', 'Actions on Save'])
     expect(under(tree, 'Editor', 'Style', 'Code Style')).toEqual(['Python'])
-    expect(under(tree, 'Editor', 'Files')).toEqual(['File Types', 'Files & Attachments'])
+    expect(under(tree, 'Editor', 'Files')).toEqual(['File Types'])
   })
 
   it('puts everything of a language under that language', () => {
@@ -172,7 +172,7 @@ describe('the Settings tree arranged by feature', () => {
     const trust = PAGES.find((p) => p.id === 'projectTrust')!
     expect(layoutSettingsPage(trust, ids)).toMatchObject({ id: 'projectTrust', group: GENERAL })
     expect(trust.group).toBe('Security')
-    const nested = PAGES.find((p) => p.id === IDS.gitUtilities)!
+    const nested = PAGES.find((p) => p.id === 'vcs.git')!
     expect(layoutSettingsPage(nested, ids)).toBe(nested)
     const vim = PAGES.find((p) => p.id === 'editor.vim')!
     expect(layoutSettingsPage(vim, ids)).toMatchObject({ id: 'editor.vim', parent: 'keymap' })

@@ -1,6 +1,7 @@
 /**
- * Version Control pages (IDEA layout): Version Control, Commit, Confirmation,
- * Directory Mappings, Issue Navigation, Shelf, Git (the vcs feature adds Log).
+ * Version Control pages: Version Control, Commit, Confirmation, Directory Mappings and
+ * Git. The Git page is made of titled sections: Git, Shelf and Issue Navigation here; Git
+ * Utilities, Log and GitHub come from their features.
  * Behaviour lives in the vcs feature, which reads `vcs.*` through
  * `platform/workflowSettings`.
  */
@@ -12,7 +13,10 @@ import { showInFileManagerLabel } from "@/platform/fileManager";
 import { Button, Icon, Input, tooltipAttrs, type SelectOption, T } from "@/ui";
 import { Row, SettingSelect } from "../components/Form";
 import { useSetting } from "../components/context";
-import type { PageSpec } from "./spec";
+import { SectionedPage } from "../dialog/SectionedPage";
+import { sectionTexts, type SettingsSectionContribution } from "../model/sections";
+import { OptionsPage } from "./OptionsPage";
+import { specLabels, type PageSpec, type SectionSpec } from "./spec";
 import { BoundToggle, Grid, Indented, RadioRow, TableEditor, ToggleNumber } from "./workflowControls";
 import styles from "./Workflow.module.css";
 import { tx } from "@/platform/i18n";
@@ -353,6 +357,202 @@ function IssuePresets() {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Git page sections
+
+const GIT_SECTIONS: SectionSpec[] = [
+  {
+    options: [
+      {
+        kind: "custom",
+        label: "Path to Git executable",
+        keywords: ["Test", "git version"],
+        component: GitExecutableRow,
+      },
+      { kind: "toggle", key: "vcs.git.inlineBlame", label: "Show inline blame for the current line" },
+      {
+        kind: "toggle",
+        key: "vcs.git.showBranchInProjectView",
+        label: "Show branch and incoming/outgoing commits in the Project view",
+      },
+      {
+        kind: "toggle",
+        key: "vcs.git.syncBranchOperations",
+        label: "Execute branch operations on all repositories",
+        hint: "Only applies to projects with several Git repositories.",
+      },
+      {
+        kind: "toggle",
+        key: "vcs.git.cliStatus",
+        label: "Detect changes with the Git command line",
+        hint: "Slower, but matches git status where encryption or file protection software makes files look modified.",
+      },
+    ],
+  },
+  {
+    title: "Commit",
+    options: [
+      {
+        kind: "toggle",
+        key: "vcs.git.stagingArea",
+        label: "Enable staging area",
+        hint: "Commit works on the Git index: stage and unstage changes instead of checking them. Change lists are not used. Only for the non-modal commit interface.",
+      },
+      { kind: "toggle", key: "vcs.git.warnCrlf", label: "Warn if CRLF line separators are about to be committed" },
+      {
+        kind: "toggle",
+        key: "vcs.git.warnDetachedHead",
+        label: "Warn when committing in detached HEAD or during rebase",
+      },
+      {
+        kind: "toggle",
+        key: "vcs.git.signOff",
+        label: "Sign-off commit",
+        hint: "Adds a Signed-off-by trailer by default; it can still be switched per commit in Commit Options.",
+      },
+      {
+        kind: "custom",
+        label: "Warn when committing files larger than",
+        keywords: ["MB"],
+        component: LargeFilesRow,
+      },
+      {
+        kind: "toggle",
+        key: "vcs.git.warnBadFileNames",
+        label: "Warn when committing files with names that might cause issues on other systems",
+      },
+    ],
+  },
+  {
+    title: "Push",
+    options: [
+      {
+        kind: "toggle",
+        key: "vcs.git.autoUpdateOnPushRejected",
+        label: "Auto-update if push of the current branch was rejected",
+      },
+      {
+        kind: "custom",
+        label: "Show Push dialog for Commit and Push",
+        keywords: ["Show Push dialog only when committing to protected branches"],
+        component: PushDialogRows,
+      },
+      { kind: "custom", label: "Protected branches", keywords: ["force push"], component: ProtectedBranchesRow },
+    ],
+  },
+  {
+    title: "Update",
+    options: [
+      {
+        kind: "custom",
+        label: "Update method",
+        keywords: ["Merge", "Rebase", "pull"],
+        component: () => (
+          <RadioRow
+            k="vcs.git.updateMethod"
+            label="Update method"
+            choices={[
+              { value: "merge", label: "Merge" },
+              { value: "rebase", label: "Rebase" },
+            ]}
+          />
+        ),
+      },
+      {
+        kind: "custom",
+        label: "Explicitly check for incoming commits on remotes",
+        keywords: ["Auto", "Always", "Never", "fetch"],
+        component: () => (
+          <SettingSelect
+            k="vcs.git.incomingCheck"
+            label="Explicitly check for incoming commits on remotes"
+            options={INCOMING}
+            hint="Fetches remotes in the background so incoming commits show in the Branches popup. Auto stops after an authentication failure."
+          />
+        ),
+      },
+    ],
+  },
+  {
+    title: "Passwords",
+    options: [
+      {
+        kind: "custom",
+        label: "Passwords",
+        keywords: ["credentials", "remember", "forget", "https"],
+        component: GitCredentialsRow,
+      },
+    ],
+  },
+  {
+    title: "Stash",
+    options: [
+      { kind: "toggle", key: "vcs.git.combineStashAndShelf", label: "Combine stashes and shelves in one tab" },
+    ],
+  },
+];
+
+const SHELF_SECTIONS: SectionSpec[] = [
+  {
+    options: [
+      {
+        kind: "toggle",
+        key: "vcs.shelf.removeApplied",
+        label: "Remove successfully applied files from the shelf",
+      },
+    ],
+  },
+];
+
+const ISSUE_SECTIONS: SectionSpec[] = [
+  {
+    options: [
+      { kind: "custom", label: "Issue ID", keywords: ["Issue Link", "regex"], component: IssueTable },
+      {
+        kind: "custom",
+        label: "Add JIRA Pattern",
+        keywords: ["Add YouTrack Pattern", "GitHub"],
+        component: IssuePresets,
+      },
+    ],
+  },
+];
+
+/** One of the Git page's own sections; its `id` is the id of the page it was. */
+function gitSection(
+  id: string,
+  title: string,
+  order: number,
+  keywords: readonly string[],
+  sections: SectionSpec[],
+): SettingsSectionContribution {
+  const spec: PageSpec = { id, title, order, sections };
+  return {
+    id,
+    page: "vcs.git",
+    title,
+    order,
+    projectScope: true,
+    keywords,
+    searchTexts: specLabels(spec),
+    labels: sections.flatMap((s) => s.options.map((o) => o.label)),
+    component: () => <OptionsPage spec={spec} />,
+  };
+}
+
+/** Order on the page: Git, Git Utilities (2), Log (3), Shelf, Issue Navigation, GitHub (6). */
+export const VCS_SECTIONS: SettingsSectionContribution[] = [
+  gitSection("vcs.git", "Git", 1, ["git", "executable", "push", "pull", "update"], GIT_SECTIONS),
+  gitSection("vcs.shelf", "Shelf", 4, ["shelve", "unshelve"], SHELF_SECTIONS),
+  gitSection(
+    "vcs.issueNavigation",
+    "Issue Navigation",
+    5,
+    ["issue", "tracker", "jira", "youtrack", "link"],
+    ISSUE_SECTIONS,
+  ),
+];
+
 export const VCS_PAGES: PageSpec[] = [
   // No sections: the page links to its sub-pages.
   { id: "vcs", title: "Version Control", order: 300, keywords: ["git", "vcs", "history"] },
@@ -482,176 +682,8 @@ export const VCS_PAGES: PageSpec[] = [
     id: "vcs.git",
     title: "Git",
     order: 8,
-    projectScope: true,
     keywords: ["git", "executable", "push", "pull", "update"],
-    sections: [
-      {
-        options: [
-          {
-            kind: "custom",
-            label: "Path to Git executable",
-            keywords: ["Test", "git version"],
-            component: GitExecutableRow,
-          },
-          { kind: "toggle", key: "vcs.git.inlineBlame", label: "Show inline blame for the current line" },
-          {
-            kind: "toggle",
-            key: "vcs.git.showBranchInProjectView",
-            label: "Show branch and incoming/outgoing commits in the Project view",
-          },
-          {
-            kind: "toggle",
-            key: "vcs.git.syncBranchOperations",
-            label: "Execute branch operations on all repositories",
-            hint: "Only applies to projects with several Git repositories.",
-          },
-          {
-            kind: "toggle",
-            key: "vcs.git.cliStatus",
-            label: "Detect changes with the Git command line",
-            hint: "Slower, but matches git status where encryption or file protection software makes files look modified.",
-          },
-        ],
-      },
-      {
-        title: "Commit",
-        options: [
-          {
-            kind: "toggle",
-            key: "vcs.git.stagingArea",
-            label: "Enable staging area",
-            hint: "Commit works on the Git index: stage and unstage changes instead of checking them. Change lists are not used. Only for the non-modal commit interface.",
-          },
-          { kind: "toggle", key: "vcs.git.warnCrlf", label: "Warn if CRLF line separators are about to be committed" },
-          {
-            kind: "toggle",
-            key: "vcs.git.warnDetachedHead",
-            label: "Warn when committing in detached HEAD or during rebase",
-          },
-          {
-            kind: "toggle",
-            key: "vcs.git.signOff",
-            label: "Sign-off commit",
-            hint: "Adds a Signed-off-by trailer by default; it can still be switched per commit in Commit Options.",
-          },
-          {
-            kind: "custom",
-            label: "Warn when committing files larger than",
-            keywords: ["MB"],
-            component: LargeFilesRow,
-          },
-          {
-            kind: "toggle",
-            key: "vcs.git.warnBadFileNames",
-            label: "Warn when committing files with names that might cause issues on other systems",
-          },
-        ],
-      },
-      {
-        title: "Push",
-        options: [
-          {
-            kind: "toggle",
-            key: "vcs.git.autoUpdateOnPushRejected",
-            label: "Auto-update if push of the current branch was rejected",
-          },
-          {
-            kind: "custom",
-            label: "Show Push dialog for Commit and Push",
-            keywords: ["Show Push dialog only when committing to protected branches"],
-            component: PushDialogRows,
-          },
-          { kind: "custom", label: "Protected branches", keywords: ["force push"], component: ProtectedBranchesRow },
-        ],
-      },
-      {
-        title: "Update",
-        options: [
-          {
-            kind: "custom",
-            label: "Update method",
-            keywords: ["Merge", "Rebase", "pull"],
-            component: () => (
-              <RadioRow
-                k="vcs.git.updateMethod"
-                label="Update method"
-                choices={[
-                  { value: "merge", label: "Merge" },
-                  { value: "rebase", label: "Rebase" },
-                ]}
-              />
-            ),
-          },
-          {
-            kind: "custom",
-            label: "Explicitly check for incoming commits on remotes",
-            keywords: ["Auto", "Always", "Never", "fetch"],
-            component: () => (
-              <SettingSelect
-                k="vcs.git.incomingCheck"
-                label="Explicitly check for incoming commits on remotes"
-                options={INCOMING}
-                hint="Fetches remotes in the background so incoming commits show in the Branches popup. Auto stops after an authentication failure."
-              />
-            ),
-          },
-        ],
-      },
-      {
-        title: "Passwords",
-        options: [
-          {
-            kind: "custom",
-            label: "Passwords",
-            keywords: ["credentials", "remember", "forget", "https"],
-            component: GitCredentialsRow,
-          },
-        ],
-      },
-      {
-        title: "Stash",
-        options: [
-          { kind: "toggle", key: "vcs.git.combineStashAndShelf", label: "Combine stashes and shelves in one tab" },
-        ],
-      },
-    ],
-  },
-  {
-    id: "vcs.shelf",
-    title: "Shelf",
-    order: 7,
-    projectScope: true,
-    keywords: ["shelve", "unshelve"],
-    sections: [
-      {
-        options: [
-          {
-            kind: "toggle",
-            key: "vcs.shelf.removeApplied",
-            label: "Remove successfully applied files from the shelf",
-          },
-        ],
-      },
-    ],
-  },
-  {
-    id: "vcs.issueNavigation",
-    title: "Issue Navigation",
-    order: 5,
-    projectScope: true,
-    keywords: ["issue", "tracker", "jira", "youtrack", "link"],
-    sections: [
-      {
-        options: [
-          { kind: "custom", label: "Issue ID", keywords: ["Issue Link", "regex"], component: IssueTable },
-          {
-            kind: "custom",
-            label: "Add JIRA Pattern",
-            keywords: ["Add YouTrack Pattern", "GitHub"],
-            component: IssuePresets,
-          },
-        ],
-      },
-    ],
+    component: () => <SectionedPage pageId="vcs.git" />,
+    dynamicLabels: () => sectionTexts("vcs.git"),
   },
 ];

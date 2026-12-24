@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { usePluginsDialog } from '../../../ide/features/plugins/pluginsDialogStore'
 import { buildPageTree, flatten } from '../../../ide/features/settings/model/pages'
-import { hasSimpleView } from '../../../ide/features/settings/model/simpleView'
+import { hasIdeSettings } from '../../../ide/features/settings/model/ideSettings'
 import { registerSettingsPage, useSettingsPages } from '../../../ide/workbench/contributions'
 import { activateOmniTermSettings } from '../activateOmniTermSettings'
 import { OMNITERM_SETTINGS_PAGES as IDS } from '../settingsPageIds'
@@ -39,14 +39,14 @@ describe('activateOmniTermSettings', () => {
     // Both plugin systems keep their Settings page; the page OmniTerm replaces is dropped.
     expect(ids()).toContain('plugins.extensions')
     expect(ids()).not.toContain('tools.terminal')
-    // A switched-off language keeps its page registered, out of the tree, and the tree has a simple view.
+    // A switched-off language keeps its page registered, out of the tree, and the tree can leave the IDE groups out.
     expect(ids()).toContain('languages.java')
     const tree = flatten(buildPageTree(useSettingsPages.getState().pages.values())).map((n) => n.key)
     expect(tree).not.toContain('languages.java')
     expect(tree).toContain(IDS.terminal)
-    expect(hasSimpleView()).toBe(true)
+    expect(hasIdeSettings()).toBe(true)
     stop()
-    expect(hasSimpleView()).toBe(false)
+    expect(hasIdeSettings()).toBe(false)
     extensions()
     java()
     expect(ids()).toEqual([])

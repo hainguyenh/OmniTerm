@@ -31,13 +31,9 @@ export const GROUP_ICONS: Record<string, IconName> = {
   Run: "toolwindow-run",
   Updates: "download",
   // Pages that stand at the top level while the page they belong under is not there.
-  Log: "history",
-  "Git Utilities": "commit",
-  GitHub: "github",
   "Backup & Restore": "export",
   "OmniTerm Shortcuts": "keyboard",
   "Editor Shortcuts": "edit",
-  "Web Access": "remote-desktop",
   Artwork: "image",
 };
 
