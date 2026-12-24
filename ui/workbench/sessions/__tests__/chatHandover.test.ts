@@ -22,7 +22,7 @@ vi.mock('../../../utils/agentSessionStorage', () => ({
 }))
 
 const agents = vi.hoisted(() => ({
-  tasks: new Map<string, { id: string; status: string }>(),
+  tasks: new Map<string, { id: string; status: string; working?: boolean }>(),
   importSessionTask: vi.fn(),
   openTaskTab: vi.fn(),
   closeTaskTab: vi.fn(async () => true),
@@ -260,6 +260,12 @@ describe('switchToTerminal', () => {
     expect(await switchToTerminal('tab1')).toEqual({ ok: false, reason: 'busy' })
     expect(agents.archiveTask).not.toHaveBeenCalled()
     expect(localInput).not.toHaveBeenCalled()
+  })
+
+  it('refuses while the chat waits for its subagents or commands, which leaving would stop', async () => {
+    agents.tasks.set('task1', { id: 'task1', status: 'ready', working: true })
+    expect(await switchToTerminal('tab1')).toEqual({ ok: false, reason: 'busy' })
+    expect(agents.archiveTask).not.toHaveBeenCalled()
   })
 
   it('reports no session for a pane that never showed a chat', async () => {

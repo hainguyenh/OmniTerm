@@ -56,11 +56,14 @@ function setTask(overrides: Partial<AgentTask> = {}, entries: AgentEntry[] = con
 
 const rewindButton = () => screen.queryByRole("button", { name: "Rewind" });
 const open = () => fireEvent.click(rewindButton()!);
-const items = () => within(screen.getByRole("menu", { name: "Rewind" })).getAllByRole("menuitem");
+const items = () => within(screen.getByRole("listbox", { name: "Rewind" })).getAllByRole("option");
+const search = () => screen.getByRole("combobox", { name: "Search messages" });
+/** A row's message, without its time and line counts. */
+const texts = () => items().map((item) => item.querySelector("[data-message-text]")!.textContent);
 const pick = async (name: string) => {
   open();
   await act(async () => {
-    fireEvent.click(screen.getByRole("menuitem", { name }));
+    fireEvent.click(screen.getByRole("option", { name }));
   });
 };
 
@@ -77,15 +80,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("lists the user's turn messages newest first, one line each, beside New Session", () => {
+it("lists the user's turn messages newest first, beside New Session", () => {
   setTask();
   render(<SessionEditor input={input} />);
   const header = screen.getByRole("group", { name: "Session controls" });
   const newSession = within(header).getByRole("button", { name: "New Session" });
   expect(newSession.nextElementSibling).toBe(rewindButton());
-  expect(screen.queryByRole("menu")).toBeNull();
+  expect(screen.queryByRole("listbox")).toBeNull();
   open();
-  expect(items().map((item) => item.textContent)).toEqual([
+  expect(texts()).toEqual([
     "third request",
     "second request with more lines",
     "first request",
@@ -96,14 +99,14 @@ it("names a message without text by its attachments", () => {
   setTask({}, [user("", { images: [image], attachments: ["shot.png"] })]);
   render(<SessionEditor input={input} />);
   open();
-  expect(items().map((item) => item.textContent)).toEqual(["shot.png"]);
+  expect(texts()).toEqual(["shot.png"]);
 });
 
 it("shortens the preview of a long message", () => {
   setTask({}, [user("x".repeat(500))]);
   render(<SessionEditor input={input} />);
   open();
-  expect(items()[0]!.textContent).toBe(`${"x".repeat(200)}…`);
+  expect(texts()).toEqual([`${"x".repeat(200)}…`]);
 });
 
 it("confirms, then retracts from the picked message's turn with its text and images", async () => {
@@ -112,7 +115,7 @@ it("confirms, then retracts from the picked message's turn with its text and ima
   await pick("second request with more lines");
   expect(askRewind).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: task.id }), 1);
   expect(retractFrom).toHaveBeenCalledExactlyOnceWith(task.id, 1, "second request\n\n  with more lines", [image], null);
-  expect(screen.queryByRole("menu")).toBeNull();
+  expect(screen.queryByRole("listbox")).toBeNull();
 });
 
 it("passes on the files chosen in the dialog", async () => {
@@ -157,9 +160,9 @@ it("closes the list when the task is paused, and keeps it closed afterwards", ()
   render(<SessionEditor input={input} />);
   open();
   setTask({ paused: true });
-  expect(screen.queryByRole("menu")).toBeNull();
+  expect(screen.queryByRole("listbox")).toBeNull();
   setTask();
-  expect(screen.queryByRole("menu")).toBeNull();
+  expect(screen.queryByRole("listbox")).toBeNull();
 });
 
 it("does not retract when the task is paused while the confirmation is open", async () => {
@@ -177,18 +180,18 @@ it("works from the keyboard and gives focus back on Escape", async () => {
   setTask();
   render(<SessionEditor input={input} />);
   const button = rewindButton()!;
-  expect(button).toHaveAttribute("aria-haspopup", "menu");
+  expect(button).toHaveAttribute("aria-haspopup", "dialog");
   expect(button).toHaveAttribute("aria-expanded", "false");
   button.focus();
   open();
   expect(button).toHaveAttribute("aria-expanded", "true");
-  expect(items()[0]).toHaveFocus();
+  expect(search()).toHaveFocus();
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
-  expect(screen.queryByRole("menu")).toBeNull();
+  expect(screen.queryByRole("listbox")).toBeNull();
   expect(button).toHaveFocus();
   open();
   fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
-  expect(items()[1]).toHaveFocus();
+  expect(items()[1]).toHaveAttribute("aria-selected", "true");
   await act(async () => {
     fireEvent.keyDown(document.activeElement!, { key: "Enter" });
   });

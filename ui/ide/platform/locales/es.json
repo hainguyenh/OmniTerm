@@ -184,6 +184,7 @@
   "menu.git": "Git",
   "menu.help": "Ayuda",
   "menu.mainMenu": "Menú principal",
+  "notifications.agentHome": "Inicio",
   "window.caption.minimize": "Minimizar",
   "window.caption.maximize": "Maximizar",
   "window.caption.restore": "Restaurar",

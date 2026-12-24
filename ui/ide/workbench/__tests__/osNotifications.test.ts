@@ -112,6 +112,15 @@ it("never puts an agent's task title or error in a system notification", async (
   expect(items()[0]).toMatchObject({ title: "private task title" });
 });
 
+it("sends a finished agent's notice as written: agent, profile and folder name", async () => {
+  notify({
+    level: "info", title: "Claude Code claude-work - web-app", body: "Your agent is ready.",
+    key: "agent:a", group: "tools", verbatim: true,
+  });
+  await settled();
+  expect(send.mock.calls).toEqual([["Claude Code claude-work - web-app", "Your agent is ready."]]);
+});
+
 it("sends translated plain text, the given text of a plugin as written, and no element bodies", () => {
   const release = registerMessages("en", {});
   useI18n.setState({ texts: { "Build finished": "Bygget", "All good": "Alt bra" } });

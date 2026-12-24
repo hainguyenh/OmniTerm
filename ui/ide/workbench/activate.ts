@@ -22,6 +22,7 @@ import {
   NOTIFICATIONS_TOOL_WINDOW,
   NotificationsHeaderActions,
   NotificationsToolWindow,
+  notificationsStripeMenu,
   useUnreadNotifications,
 } from "./Notifications";
 import { loadPlatformInfo } from "@/platform/platformInfo";
@@ -93,6 +94,7 @@ export function activateWorkbench(): () => void {
       component: NotificationsToolWindow,
       headerActions: NotificationsHeaderActions,
       useBadge: useUnreadNotifications,
+      stripeMenu: notificationsStripeMenu,
     }),
   ];
   return () => disposers.reverse().forEach((d) => d());

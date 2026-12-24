@@ -7,7 +7,16 @@ import { Icon, IconButton, SearchField, Spinner, T, Tabs, Toggle, tooltipAttrs }
 import { age, providerIcon } from "./model";
 import { isBoundProfile, matchesNamedProfile, verifiedDefaultProfile } from "./profileIdentity";
 import { confirm } from "@/workbench/messages";
-import { deleteProfileSession, deleteTask, importProfileSession, openTask, useAgents } from "./store";
+import { renameUnkept } from "./renameChat";
+import {
+  deleteProfileSession,
+  deleteTask,
+  importProfileSession,
+  importProfileSessionTask,
+  openTask,
+  useAgents,
+} from "./store";
+import { webSupports } from "../../../web/webMode";
 import { useProfileSessions } from "./useProfileSessions";
 import styles from "./SessionHistory.module.css";
 
@@ -113,6 +122,18 @@ export function SessionHistory({ root, members, profileBindingKey }: {
       setImportError(failure instanceof Error ? failure.message : tx("Could not open this session."));
     } finally {
       setImporting(null);
+    }
+  }
+
+  async function renameTerminalSession(session: ExternalSession) {
+    setImportError(null);
+    try {
+      const kept = await renameUnkept(session.title, () =>
+        importProfileSessionTask(session.provider, session.sessionId, profile, binding),
+      );
+      if (kept) terminal.drop(session.sessionId);
+    } catch (failure) {
+      setImportError(failure instanceof Error ? failure.message : tx("Could not open this session."));
     }
   }
 
@@ -250,6 +271,11 @@ export function SessionHistory({ root, members, profileBindingKey }: {
                   {lastUsed ? age(lastUsed) : "—"}
                 </span>
               </button>
+              {webSupports("agent_rename") && (
+                <IconButton icon="edit" size="small" className={styles.remove} disabled={importing !== null}
+                  title={tx`Rename “${session.title || tx("Untitled session")}”…`}
+                  onClick={() => void renameTerminalSession(session)} />
+              )}
               <IconButton icon="trash" size="small" className={styles.remove} disabled={importing !== null}
                 title={tx`Delete “${session.title || tx("Untitled session")}”…`}
                 onClick={() => void removeSession(session)} />
@@ -265,6 +291,11 @@ export function SessionHistory({ root, members, profileBindingKey }: {
                     {lastUsed ? age(lastUsed) : "—"}
                   </span>
                 </button>
+                {webSupports("agent_rename") && (
+                  <IconButton icon="edit" size="small" className={styles.remove}
+                    title={tx`Rename “${task.title || tx("Untitled session")}”…`}
+                    onClick={() => void executeAction("agents.renameTask", task.id)} />
+                )}
                 <IconButton icon="trash" size="small" className={styles.remove}
                   title={tx`Delete “${task.title || tx("Untitled session")}”…`}
                   onClick={() => void executeAction("agents.deleteTasks", [task.id])} />

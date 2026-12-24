@@ -19,6 +19,7 @@ mod model;
 mod native;
 mod profile_sessions;
 mod provider;
+mod queue;
 pub mod registry;
 mod skills;
 mod timeline;
@@ -54,6 +55,9 @@ const REPLAY_GRACE: Duration = Duration::from_millis(300);
 /// Notifications are delivered on their own thread: the last `session/update`s of a turn
 /// can trail its `session/prompt` response by this much.
 const TURN_GRACE: Duration = Duration::from_millis(100);
+/// How long after the last pending work of a completed turn the agent may take to answer it,
+/// before the turn is announced as finished.
+const FINISH_GRACE: Duration = Duration::from_secs(3);
 
 /// Bound attachment preparation and the receipt separately: before the write a
 /// timeout is a refusal; afterwards replaying may duplicate a delivered prompt.
@@ -77,6 +81,8 @@ const SESSION_STATE: [&str; 5] =
 pub(crate) const RETRY_UPDATE: &str = "omniterm_retry";
 /// A native agent's own update: the usage limits of its account (see [`AgentLimit`]).
 pub(crate) const LIMITS_UPDATE: &str = "omniterm_limits";
+/// A native agent's own update: its account's credits and reset credits left.
+pub(crate) const ACCOUNT_UPDATE: &str = "omniterm_account";
 /// A native agent's own update: the background tasks its session runs
 /// (see [`TaskState::background_tasks`]).
 pub(crate) const BACKGROUND_TASKS_UPDATE: &str = "omniterm_background_tasks";
@@ -428,6 +434,46 @@ struct TaskState {
     env: BTreeMap<String, String>,
     /// See `TaskFile::adopt_history`.
     adopt_history: bool,
+    /// A turn completed while work was still pending: its "finished" event is owed until
+    /// nothing is (see `Task::refresh_working`).
+    finish_due: bool,
+    /// The account's last reading, for a window or browser that connects after it.
+    quota: QuotaReading,
+}
+
+/// What the agent last reported of its account. Live only.
+#[derive(Default)]
+struct QuotaReading {
+    provider: String,
+    limits: Vec<AgentLimit>,
+    /// When `limits` were reported; `None`: never.
+    reported_ms: Option<f64>,
+    credits: Option<AgentCredits>,
+    reset_credits: Option<u32>,
+}
+
+impl QuotaReading {
+    /// The events that tell a new subscriber the same.
+    fn replay(&self, task: &str) -> Vec<AgentEvent> {
+        let mut events = Vec::new();
+        if self.credits.is_some() || self.reset_credits.is_some() {
+            events.push(AgentEvent::Account {
+                task: task.to_owned(),
+                credits: self.credits.clone(),
+                reset_credits: self.reset_credits,
+            });
+        }
+        if let Some(reported_ms) = self.reported_ms {
+            events.push(AgentEvent::Limits {
+                task: task.to_owned(),
+                provider: self.provider.clone(),
+                limits: self.limits.clone(),
+                credits: None,
+                reported_ms,
+            });
+        }
+        events
+    }
 }
 
 impl TaskState {
@@ -438,6 +484,23 @@ impl TaskState {
     /// A turn or the agent's own work is going on.
     fn working(&self) -> bool {
         self.busy || self.unprompted
+    }
+
+    /// Sub-agents and background commands that still have to report. What the agent calls
+    /// ambient (live-update watchers and other housekeeping) is not activity.
+    fn has_pending_work(&self) -> bool {
+        self.background_tasks.iter().any(|t| t.get("ambient").and_then(Value::as_bool) != Some(true))
+            || self.conversation.has_running_subagents()
+    }
+
+    /// The one rule for "this chat is working", which every surface reads. Waiting for the
+    /// user's answer, and a chat the user suspended, are not working.
+    fn is_working(&self) -> bool {
+        !matches!(self.task.status, AgentStatus::Archived | AgentStatus::NeedsInput)
+            && !self.manually_paused()
+            && (self.working()
+                || matches!(self.task.status, AgentStatus::Starting | AgentStatus::Running)
+                || self.has_pending_work())
     }
 
     /// The status of a task with no turn of ours to wait for.
@@ -588,6 +651,7 @@ impl AgentManager {
                     }
                     f.task.retry = None;
                     f.task.background.clear();
+                    f.task.working = false;
                     let task = Task::restore(f, shared.clone());
                     task.state.lock().conversation.settle(now_ms());
                     tasks.insert(task.id.clone(), task);
@@ -599,29 +663,33 @@ impl AgentManager {
     }
 
     /// Routes events to `sink` as well as to the other subscribers, replacing only an earlier
-    /// sink of the same `subscriber` (a reload); returns every task. `sink` must not block.
+    /// sink of the same `subscriber` (a reload); returns every task, and sends `sink` the last
+    /// quota reading of each. `sink` must not block.
     pub fn subscribe(&self, subscriber: &str, sink: AgentSink) -> Vec<AgentTask> {
         {
             let mut sinks = self.shared.sinks.write();
             match sinks.iter_mut().find(|(name, _)| name == subscriber) {
-                Some(entry) => entry.1 = sink,
-                None => sinks.push((subscriber.to_owned(), sink)),
+                Some(entry) => entry.1 = sink.clone(),
+                None => sinks.push((subscriber.to_owned(), sink.clone())),
             }
         }
-        let mut tasks: Vec<AgentTask> = self.tasks.read().values().map(|t| t.state.lock().task.clone()).collect();
+        let mut readings = Vec::new();
+        let mut tasks: Vec<AgentTask> = Vec::new();
+        for task in self.tasks.read().values() {
+            let s = task.state.lock();
+            readings.extend(s.quota.replay(&task.id));
+            tasks.push(s.task.clone());
+        }
+        for event in readings {
+            sink(event);
+        }
         tasks.sort_by(|a, b| b.updated_ms.total_cmp(&a.updated_ms));
         tasks
     }
 
-    /// Tasks whose agent is at work: in a turn (also one waiting for a permission answer) or with
-    /// something running in the background.
+    /// Tasks whose agent is at work (see `TaskState::is_working`).
     pub fn working_count(&self) -> usize {
-        let working = |task: &Arc<Task>| {
-            let s = task.state.lock();
-            matches!(s.task.status, AgentStatus::Starting | AgentStatus::Running | AgentStatus::NeedsInput)
-                || !s.background_tasks.is_empty()
-        };
-        self.tasks.read().values().filter(|task| working(task)).count()
+        self.tasks.read().values().filter(|task| task.state.lock().is_working()).count()
     }
 
     /// Stops sending events to `subscriber`; the other subscribers keep theirs.
@@ -971,6 +1039,7 @@ impl AgentManager {
             project_root: Some(IpcPath(root)),
             id,
             title: found.title,
+            original_title: None,
             provider: spec.id.clone(),
             profile_id: None,
             profile_binding_key: None,
@@ -997,6 +1066,7 @@ impl AgentManager {
             retry: None,
             background: Box::default(),
             suggestion: None,
+            working: false,
         };
         let file = TaskFile {
             task: task.clone(),
@@ -1130,6 +1200,7 @@ impl AgentManager {
             project_root,
             id,
             title,
+            original_title: None,
             provider: spec.id.clone(),
             profile_id,
             profile_binding_key,
@@ -1156,6 +1227,7 @@ impl AgentManager {
             retry: None,
             background: Box::default(),
             suggestion: None,
+            working: false,
         };
         let file = TaskFile {
             task: task.clone(),
@@ -1528,6 +1600,7 @@ impl AgentManager {
                 retry: None,
                 background: Box::default(),
                 suggestion: None,
+                working: false,
                 session_mcp_servers: Some(mcp::session_server_names(&mcp_servers)),
                 ..s.task.clone()
             };
@@ -1938,21 +2011,33 @@ impl AgentManager {
         Ok(())
     }
 
-    /// Renames the task; the agent's own later title updates keep the user's choice.
+    /// Renames the task; the agent's own later title updates keep the user's choice. An empty
+    /// name gives the task its own title back.
     pub fn rename(&self, id: &str, title: &str) -> IdeResult<()> {
-        let title = title.trim();
-        if title.is_empty() {
-            return Err(IdeError::invalid("the title is empty"));
-        }
-        let title: String = title.chars().take(200).collect();
+        let title: String = title.trim().chars().take(200).collect();
         let task = self.task(id)?;
         {
-            let mut s = task.state.lock();
-            if s.task.title == title && s.title_renamed {
-                return Ok(());
+            let mut guard = task.state.lock();
+            let s = &mut *guard;
+            if title.is_empty() {
+                if !s.title_renamed {
+                    return Ok(());
+                }
+                let own = s.task.original_title.take().or_else(|| first_message_title(&s.conversation.main.entries));
+                if let Some(own) = own {
+                    s.task.title = own;
+                }
+                s.title_renamed = false;
+            } else {
+                if s.task.title == title && s.title_renamed {
+                    return Ok(());
+                }
+                if s.task.original_title.is_none() {
+                    s.task.original_title = Some(s.task.title.clone());
+                }
+                s.task.title = title;
+                s.title_renamed = true;
             }
-            s.task.title = title;
-            s.title_renamed = true;
             s.task.updated_ms = now_ms();
         }
         task.persist();
@@ -2097,6 +2182,8 @@ impl Task {
                 background_tasks: Vec::new(),
                 env: file.env,
                 adopt_history: file.adopt_history,
+                finish_due: false,
+                quota: QuotaReading::default(),
             }),
             live: Mutex::new(None),
             processes: SessionProcesses::default(),
@@ -2131,8 +2218,51 @@ impl Task {
     }
 
     fn emit_task(&self) {
-        let task = self.state.lock().task.clone();
+        let task = {
+            let mut s = self.state.lock();
+            s.task.working = s.is_working();
+            s.task.clone()
+        };
         self.shared.emit(AgentEvent::Task { task: Box::new(task) });
+    }
+
+    /// Reports work that started or ended without a status change (a sub-agent, a background
+    /// command), and sends the "finished" event a turn left owing once nothing is pending.
+    fn refresh_working(self: &Arc<Self>) {
+        let (changed, due) = {
+            let s = self.state.lock();
+            let working = s.is_working();
+            (working != s.task.working, s.finish_due && !working)
+        };
+        if changed {
+            self.emit_task();
+        }
+        if !due {
+            return;
+        }
+        let task = self.clone();
+        self.shared.runtime.spawn(async move {
+            // The agent may answer what just finished: give that a moment to start.
+            tokio::time::sleep(FINISH_GRACE).await;
+            {
+                let mut s = task.state.lock();
+                if !s.finish_due || s.is_working() || s.task.status != AgentStatus::Ready {
+                    return;
+                }
+                s.finish_due = false;
+            }
+            task.shared.emit(AgentEvent::TurnCompleted { task: task.id.clone() });
+        });
+    }
+
+    /// The agent's process is gone: whatever it still ran is over.
+    fn settle_gone(self: &Arc<Self>) {
+        self.clear_shown_background();
+        let changed = self.state.lock().conversation.settle(now_ms());
+        if !changed.is_empty() {
+            self.mark_dirty(changed);
+            self.persist();
+        }
     }
 
     /// Shows (or clears) the agent's pending retry; emitted only when it changes.
@@ -2191,6 +2321,7 @@ impl Task {
     fn clear_shown_background(&self) {
         let mut s = self.state.lock();
         let cleared = !std::mem::take(&mut s.task.background).is_empty();
+        s.background_tasks.clear();
         let before = s.task.config.len();
         s.task.config.retain(|o| o.category.as_deref() != Some(native::claude::ULTRACODE));
         let changed = before != s.task.config.len();
@@ -2270,21 +2401,19 @@ impl Task {
         }
     }
 
-    /// The process of connection `generation` is gone: so is the work it did on its own.
+    /// The process of connection `generation` is gone: so are its sub-agents, its background
+    /// commands and the work it did on its own.
     fn settle_disconnected(self: &Arc<Self>, generation: &Arc<Connection>) {
         {
             let live = self.live.lock();
-            if !live.as_ref().is_some_and(|l| Arc::ptr_eq(generation, &l.generation) && l.peer.is_closed())
-                || !self.state.lock().unprompted
-            {
+            if !live.as_ref().is_some_and(|l| Arc::ptr_eq(generation, &l.generation) && l.peer.is_closed()) {
                 return;
             }
         }
         // A turn that runs ends through its own failure.
         if !self.state.lock().busy {
             self.cancel_permissions();
-            let changed = self.state.lock().conversation.settle(now_ms());
-            self.mark_dirty(changed);
+            self.settle_gone();
         }
         self.set_unprompted(false);
     }
@@ -2304,7 +2433,7 @@ impl Task {
         let bytes = {
             let s = self.state.lock();
             serde_json::to_vec(&TaskFile {
-                task: AgentTask { suggestion: None, ..s.task.clone() },
+                task: AgentTask { suggestion: None, working: false, ..s.task.clone() },
                 session_id: s.session_id.clone(),
                 entries: s.conversation.main.entries.clone(),
                 wanted: s.wanted.clone(),
@@ -2357,6 +2486,8 @@ impl Task {
 
     fn mark_dirty(self: &Arc<Self>, indices: impl IntoIterator<Item = (Session, usize)>) {
         self.dirty.lock().extend(indices);
+        // A subagent's card may have started or ended.
+        self.refresh_working();
         if !self.flush_scheduled.swap(true, Ordering::AcqRel) {
             let task = self.clone();
             self.shared.runtime.spawn(async move {
@@ -2398,6 +2529,8 @@ impl Task {
             // A hold can arrive after a prompt was dequeued but before its future is polled.
             {
                 let mut s = self.state.lock();
+                // This turn's own end says when the agent is finished.
+                s.finish_due = false;
                 if s.task.paused {
                     s.task.queue.insert(
                         0,
@@ -2463,7 +2596,16 @@ impl Task {
                     }
                     self.publish_status();
                     if !cancelled && stop == "end_turn" {
-                        self.shared.emit(AgentEvent::TurnCompleted { task: self.id.clone() });
+                        let pending = {
+                            let mut s = self.state.lock();
+                            s.finish_due = s.has_pending_work();
+                            s.finish_due
+                        };
+                        if pending {
+                            self.refresh_working();
+                        } else {
+                            self.shared.emit(AgentEvent::TurnCompleted { task: self.id.clone() });
+                        }
                     }
                     return self.release_when_idle();
                 }
@@ -2495,7 +2637,10 @@ impl Task {
             // Stopping now would orphan what the agent still runs in the background: its
             // result would never reach the conversation. Wait for the last task; when it
             // is done, its report voids this schedule and starts the delay over.
-            let waiting = !task.state.lock().background_tasks.is_empty();
+            let waiting = {
+                let s = task.state.lock();
+                !s.background_tasks.is_empty() || s.conversation.has_running_subagents()
+            };
             if waiting && task.live.lock().as_ref().is_some_and(|l| l.resumable && !l.peer.is_closed()) {
                 tracing::debug!("agent task {}: idle, waiting for its background tasks", task.id);
                 task.release_when_idle();
@@ -2514,7 +2659,7 @@ impl Task {
             if let Some(live) = live {
                 tracing::debug!("agent task {}: idle, stopping the agent until the next message", task.id);
                 live.peer.kill();
-                task.clear_shown_background();
+                task.settle_gone();
             }
         });
     }
@@ -2524,8 +2669,7 @@ impl Task {
         self.cancel_permissions();
         let gone = self.live.lock().as_ref().is_none_or(|l| l.peer.is_closed());
         if gone {
-            let changed = self.state.lock().conversation.settle(now_ms());
-            self.mark_dirty(changed);
+            self.settle_gone();
         }
         self.push_entry(AgentEntry::Error { message: failure.message.clone() });
         if let Some(resets) = failure.limit {
@@ -2543,7 +2687,7 @@ impl Task {
             live.peer.kill();
         }
         self.state.lock().unprompted = false;
-        self.clear_shown_background();
+        self.settle_gone();
         self.set_status(AgentStatus::Failed, Some(failure.message));
     }
 
@@ -3122,9 +3266,22 @@ impl Task {
             }
             return;
         }
+        if kind == ACCOUNT_UPDATE {
+            // Not part of the history: a reading taken while a session replays still holds.
+            let credits = config::credits_of(update);
+            let reset_credits = update.get("resetCredits").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
+            {
+                let quota = &mut self.state.lock().quota;
+                quota.credits = credits.clone().or(quota.credits.take());
+                quota.reset_credits = reset_credits.or(quota.reset_credits);
+            }
+            self.shared.emit(AgentEvent::Account { task: self.id.clone(), credits, reset_credits });
+            return;
+        }
         if kind == LIMITS_UPDATE {
             if !self.replaying.load(Ordering::Acquire) {
                 let limits = config::limits_of(update);
+                let credits = config::credits_of(update);
                 let now = now_ms();
 
                 let (provider, changed) = {
@@ -3152,13 +3309,26 @@ impl Task {
                         s.task.resets_ms = reset;
                         s.task.quota_blocked = blocked;
                     }
-                    (s.task.provider.clone(), changed)
+                    let provider = s.task.provider.clone();
+                    s.quota.provider.clone_from(&provider);
+                    s.quota.limits.clone_from(&limits);
+                    s.quota.reported_ms = Some(now);
+                    if credits.is_some() {
+                        s.quota.credits.clone_from(&credits);
+                    }
+                    (provider, changed)
                 };
                 if changed {
                     self.persist();
                     self.emit_task();
                 }
-                self.shared.emit(AgentEvent::Limits { task: self.id.clone(), provider, limits });
+                self.shared.emit(AgentEvent::Limits {
+                    task: self.id.clone(),
+                    provider,
+                    limits,
+                    credits,
+                    reported_ms: now,
+                });
             }
             return;
         }
@@ -3169,6 +3339,7 @@ impl Task {
                 if self.set_background_tasks(tasks) {
                     self.release_when_idle();
                 }
+                self.refresh_working();
             }
             return;
         }
@@ -3185,8 +3356,19 @@ impl Task {
             if let Some(title) = title {
                 // Check and write under one lock: a rename landing between them would be lost.
                 let mut s = self.state.lock();
-                if !s.title_renamed && s.task.title != title {
-                    s.task.title = title.to_owned();
+                let changed = match &s.task.original_title {
+                    // Kept for when the user's name is taken away again.
+                    Some(own) if own != title => {
+                        s.task.original_title = Some(title.to_owned());
+                        true
+                    }
+                    None if !s.title_renamed && s.task.title != title => {
+                        s.task.title = title.to_owned();
+                        true
+                    }
+                    _ => false,
+                };
+                if changed {
                     drop(s);
                     self.persist();
                     self.emit_task();
@@ -3416,8 +3598,13 @@ impl Task {
 
     fn cancel(&self) {
         // Also before the turn has started; nothing to stop when idle.
-        if self.state.lock().busy {
-            self.cancel_pending.store(true, Ordering::Release);
+        {
+            let mut s = self.state.lock();
+            if s.busy {
+                self.cancel_pending.store(true, Ordering::Release);
+            }
+            // What the user stopped is not announced as finished.
+            s.finish_due = false;
         }
         self.cancel_permissions();
         if let Some(live) = self.live.lock().clone() {
@@ -3426,12 +3613,12 @@ impl Task {
     }
 
     /// Stops the agent; returns its connection, to wait for its process to exit.
-    fn kill(&self) -> Option<acp::Conn> {
+    fn kill(self: &Arc<Self>) -> Option<acp::Conn> {
         self.cancel_permissions();
         let live = self.live.lock().take()?;
         live.peer.kill();
         self.state.lock().unprompted = false;
-        self.clear_shown_background();
+        self.settle_gone();
         Some(live.peer)
     }
 }
@@ -3677,6 +3864,7 @@ fn shown_background(tasks: &[Value], known: &[AgentBackgroundTask]) -> Vec<Agent
                 command: field("command"),
                 output: field("output"),
                 started_ms,
+                ambient: task.get("ambient").and_then(Value::as_bool) == Some(true),
             })
         })
         .collect()
@@ -3776,6 +3964,16 @@ fn title_of(prompt: &AgentPrompt) -> String {
         Some((cut, _)) => format!("{}…", &line[..cut]),
         None => line,
     }
+}
+
+/// The title the first message gave a task.
+fn first_message_title(entries: &[AgentEntry]) -> Option<String> {
+    entries.iter().find_map(|entry| match entry {
+        AgentEntry::User { text, files, .. } => {
+            Some(title_of(&AgentPrompt { text: text.clone(), files: files.clone(), ..AgentPrompt::default() }))
+        }
+        _ => None,
+    })
 }
 
 fn now_ms() -> f64 {

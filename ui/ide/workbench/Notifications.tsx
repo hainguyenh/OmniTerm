@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTxTemplate, VerbatimTextContext } from "@/platform/i18n";
 import { useProject } from "@/platform/project";
-import { EmptyState, IconButton, Toast, T } from "@/ui";
+import { EmptyState, IconButton, Toast, T, type MenuItem } from "@/ui";
 import {
   balloonTimeout,
   canSuppress,
@@ -179,6 +179,12 @@ export function NotificationsHeaderActions() {
       onClick={clearNotifications}
     />
   );
+}
+
+/** The Notifications stripe button's own context menu entry. */
+export function notificationsStripeMenu(): MenuItem[] {
+  const empty = !useNotifications.getState().items.some((n) => n.logged);
+  return [{ label: "Clear All Notifications", disabled: empty, run: clearNotifications }];
 }
 
 /** Unread count on the Notifications stripe button. */

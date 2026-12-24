@@ -2,6 +2,7 @@
 //! translated to and from ACP. A codex thread is an ACP session; a subagent's thread is
 //! a subagent session of the thread that spawned it.
 
+mod account;
 mod translate;
 
 #[cfg(test)]
@@ -11,6 +12,7 @@ use super::Shim;
 use crate::UNPROMPTED_UPDATE;
 use crate::acp::AUTH_REQUIRED;
 use crate::provider::ProviderSpec;
+use account::AccountReads;
 use ide_jsonrpc::{Handler, Peer, RpcError, codes};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
@@ -49,7 +51,8 @@ fn attach(
     client: Arc<dyn Handler>,
     connect_codex: impl FnOnce(Arc<dyn Handler>) -> std::io::Result<Peer>,
 ) -> std::io::Result<Peer> {
-    let shim = Arc::new(CodexShim {
+    let shim = Arc::new_cyclic(|me| CodexShim {
+        me: me.clone(),
         runtime: tokio::runtime::Handle::current(),
         codex: OnceLock::new(),
         client: OnceLock::new(),
@@ -79,6 +82,8 @@ fn attach(
 }
 
 struct CodexShim {
+    /// For work that outlives the request it came with.
+    me: Weak<CodexShim>,
     runtime: tokio::runtime::Handle,
     codex: OnceLock<Peer>,
     client: OnceLock<Peer>,
@@ -96,6 +101,7 @@ struct State {
     threads: HashMap<String, Thread>,
     /// The last `account/rateLimits/updated` snapshot.
     rate_limits: Option<Value>,
+    account: AccountReads,
     /// Codex exited.
     gone: bool,
 }
@@ -130,6 +136,8 @@ struct Thread {
     early_cancel: Option<Instant>,
     /// The latest agent message (a subagent's answer).
     answer: String,
+    /// A subagent's end has been reported, and it started no turn since.
+    ended: bool,
 }
 
 struct PendingPrompt {
@@ -419,6 +427,7 @@ impl CodexShim {
             return Err(error(codes::INTERNAL_ERROR, "codex started no thread"));
         }
         self.publish_skills(&id).await;
+        self.read_account();
         Ok(json!({ "sessionId": id, "configOptions": options }))
     }
 
@@ -438,6 +447,7 @@ impl CodexShim {
             self.emit(id, update);
         }
         self.publish_skills(id).await;
+        self.read_account();
         Ok(json!({ "configOptions": options }))
     }
 
@@ -457,6 +467,7 @@ impl CodexShim {
         let result = self.call("thread/fork", request).await?;
         let (id, options) = self.open_thread(&result, &models, settings);
         self.publish_skills(&id).await;
+        self.read_account();
         Ok(json!({ "sessionId": id, "configOptions": options }))
     }
 
@@ -602,6 +613,11 @@ impl CodexShim {
     fn cancel(&self, session: &str) {
         let mut state = self.state.lock();
         let Some(t) = state.threads.get_mut(session) else { return };
+        // A subagent with no turn to interrupt: its card must still let go.
+        if t.parent.is_some() && t.turn.is_none() {
+            drop(state);
+            return self.child_ended(session, "cancelled");
+        }
         match t.turn.clone() {
             Some(turn) => self.interrupt(session, &turn),
             None => match t.prompt.as_mut() {
@@ -665,6 +681,13 @@ impl CodexShim {
         }
     }
 
+    /// The sessions of their own, not subagents' threads.
+    fn own_sessions(&self) -> Vec<String> {
+        let state = self.state.lock();
+        let own = state.threads.iter().filter(|(_, t)| t.settings.is_some() && t.parent.is_none());
+        own.map(|(id, _)| id.clone()).collect()
+    }
+
     fn emit(&self, session: &str, update: Value) {
         if let Some(client) = self.client.get() {
             let _ = client.notify("session/update", json!({ "sessionId": session, "update": update }));
@@ -676,14 +699,7 @@ impl CodexShim {
         match method {
             "skills/changed" => {
                 let shim = self.clone();
-                let sessions: Vec<String> = self
-                    .state
-                    .lock()
-                    .threads
-                    .iter()
-                    .filter(|(_, t)| t.settings.is_some() && t.parent.is_none())
-                    .map(|(id, _)| id.clone())
-                    .collect();
+                let sessions = self.own_sessions();
                 self.runtime.spawn(async move {
                     for session in sessions {
                         shim.publish_skills(&session).await;
@@ -694,6 +710,9 @@ impl CodexShim {
                 if let Some(turn) = params.pointer("/turn/id").and_then(Value::as_str) {
                     self.turn_known(thread, turn, true);
                     self.own_turn(thread, turn);
+                }
+                if let Some(t) = self.state.lock().threads.get_mut(thread) {
+                    t.ended = false;
                 }
                 self.subagent_state(thread, json!({ "state": "running" }));
             }
@@ -750,6 +769,7 @@ impl CodexShim {
                         self.emit(&session, update.clone());
                     }
                 }
+                self.read_account();
             }
             _ => {}
         }
@@ -807,6 +827,15 @@ impl CodexShim {
 
     fn item(&self, thread: &str, item: &Value, done: bool) {
         let id = item.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let tool = item.get("tool").and_then(Value::as_str);
+        if matches!(tool, Some("sendInput" | "resumeAgent" | "sendMessage" | "followupTask")) {
+            for child in item.get("receiverThreadIds").and_then(Value::as_array).into_iter().flatten() {
+                self.adopt_child(thread, child.as_str().unwrap_or_default());
+            }
+        }
+        if done && matches!(tool, Some("wait" | "closeAgent")) {
+            self.settle_reported(item);
+        }
         match item.get("type").and_then(Value::as_str).unwrap_or_default() {
             "userMessage" | "hookPrompt" => {}
             ty @ ("agentMessage" | "plan" | "reasoning") => {
@@ -832,8 +861,12 @@ impl CodexShim {
             "subAgentActivity" => {
                 let child = item.get("agentThreadId").and_then(Value::as_str).unwrap_or_default();
                 let name = item.get("agentPath").and_then(Value::as_str).and_then(|p| p.rsplit('/').next());
-                if !done && item.get("kind").and_then(Value::as_str) == Some("started") {
-                    self.spawned(thread, child, name, None, &id);
+                match item.get("kind").and_then(Value::as_str) {
+                    Some("started") if !done => self.spawned(thread, child, name, None, &id),
+                    Some("interacted") => self.adopt_child(thread, child),
+                    Some("completed") => self.child_ended(child, "end_turn"),
+                    Some("interrupted") => self.child_ended(child, "cancelled"),
+                    _ => {}
                 }
             }
             "collabAgentToolCall" if item.get("tool").and_then(Value::as_str) == Some("spawnAgent") => {
@@ -902,6 +935,48 @@ impl CodexShim {
         }
     }
 
+    /// A subagent `parent` writes to or resumes may predate this process: without its
+    /// parent noted, what it does next would be dropped.
+    fn adopt_child(&self, parent: &str, child: &str) {
+        let mut state = self.state.lock();
+        let Some(cwd) = state.threads.get(parent).map(|t| t.cwd.clone()) else { return };
+        if child.is_empty() || child == parent {
+            return;
+        }
+        let t = state.threads.entry(child.to_owned()).or_default();
+        // A thread with settings of its own is a session, not a subagent.
+        if t.parent.is_none() && t.settings.is_none() {
+            t.parent = Some(parent.to_owned());
+            t.cwd = t.cwd.take().or(cwd);
+        }
+    }
+
+    /// Where `wait` and `closeAgent` say their subagents stand: a second source for an end
+    /// whose `turn/completed` never came.
+    fn settle_reported(&self, item: &Value) {
+        for (child, agent) in item.get("agentsStates").and_then(Value::as_object).into_iter().flatten() {
+            let stop = match agent.get("status").and_then(Value::as_str) {
+                Some("completed") => "end_turn",
+                Some("errored") => "error",
+                Some("interrupted" | "shutdown" | "notFound") => "cancelled",
+                _ => continue,
+            };
+            self.child_ended(child, stop);
+        }
+    }
+
+    /// Ends subagent `child` unless its end was reported already.
+    fn child_ended(&self, child: &str, stop: &str) {
+        {
+            let mut state = self.state.lock();
+            let Some(t) = state.threads.get_mut(child) else { return };
+            if t.parent.is_none() || std::mem::replace(&mut t.ended, true) {
+                return;
+            }
+        }
+        self.subagent_state(child, json!({ "state": "idle", "stopReason": stop }));
+    }
+
     /// A thread codex started on its own: a subagent when its parent is a session here.
     fn thread_started(&self, thread: &Value) {
         let (Some(id), Some(parent)) = (thread.get("id").and_then(Value::as_str), child_parent(thread)) else {
@@ -923,9 +998,11 @@ impl CodexShim {
     fn subagent_state(&self, thread: &str, state_of: Value) {
         let parent = self.state.lock().threads.get(thread).and_then(|t| t.parent.clone());
         if let Some(parent) = parent {
+            // A resumed thread was never announced here: its card learns it can be stopped.
             self.emit(
                 parent.as_str(),
-                json!({ "sessionUpdate": "subagent_update", "sessionId": thread, "state": state_of }),
+                json!({ "sessionUpdate": "subagent_update", "sessionId": thread, "state": state_of,
+                    "capabilities": { "cancel": {} } }),
             );
         }
     }
@@ -942,6 +1019,7 @@ impl CodexShim {
                 }
             }
             t.completed = Some(id.to_owned());
+            t.ended = true;
             t.items.clear();
             t.last_chunk = None;
             let error = t.error.take();

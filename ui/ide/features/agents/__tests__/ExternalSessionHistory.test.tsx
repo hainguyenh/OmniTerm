@@ -6,7 +6,10 @@ import { useProject } from "@/platform/project";
 import { groupByFolder } from "../externalGroups";
 import { ExternalSessionHistory } from "../ExternalSessionHistory";
 
-const { list, importSession, copyText, folders, settingsSet, pick } = vi.hoisted(() => ({
+const { list, importSession, copyText, folders, settingsSet, pick, importTask, renameTask, promptInput } = vi.hoisted(() => ({
+  importTask: vi.fn(),
+  renameTask: vi.fn(),
+  promptInput: vi.fn(),
   list: vi.fn(),
   importSession: vi.fn(),
   copyText: vi.fn(),
@@ -23,7 +26,8 @@ vi.mock("@/platform/ipc", async (original) => {
   };
 });
 vi.mock("@/platform/dialog", () => ({ open: pick }));
-vi.mock("../store", () => ({ importExternalSession: importSession }));
+vi.mock("../store", () => ({ importExternalSession: importSession, importSessionTask: importTask, renameTask }));
+vi.mock("@/workbench/inputDialogs", () => ({ promptInput }));
 vi.mock("@/ui", async (original) => ({
   ...(await original<typeof import("@/ui")>()),
   copyText,
@@ -146,4 +150,19 @@ it("flags a saved folder that no longer qualifies", async () => {
   render(<ExternalSessionHistory />);
   expect(await screen.findByText(/That folder does not exist\./)).toBeVisible();
   expect(screen.getByRole("button", { name: "Remove" })).toBeEnabled();
+});
+
+it("renames a session of another app by keeping it in OmniTerm; Antigravity can't be", async () => {
+  list.mockResolvedValue([session("codex", "cli", "Parser bug"), session("agy", "cli", "Gravity")]);
+  promptInput.mockResolvedValue("Parser work");
+  importTask.mockResolvedValue({ id: "t3" });
+  renameTask.mockResolvedValue(null);
+  render(<ExternalSessionHistory />);
+  expect(await screen.findByText("Gravity")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Rename “Gravity”…" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Rename “Parser bug”…" }));
+  await waitFor(() => expect(renameTask).toHaveBeenCalledWith("t3", "Parser work"));
+  expect(importTask).toHaveBeenCalledWith("codex", id, null);
+  expect(importSession).not.toHaveBeenCalled();
+  await waitFor(() => expect(screen.queryByText("Parser bug")).toBeNull());
 });

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 
 import type { AgentKind } from './usage/types'
 import type { AgentQuotaAPI } from './agentQuotaAPI'
@@ -18,6 +18,8 @@ import { QuotaProfilesDashboard } from './QuotaProfilesDashboard'
 import { QuotaQuickPopover } from './QuotaQuickPopover'
 import { FrozenProcessesDialog } from './FrozenProcessesDialog'
 import { whenIdle } from '../../utils/whenIdle'
+import { LIVE_CHATS, useWithChats } from './chatHost'
+import { chatTaskId, withChatSessions } from './chatSessions'
 
 export interface AgentQuotaRootProps {
   api: AgentQuotaAPI
@@ -44,7 +46,10 @@ const isMonitoredAgent = (agent: string): agent is AgentKind => agent === 'claud
  * Mounted once in the main window. Probes for the plugin, feeds the global configuration into the
  * quota store, runs the engine while the plugin is present, and renders the window-level surfaces.
  */
-export function AgentQuotaRoot({ api, appSettings, setAppSettings, sessionIds, busy, openSettings }: AgentQuotaRootProps) {
+export function AgentQuotaRoot({ api: terminals, appSettings, setAppSettings, sessionIds, busy, openSettings }: AgentQuotaRootProps) {
+  // Chats are agent sessions as well as the terminals `api` knows.
+  const api = useMemo(() => withChatSessions(terminals, LIVE_CHATS), [terminals])
+  const inputs = useWithChats(sessionIds, busy)
   const available = useQuota((state) => state.available)
   const quickOpen = useQuota((state) => state.quickOpen)
   const dashboardOpen = useProfileDashboard((state) => state.open)
@@ -107,7 +112,8 @@ export function AgentQuotaRoot({ api, appSettings, setAppSettings, sessionIds, b
       random: Math.random,
       setTimer: (run, ms) => setTimeout(run, ms),
       clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-      inlineProbe: (terminal) => probeUsageInline(terminal, LIVE_PROBE_IO),
+      // A chat has no prompt to type a usage command into.
+      inlineProbe: (terminal) => chatTaskId(terminal.sessionId) ? Promise.resolve(null) : probeUsageInline(terminal, LIVE_PROBE_IO),
       launchHold: { hold: (sessionId) => holdForLaunch(sessionId), release: (sessionId) => releaseLaunchHold(sessionId) },
       readScreen: readPaneScreen,
       visible: windowVisible,
@@ -158,8 +164,8 @@ export function AgentQuotaRoot({ api, appSettings, setAppSettings, sessionIds, b
   }, [available, api])
 
   useEffect(() => {
-    engineRef.current?.setInputs({ sessionIds, busy })
-  }, [sessionIds, busy, available])
+    engineRef.current?.setInputs(inputs)
+  }, [inputs, available])
 
   useEffect(() => {
     const toggle = () => {

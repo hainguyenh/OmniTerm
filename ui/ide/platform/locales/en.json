@@ -204,6 +204,7 @@
   "menu.git": "Git",
   "menu.help": "Help",
   "menu.mainMenu": "Main Menu",
+  "notifications.agentHome": "Home",
   "window.caption.minimize": "Minimize",
   "window.caption.maximize": "Maximize",
   "window.caption.restore": "Restore Down",

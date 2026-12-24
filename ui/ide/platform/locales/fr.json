@@ -183,6 +183,7 @@
   "menu.git": "Git",
   "menu.help": "Aide",
   "menu.mainMenu": "Menu principal",
+  "notifications.agentHome": "Dossier personnel",
   "window.caption.minimize": "Réduire",
   "window.caption.maximize": "Agrandir",
   "window.caption.restore": "Restaurer",

@@ -1,0 +1,75 @@
+.meter {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: 22px;
+  gap: 5px;
+  color: var(--fg-muted);
+  font-size: max(10px, var(--fs-small));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.arc {
+  stroke: var(--accent);
+}
+
+.arc[data-tone="orange"] {
+  stroke: var(--warning);
+}
+
+.arc[data-tone="red"] {
+  stroke: var(--danger);
+}
+
+.popup {
+  width: min(320px, calc(100vw - 16px));
+  overflow: auto;
+}
+
+.content {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.window {
+  display: grid;
+  gap: 4px;
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+
+.muted {
+  color: var(--fg-muted);
+}
+
+.bar {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--border);
+}
+
+.bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.bar > span[data-tone="orange"] {
+  background: var(--warning);
+}
+
+.bar > span[data-tone="red"] {
+  background: var(--danger);
+}

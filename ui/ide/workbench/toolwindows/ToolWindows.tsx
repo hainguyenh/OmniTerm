@@ -135,7 +135,10 @@ export function moveToMenu(tw: ToolWindowContribution): MenuItem {
 
 /** Stripe button context menu, as in IDEA: Hide (removes the button), Move to, Show Tool Window Names. */
 function stripeButtonMenu(tw: ToolWindowContribution, showNames: boolean): MenuItem[] {
+  const own = tw.stripeMenu?.() ?? [];
   return [
+    ...own,
+    ...(own.length ? [{ kind: "separator" } as const] : []),
     { label: "Hide", run: () => removeFromStripe(tw.id) },
     { kind: "separator" },
     moveToMenu(tw),

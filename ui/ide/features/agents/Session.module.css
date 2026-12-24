@@ -57,6 +57,9 @@
   color: var(--fg-subtle);
   font-size: var(--fs-small);
 }
+.chatName {
+  color: var(--fg);
+}
 .statusText {
   flex: 1 1 0;
   min-width: 0;
@@ -643,13 +646,6 @@
   margin-top: var(--space-2);
   color: var(--fg-secondary);
 }
-.thoughtText {
-  margin-top: 4px;
-  padding-left: 10px;
-  border-left: 2px solid var(--border-strong);
-  color: var(--fg-secondary);
-  white-space: pre-wrap;
-}
 
 .tool {
   display: flex;
@@ -764,19 +760,8 @@
   padding-left: 10px;
   border-left: 1px solid var(--border);
 }
-.output {
-  margin: 4px 0 0;
-  max-height: 240px;
-  overflow: auto;
-  padding: 8px 10px;
-  border-radius: var(--radius-small);
-  border: 1px solid var(--border);
-  background: var(--bg-elev);
-  font-family: var(--font-mono);
-  font-size: var(--fs-small);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  color: var(--fg-secondary);
+.toolOutput {
+  margin: 4px 0 2px 20px;
 }
 
 .plan {
@@ -964,28 +949,6 @@
   text-decoration: underline;
 }
 
-.queue {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.queued {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  padding: 0 4px 0 8px;
-  border-radius: var(--radius-row);
-  background: var(--bg-elev);
-}
-.queuedText {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* Keep the indicators reachable when the composer wraps. */
 .meters {
   flex: 0 1 auto;
@@ -1021,18 +984,6 @@
   align-items: center;
   height: 22px;
   gap: 5px;
-}
-.usageBar {
-  width: 36px;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--border);
-  overflow: hidden;
-}
-.usageBar > span {
-  display: block;
-  height: 100%;
-  background: var(--fg-muted);
 }
 
 .images {
@@ -1189,8 +1140,8 @@
 .subagent {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 6px 8px;
+  gap: 6px;
+  padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-small);
   background: var(--bg-elev);
@@ -1209,6 +1160,7 @@
   gap: 6px;
   padding: 2px 4px;
   margin: -2px -4px;
+  min-height: var(--h-control-small);
   border: 0;
   border-radius: var(--radius-row);
   background: none;
@@ -1216,13 +1168,15 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
+  /* A narrow chat puts the state on a line of its own. */
+  flex-wrap: wrap;
 }
 .subagentOpen:hover {
   background: var(--bg-hover);
 }
 .subagentTitle {
-  flex: none;
-  max-width: 50%;
+  flex: 0 1 auto;
+  min-width: 0;
   font-weight: 600;
   color: var(--fg-strong);
   white-space: nowrap;
@@ -1230,23 +1184,38 @@
   text-overflow: ellipsis;
 }
 .subagentDescription {
-  flex: 1 1 0;
-  min-width: 0;
   color: var(--fg-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .subagentMeta {
+  display: inline-flex;
   flex: none;
+  align-items: center;
+  gap: 8px;
   margin-left: auto;
   color: var(--fg-subtle);
   font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.subagentStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--fg-muted);
+}
+.subagentStatus[data-status="failed"] {
+  color: var(--danger);
+}
+.subagentStatus[data-status="needsInput"] {
+  color: var(--warning);
+}
+.subagentEmpty {
+  color: var(--fg-subtle);
+  font-size: var(--fs-small);
+  font-style: italic;
+}
 .subagentActivity {
-  padding-left: 22px;
   color: var(--fg-muted);
   font-family: var(--font-mono);
   font-size: var(--fs-small);
@@ -1254,21 +1223,21 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.subagentSection {
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+}
 .subagentSection > summary {
-  padding-left: 22px;
   color: var(--fg-muted);
   font-size: var(--fs-small);
+  font-weight: 600;
   cursor: pointer;
-  list-style: none;
-}
-.subagentSection > summary::-webkit-details-marker {
-  display: none;
 }
 .subagentSection > summary:hover {
   color: var(--fg);
 }
 .subagentSection > :not(summary) {
-  margin: 4px 0 2px 22px;
+  margin-top: 6px;
 }
 .subagentReply {
   max-height: 320px;

@@ -37,12 +37,14 @@ pub(crate) fn discover(cwd: &Path, home: Option<&Path>, user_dir: Option<&Path>)
     out
 }
 
-/// `first` (the agent's own list) plus the commands of `more` it lacks.
+/// `first` (the agent's own list) plus the commands of `more` it lacks. An argument hint the
+/// agent leaves out is taken from `more`.
 pub(crate) fn merge(first: Vec<AgentCommand>, more: Vec<AgentCommand>) -> Vec<AgentCommand> {
     let mut out = first;
     for c in more {
         if let Some(offered) = out.iter_mut().find(|offered| offered.name == c.name) {
             offered.source = c.source;
+            offered.hint = offered.hint.take().or(c.hint);
         } else {
             out.push(c);
         }
@@ -292,6 +294,17 @@ mod tests {
         assert_eq!(names(&merged), ["triage", "compact", "verify"]);
         assert_eq!(merged[0].description, "from the agent");
         assert_eq!(merged[0].source, AgentCommandSource::Skill);
+    }
+
+    #[test]
+    fn an_argument_hint_on_disk_is_kept_when_the_agent_gives_none() {
+        let hinted = |name: &str, hint: &str| AgentCommand { hint: Some(hint.into()), ..cmd(name, "") };
+        let merged = merge(
+            vec![cmd("review", "Review"), hinted("deploy", "<env>")],
+            vec![hinted("review", "<pr>"), hinted("deploy", "<old>")],
+        );
+        assert_eq!(merged[0].hint.as_deref(), Some("<pr>"));
+        assert_eq!(merged[1].hint.as_deref(), Some("<env>"));
     }
 
     #[test]

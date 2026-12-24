@@ -88,20 +88,33 @@ const GROUPS: Array<[TaskGroup["status"], string, AgentStatus[]]> = [
 
 export function groupTasks(tasks: Iterable<AgentTask>): TaskGroup[] {
   const sorted = [...tasks].sort((a, b) => (b.updatedMs ?? 0) - (a.updatedMs ?? 0));
+  // A turn that ended while its work still runs is not ready to review.
+  const grouped = (t: AgentTask) => (t.status === "ready" && isWorking(t) ? "running" : t.status);
   return GROUPS.map(([status, label, members]) => ({
     status,
     label,
-    tasks: sorted.filter((t) => members.includes(t.status)),
+    tasks: sorted.filter((t) => members.includes(grouped(t))),
   })).filter((g) => g.tasks.length > 0);
 }
 
 export const isBusy = (s: AgentStatus) => s === "running" || s === "starting" || s === "needsInput";
 
+/**
+ * The one rule for "this chat is working", which every surface reads: a turn, or work it still
+ * waits for after one (the backend's `working`: sub-agents and background commands). Waiting for
+ * the user, a suspended chat and an archived one are not working.
+ */
+export function isWorking(task: Pick<AgentTask, "status" | "paused" | "pauseReason" | "working">) {
+  if (task.status === "needsInput" || task.status === "archived") return false;
+  if (task.paused && task.pauseReason !== "quota") return false;
+  return isBusy(task.status) || !!task.working;
+}
+
 /** What a chat is doing, as its header shows it. A quota hold isn't the user's suspend. */
-export function taskActivity(task: Pick<AgentTask, "status" | "paused" | "pauseReason">) {
+export function taskActivity(task: Pick<AgentTask, "status" | "paused" | "pauseReason" | "working">) {
   if (task.paused && task.pauseReason !== "quota") return "suspended";
   if (task.status === "needsInput") return "waiting";
-  return isBusy(task.status) ? "working" : "idle";
+  return isWorking(task) ? "working" : "idle";
 }
 
 /** `entries` with `entry` at `index` (appended when `index` is the length; gaps wait for a reload). */

@@ -1,5 +1,6 @@
 import { isBlockingScreen, isShellScreen } from '../features/agent-quota/usageProbeCore'
-import { expireAgentInput, notifyAgent, terminalAlertsEnabled } from '../ide/workbench/agentNotifications'
+import { expireAgentInput, notifyAgent, terminalAlertsEnabled, type AgentSubject } from '../ide/workbench/agentNotifications'
+import { agentLabel } from '../utils/agentIdentity'
 import { recentlyInterrupted } from './ctrlCGuard'
 import { getPanePresence } from '../utils/agentPresenceStore'
 import { sessionById } from '../workbench/sessions/sessionBridge'
@@ -36,8 +37,13 @@ export function agentPhase(lines: string[]): Phase {
   if (selected && (confirm || (alternatives && isBlockingScreen(lines)))) return 'input'
   if (bottom.some(line => /^(?:[✢-❋⠁-⣿·*•●⏺]\s+.*[·•(]\s*|\(?)esc to (?:interrupt|stop)\b/i.test(line))) return 'working'
   if (lines.some(line => /^(?:[⎿•⏺⚠]\s*)?(?:conversation interrupted|interrupted\b|cancelled\b|canceled\b|api error:|error:|you.ve hit your limit)/i.test(line))) return 'reset'
+  if (bottom.some(line => /^(?:[✢-❋⠁-⣿·*•●⏺]\s+)?waiting for background work to finish\b/i.test(line))) return 'working'
   const prompt = bottom.findLastIndex(line => /^[│┃|]?\s*[❯›>](?!\s*\d+[.)])/.test(line))
-  if (prompt >= 0 && bottom.slice(prompt + 1).some(line => /(?:\? for (?:help|shortcuts)|\d+% context left)\b/i.test(line))) return 'ready'
+  if (prompt < 0) return 'unknown'
+  const status = bottom.slice(prompt + 1)
+  // A status line that counts background shells or agents: the turn ended, the work has not.
+  if (status.some(line => /(?:^|·)\s*\d+ (?:shells?|monitors?|(?:local|background) agents?|background tasks?)\s*(?:·|$)/i.test(line))) return 'working'
+  if (status.some(line => /(?:\? for (?:help|shortcuts)|\d+% context left)\b/i.test(line))) return 'ready'
   return 'unknown'
 }
 
@@ -47,6 +53,16 @@ function identity(id: string): string | null {
   const s = sessionById(id)
   if (s?.connType !== 'LOCAL' || s.status !== 'connected') return null
   return [p.agent, p.pid, p.startTime, s.reconnectKey].join(':')
+}
+
+// The default Claude profile is named after the agent and goes without saying.
+function noticeSubject(id: string): AgentSubject {
+  const p = getPanePresence(id)
+  return {
+    agent: p && agentLabel(p.agent),
+    profile: p?.agent === 'claude' && p.profileName.toLowerCase() !== 'claude' ? p.profileName : null,
+    folder: p?.launchCwd ?? sessionById(id)?.cwd,
+  }
 }
 
 /** Called after xterm parses live local output. No timer runs during silence or when opted out. */
@@ -83,7 +99,7 @@ export function createAgentAlerts(id: string, term: Screen, visible?: () => bool
       void import('../workbench/sessions/sessionTabActions').then(({ showSessionTab }) => {
         if (!disposed && identity(id) === token) showSessionTab(id)
       })
-    })
+    }, noticeSubject(id))
   }
 
   return {

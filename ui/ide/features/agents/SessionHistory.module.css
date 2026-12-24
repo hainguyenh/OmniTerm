@@ -132,6 +132,12 @@
 .line:focus-within .remove {
   opacity: 1;
 }
+/* A touch screen has no hover to reveal them. */
+@media (hover: none) {
+  .remove {
+    opacity: 0.6;
+  }
+}
 
 /* A phone browser: the title gets a line of its own and the list scrolls with the page. */
 :global([data-layout="phone"]) .results {

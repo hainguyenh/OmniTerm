@@ -68,6 +68,8 @@ export interface ToolWindowContribution {
   titleMenu?: (id: string) => { label: string; items: MenuItem[] };
   /** Badge (e.g. problem count) shown on the stripe button. */
   useBadge?: () => number | string | null;
+  /** Window-specific entries at the top of the stripe button's context menu, read as it opens. */
+  stripeMenu?: () => MenuItem[];
   /** Only shown when a project is open (default true). */
   requiresProject?: boolean;
   /**

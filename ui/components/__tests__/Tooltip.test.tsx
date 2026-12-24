@@ -187,6 +187,22 @@ describe('Tooltip', () => {
     expect(button).not.toHaveAttribute('data-tooltip')
   })
 
+  // A menu focuses its first item before it is placed: a tooltip then repeats its label, stray.
+  it('gives no tooltip to a menu item, which says what it is', () => {
+    render(
+      <>
+        <GlobalButtonTooltips />
+        <button type="button" role="menuitem"><span data-tooltip="Move up">Move up</span></button>
+        <button type="button" role="menuitemcheckbox">Wrap</button>
+      </>,
+    )
+
+    for (const item of [screen.getByRole('menuitem'), screen.getByRole('menuitemcheckbox')]) {
+      fireEvent.focusIn(item)
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    }
+  })
+
   it('leaves a button that the IDE tooltip host already covers alone', () => {
     render(
       <>

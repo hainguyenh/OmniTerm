@@ -204,6 +204,7 @@
   "menu.git": "Git",
   "menu.help": "Trợ giúp",
   "menu.mainMenu": "Menu chính",
+  "notifications.agentHome": "Thư mục chính",
   "window.caption.minimize": "Thu nhỏ",
   "window.caption.maximize": "Phóng to tối đa",
   "window.caption.restore": "Khôi phục kích thước",

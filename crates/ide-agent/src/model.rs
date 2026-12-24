@@ -78,6 +78,10 @@ pub struct AgentTask {
     pub project_root: Option<IpcPath>,
     pub id: String,
     pub title: String,
+    /// The title the task has of its own, kept while a name the user gave replaces it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = Option<String>)]
+    pub original_title: Option<String>,
     /// [`AgentProvider::id`].
     pub provider: String,
     /// Named configuration, null for a known default, or absent when account identity is unknown.
@@ -145,6 +149,11 @@ pub struct AgentTask {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = Option<String>)]
     pub suggestion: Option<Box<str>>,
+    /// The chat is at work: in a turn or work of its own, or with sub-agents or background
+    /// commands still to report. Not while it waits for the user or is suspended. Live only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[specta(optional)]
+    pub working: bool,
 }
 
 /// A task the agent runs in the background while the conversation goes on.
@@ -163,6 +172,10 @@ pub struct AgentBackgroundTask {
     pub output: Option<String>,
     /// When the client first saw it (ms since the epoch).
     pub started_ms: f64,
+    /// Housekeeping the agent says is not activity, such as a live-update watcher.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[specta(optional)]
+    pub ambient: bool,
 }
 
 /// An API request the agent is about to retry.
@@ -286,6 +299,16 @@ pub struct AgentLimit {
     pub used_percent: f64,
     /// When the window resets (ms since the epoch), if the agent said.
     pub resets_ms: Option<f64>,
+}
+
+/// The extra usage credits of an agent's account, as the agent reports them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentCredits {
+    pub has_credits: bool,
+    pub unlimited: bool,
+    /// The remaining balance in the agent's own wording, if it said.
+    pub balance: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
@@ -644,6 +667,18 @@ pub enum AgentEvent {
         task: String,
         provider: String,
         limits: Vec<AgentLimit>,
+        /// `None`: this reading did not report them.
+        credits: Option<AgentCredits>,
+        /// When the agent reported it: a later subscriber gets the last reading again.
+        reported_ms: f64,
+    },
+    /// What this task's agent says of its account besides the windows.
+    Account {
+        task: String,
+        /// `None`: not reported.
+        credits: Option<AgentCredits>,
+        /// Reset credits left to spend; `None`: not reported.
+        reset_credits: Option<u32>,
     },
     /// A successful final turn, never an idle snapshot, cancellation or rejection.
     TurnCompleted {

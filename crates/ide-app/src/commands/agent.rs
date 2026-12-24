@@ -342,6 +342,32 @@ pub fn agent_unqueue(
     agent::unqueue(&state.host, window.label(), task, queued)
 }
 
+/// Puts a queued message just before the queued message `before`, or last.
+#[tauri::command]
+#[specta::specta]
+pub fn agent_move_queued(
+    window: Window,
+    state: State<'_, AppState>,
+    task: String,
+    queued: String,
+    before: Option<String>,
+) -> IdeResult<()> {
+    agent::move_queued(&state.host, window.label(), task, queued, before)
+}
+
+/// Joins a queued message to `into`, the one right before it, on a new line.
+#[tauri::command]
+#[specta::specta]
+pub fn agent_merge_queued(
+    window: Window,
+    state: State<'_, AppState>,
+    task: String,
+    queued: String,
+    into: String,
+) -> IdeResult<()> {
+    agent::merge_queued(&state.host, window.label(), task, queued, into)
+}
+
 /// Steer a queued message into the current turn without an interrupt.
 #[tauri::command]
 #[specta::specta]

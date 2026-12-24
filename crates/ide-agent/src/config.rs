@@ -2,8 +2,8 @@
 //! the agent reports them over ACP.
 
 use crate::model::{
-    AgentCommand, AgentCommandSource, AgentConfigOption, AgentConfigValue, AgentConfigVia, AgentCost, AgentLimit,
-    AgentUsage,
+    AgentCommand, AgentCommandSource, AgentConfigOption, AgentConfigValue, AgentConfigVia, AgentCost, AgentCredits,
+    AgentLimit, AgentUsage,
 };
 use serde_json::{Value, json};
 
@@ -219,6 +219,16 @@ pub(crate) fn limits_of(update: &Value) -> Vec<AgentLimit> {
             })
         })
         .collect()
+}
+
+/// The account credits a [`crate::LIMITS_UPDATE`] carries, if both of its flags are there.
+pub(crate) fn credits_of(update: &Value) -> Option<AgentCredits> {
+    let credits = update.get("credits")?;
+    Some(AgentCredits {
+        has_credits: credits.get("hasCredits")?.as_bool()?,
+        unlimited: credits.get("unlimited")?.as_bool()?,
+        balance: credits.get("balance").and_then(Value::as_str).map(str::to_owned),
+    })
 }
 
 fn legacy(

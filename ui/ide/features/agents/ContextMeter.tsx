@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
-import type { AgentEntry, AgentUsage } from "@/bindings";
+import type { AgentCredits, AgentEntry, AgentLimit, AgentUsage } from "@/bindings";
 import { useTx } from "@/platform/i18n";
 import { Popup, T, tooltipAttrs } from "@/ui";
-import { usageLabel } from "./composerModel";
+import { costLabel, usageLabel } from "./composerModel";
+import { QuotaDetails } from "./QuotaMeter";
 import { contextPercent, contextWindow } from "./wrapperUsage";
 import styles from "./Session.module.css";
 import panel from "./ContextMeter.module.css";
@@ -15,6 +16,8 @@ interface Props {
   usage: AgentUsage;
   model?: string | null;
   entries?: readonly AgentEntry[] | null;
+  /** This session's account quota. */
+  quota?: { limits: AgentLimit[]; credits?: AgentCredits | null; resets?: number | null; now: number };
 }
 
 function percent(n: number, total: number): string {
@@ -67,7 +70,7 @@ function TranscriptCounts({ entries }: { entries: readonly AgentEntry[] }) {
   );
 }
 
-function ContextDetails({ usage, entries, model }: Props) {
+function ContextDetails({ usage, entries, model, quota }: Props) {
   const tx = useTx();
   const { used, context } = usage;
   const size = contextWindow(usage);
@@ -142,6 +145,21 @@ function ContextDetails({ usage, entries, model }: Props) {
       )}
       {context?.isAutoCompactEnabled != null && (
         <span className={panel.muted}><T>Estimated by the active session. Deferred tools are not counted.</T></span>
+      )}
+      {(usage.cost || !!quota?.limits.length) && (
+        <div className={panel.section}>
+          {usage.cost && (
+            <div className={panel.line}>
+              <span><T>Estimated cost</T></span><strong>{costLabel(usage.cost)}</strong>
+            </div>
+          )}
+          {!!quota?.limits.length && (
+            <>
+              <strong><T>Quota</T></strong>
+              <QuotaDetails {...quota} />
+            </>
+          )}
+        </div>
       )}
       <div className={panel.rows}>
         <div className={panel.row}>

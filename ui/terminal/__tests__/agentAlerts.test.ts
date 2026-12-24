@@ -96,13 +96,27 @@ it('reports each live working-to-ready edge once, expires answered prompts and n
   a.draw(ready)
   a.draw(ready)
   expect(notify).toHaveBeenCalledTimes(2)
-  expect(notify).toHaveBeenNthCalledWith(1, expect.objectContaining({ title: 'AI agent needs your input', sticky: true }))
-  expect(notify).toHaveBeenNthCalledWith(2, expect.objectContaining({ title: 'AI agent finished', sticky: false }))
+  expect(notify).toHaveBeenNthCalledWith(1, expect.objectContaining({ body: 'Your agent needs your input.', sticky: true }))
+  expect(notify).toHaveBeenNthCalledWith(2, expect.objectContaining({ body: 'Your agent is ready.', sticky: false }))
   expect(expire).toHaveBeenCalledOnce()
-  expect(JSON.stringify(notify.mock.calls)).not.toMatch(/secret|private|PowerShell|Finished the thing/)
+  expect(JSON.stringify(notify.mock.calls)).not.toMatch(/private|PowerShell|Finished the thing/)
   a.draw(working)
   a.draw(['› Type something', '83% context left'])
   expect(notify).toHaveBeenCalledTimes(3)
+})
+
+it.each([
+  ['a named Claude profile', { profileName: 'claude-work', launchCwd: 'D:\\repos\\web-app' }, null, 'Claude Code claude-work - web-app'],
+  ['the default Claude profile', { profileName: 'claude' }, '/home/x/web-app/', 'Claude Code - web-app'],
+  ['another agent, whose profile is left out', { agent: 'codex' as const, profileName: 'codex-alt' }, '/x/api', 'Codex - api'],
+  ['an unknown folder', { profileName: 'claude' }, null, 'Claude Code'],
+])('titles the notice of %s with agent, profile and folder name only', (_, presence, cwd, title) => {
+  useSessionBridge.setState({ sessions: [{ ...shell, cwd }] })
+  setPanePresence({ [id]: { ...processInfo, ...presence } })
+  const a = observer()
+  a.draw(options)
+  expect(notify).toHaveBeenCalledWith(expect.objectContaining({ title, verbatim: true }))
+  a.dispose()
 })
 
 it('does not sample turned-off, ordinary or remote shells; forgets work on restart or dispose', () => {
@@ -173,3 +187,14 @@ it('samples an AI terminal when its alerts were never configured, since they are
   expect(getLine).toHaveBeenCalled()
   a.dispose()
 })
+
+it('reads an agent that still waits for background work as working', () => {
+  const footer = (status: string) => ['● Started the build.', '❯', status]
+  expect(agentPhase(footer('? for shortcuts · 1 shell'))).toBe('working')
+  expect(agentPhase(footer('⏵⏵ accept edits on · 2 local agents · ? for shortcuts'))).toBe('working')
+  expect(agentPhase(footer('? for shortcuts · 1 background task'))).toBe('working')
+  expect(agentPhase(['● Waiting for background work to finish', '❯', '? for shortcuts'])).toBe('working')
+  // Prose that counts shells is not the status line.
+  expect(agentPhase(['● I ran 1 shell command and 2 local agents.', '❯', '? for shortcuts'])).toBe('ready')
+})
+

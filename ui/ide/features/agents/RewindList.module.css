@@ -1,0 +1,66 @@
+/* A fixed width, so long messages wrap instead of resizing the list; narrow screens get all of theirs. */
+.popup {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-sizing: border-box;
+  width: min(420px, calc(100vw - 12px));
+  max-height: min(70vh, 480px);
+  overflow: hidden;
+  padding: 8px;
+  font-size: var(--fs-ui);
+}
+.popup > :first-child {
+  flex: none;
+}
+.list {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: var(--h-control);
+  padding: 6px 8px;
+  border-radius: var(--radius-row);
+  cursor: pointer;
+}
+.option + .option {
+  margin-top: 2px;
+}
+.option[aria-selected="true"] {
+  background: var(--bg-tree-selected);
+}
+.meta {
+  display: flex;
+  gap: 8px;
+  color: var(--fg-subtle);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+.lines {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.added {
+  color: var(--vcs-added);
+}
+.removed {
+  color: var(--danger);
+}
+.text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.empty {
+  margin: 4px 8px;
+  color: var(--fg-subtle);
+  text-align: center;
+}

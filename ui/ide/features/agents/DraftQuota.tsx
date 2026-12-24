@@ -1,14 +1,9 @@
 import { useEffect, useReducer } from "react";
-import type { AgentLimit } from "@/bindings";
-import { useTx } from "@/platform/i18n";
 import { useProject } from "@/platform/project";
-import { tooltipAttrs } from "@/ui/Tooltip";
-import { limitLabel } from "./composerModel";
 import { matchesNamedProfile, verifiedDefaultProfile } from "./profileIdentity";
+import { QuotaMeter } from "./QuotaMeter";
 import { quotaWindows } from "./quotaWindows";
 import { useAgents } from "./store";
-import { quotaColor } from "./wrapperUsage";
-import styles from "./DraftQuota.module.css";
 
 interface DraftAccount {
   provider: string;
@@ -39,6 +34,8 @@ export function DraftQuota({ provider, profileId = null, profileBindingKey, allo
   });
   const cached = useAgents((s) => fromWrapper ? s.limits.get(fromWrapper) : undefined);
   const cachedAt = useAgents((s) => fromWrapper ? s.limitReported.get(fromWrapper) : undefined);
+  const credits = useAgents((s) => fromWrapper ? s.credits.get(fromWrapper) : undefined);
+  const resets = useAgents((s) => fromWrapper ? s.resetCredits.get(fromWrapper) : undefined);
   const reading = cached && cachedAt != null ? { limits: cached, reportedMs: cachedAt } : null;
 
   // Hide a percentage when its reset or freshness deadline passes. No polling.
@@ -54,41 +51,6 @@ export function DraftQuota({ provider, profileId = null, profileBindingKey, allo
     return () => clearTimeout(timer);
   }, [reported, now]);
   if (!enabled || !supported) return null;
-  const limits = quotaWindows(provider, reported?.limits ?? [], now)
-    .filter((l) => l.window === "five_hour" || l.window === "seven_day");
-  if (!limits.length) return null;
-  return (
-    <span className={styles.rings}>
-      {limits.map((l) => <Ring key={l.window} limit={l} now={now} />)}
-    </span>
-  );
-}
-
-function Ring({ limit, now }: { limit: AgentLimit; now: number }) {
-  const tx = useTx();
-  const short = limit.window === "five_hour" ? "5H" : "7D";
-  const label = limit.usedPercent == null ? null : limitLabel(limit, now);
-  const title = label?.detail ?? tx`${short} limit unavailable: no current reading for this profile.`;
-  return (
-    <span
-      className={styles.ring}
-      role={label ? "meter" : "img"}
-      {...tooltipAttrs(title, undefined, true)}
-      aria-label={title}
-      aria-valuemin={label ? 0 : undefined}
-      aria-valuemax={label ? 100 : undefined}
-      aria-valuenow={label?.percent}
-      data-tone={limit.usedPercent == null ? "missing" : quotaColor(limit.usedPercent)}
-    >
-      <svg width="16" height="16" viewBox="0 0 20 20" fill="none" strokeWidth="3" aria-hidden="true">
-        <circle cx="10" cy="10" r="8" stroke="var(--border)" />
-        {label && (
-          <circle cx="10" cy="10" r="8" pathLength="100" stroke="currentColor"
-            strokeDasharray={`${label.percent} 100`} transform="rotate(-90 10 10)" />
-        )}
-      </svg>
-      <span>{short}</span>
-      <strong>{label ? `${label.percent}%` : "—"}</strong>
-    </span>
-  );
+  const limits = quotaWindows(provider, reported?.limits ?? [], now);
+  return <QuotaMeter limits={limits} credits={reported ? credits : null} resets={reported ? resets : null} now={now} />;
 }

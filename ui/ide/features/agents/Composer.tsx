@@ -1,14 +1,14 @@
 /**
  * The message box of the New Task page and of sessions: `@` file and folder references
  * (project index search), `/` agent commands, ↑ / ↓ history, pasted or dropped images, Shift+Tab to cycle
- * the agent's mode, Tab to take the agent's suggested message. Its draft lives in the store under `id`.
+ * the agent's mode, Tab to take the agent's suggested message or to fill in the argument hint of the
+ * command just typed. Its draft lives in the store under `id`.
  */
 import {
   Fragment,
   useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -42,6 +42,7 @@ import {
   IMAGE_EXTENSIONS,
   MAX_IMAGE_BYTES,
   applyCompletion,
+  argumentHint,
   atEdgeLine,
   resolveTyped,
   completionAt,
@@ -60,11 +61,13 @@ import { HOME, composerDraft, updateComposer, useAgents } from "./store";
 import { ImagePreview, imageSrc } from "./ImagePreview";
 import { useFileReferences, type FileItem } from "./useFileReferences";
 import { useCompletionAnchor } from "./useCompletionAnchor";
+import { useComposerGeometry } from "./useComposerGeometry";
 import { useAgentSettings } from "./agentSettings";
 import styles from "./Composer.module.css";
 import { isImeKey } from "@/platform/ime";
 import { attachBrowserFiles } from "./browserFiles";
 import { isWeb, webSupports } from "../../../web/webMode";
+import { useCoarsePointer, usePhoneBrowser } from "../../../web/useLayoutSize";
 
 const MAX_PROMPT_HEIGHT = 280;
 
@@ -99,6 +102,8 @@ export interface ComposerProps {
   toolbar?: ReactNode;
   /** Usage indicators wrap separately from the pickers in a narrow session. */
   meters?: ReactNode;
+  /** Figures at the top right inside the box, which step aside for the text. */
+  stats?: ReactNode;
   /** Right of the bottom row: send / stop buttons. */
   actions?: ReactNode;
   className?: string;
@@ -144,6 +149,7 @@ export function Composer(props: ComposerProps) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const underlayRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
+  const statsRef = useRef<HTMLDivElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const [completion, setCompletion] = useState<Completion | null>(null);
   const listId = useId();
@@ -187,27 +193,24 @@ export function Composer(props: ComposerProps) {
   const ghost =
     !text && !open && props.suggestion !== draft?.dismissedSuggestion ? props.suggestion : undefined;
   const ghostHintId = useId();
+  // The argument hint of the command just typed: painted after the text, never part of it.
+  const [dismissedHint, setDismissedHint] = useState<string>();
+  // Dismissed for this text only: typed again later, the hint shows again.
+  if (dismissedHint !== undefined && dismissedHint !== text) setDismissedHint(undefined);
+  const argument = useMemo(() => argumentHint(text, props.commands), [text, props.commands]);
+  const hint = !open && text !== dismissedHint ? argument : null;
+  const painted = ghost ?? (hint ? `${hint.space}${hint.hint}` : undefined);
+  // A phone or tablet browser has no Tab key.
+  const phone = usePhoneBrowser();
+  const touch = useCoarsePointer();
+  const fillable = isWeb() && (phone || touch) ? hint : null;
 
-  // Grow with the text, up to a limit. A suggestion is painted by the underlay only.
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "auto";
-    const painted = ghost ? (underlayRef.current?.scrollHeight ?? 0) : 0;
-    el.style.height = `${Math.min(Math.max(el.scrollHeight, painted), MAX_PROMPT_HEIGHT)}px`;
-  }, [text, ghost]);
-
-  // A textarea that scrolls loses content width to its scrollbar: give the underlay the same
-  // width and offset, or a long prompt wraps a line earlier and the painted text drifts.
-  // After the effect above: the scrollbar depends on the new height.
-  const syncUnderlay = useCallback(() => {
-    const el = ref.current;
-    const underlay = underlayRef.current;
-    if (!el || !underlay) return;
-    underlay.style.right = `${el.offsetWidth - el.clientWidth}px`;
-    underlay.scrollTop = el.scrollTop;
-  }, []);
-  useLayoutEffect(syncUnderlay, [text, ghost, syncUnderlay]);
+  const placeholder = ghost ? "" : hostSendKeys(tx(props.placeholder));
+  const syncLayout = useComposerGeometry(
+    { box: boxRef, textarea: ref, underlay: underlayRef, stats: statsRef },
+    MAX_PROMPT_HEIGHT,
+    { text, ghost: painted, placeholder, images: images.length },
+  );
 
   const setText = (value: string, caret?: number, restoreSelection = true) => {
     updateComposer(id, { text: value });
@@ -220,6 +223,17 @@ export function Composer(props: ComposerProps) {
         ref.current?.setSelectionRange(caret, caret);
       });
     }
+  };
+
+  /** Fills the hint in, selected: typing the argument replaces it. */
+  const fillHint = () => {
+    if (!hint) return;
+    updateComposer(id, { text: hint.filled });
+    setCompletion(null);
+    requestAnimationFrame(() => {
+      ref.current?.focus();
+      ref.current?.setSelectionRange(hint.from, hint.filled.length);
+    });
   };
 
   /** Enter or a click references the item; Tab on a folder keeps completing inside it. */
@@ -450,12 +464,15 @@ export function Composer(props: ComposerProps) {
         return;
       }
     }
-    // Plain Tab and Escape are taken only while a suggestion shows: otherwise they move focus.
-    if (ghost && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "Tab" || e.key === "Escape")) {
+    // Plain Tab and Escape are taken only while ghost text shows: otherwise they move focus.
+    if (painted && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "Tab" || e.key === "Escape")) {
       e.preventDefault();
       e.stopPropagation();
-      if (e.key === "Tab") setText(ghost, ghost.length);
-      else updateComposer(id, { dismissedSuggestion: ghost });
+      if (e.key === "Escape") {
+        if (ghost) updateComposer(id, { dismissedSuggestion: ghost });
+        else setDismissedHint(text);
+      } else if (ghost) setText(ghost, ghost.length);
+      else fillHint();
       return;
     }
     const send = sendKeyAction(e, sendWith, whileRunning);
@@ -570,7 +587,7 @@ export function Composer(props: ComposerProps) {
       {images.length > 0 && (
         <div className={styles.images} onClick={(e) => e.stopPropagation()}>
           {images.map((img, i) => (
-            <span key={i} className={styles.image} {...tooltipAttrs(img.name, undefined, true)}>
+            <span key={i} data-chip="" className={styles.image} {...tooltipAttrs(img.name, undefined, true)}>
               <button type="button" className={styles.previewImage} onClick={() => setPreview(img)}>
                 <img src={imageSrc(img)} alt={img.name ?? tx("Image")} />
               </button>
@@ -590,7 +607,7 @@ export function Composer(props: ComposerProps) {
       <div className={styles.field}>
         {/* The text is painted here with `@file` / `/skill` tags; the textarea above it
             keeps native editing, selection and the caret. */}
-        <div ref={underlayRef} className={styles.underlay} aria-hidden="true">
+        <div ref={underlayRef} className={styles.underlay} data-ghost={painted ? "" : undefined} aria-hidden="true">
           {tokens.map((token, i) =>
             token.kind === "text" ? (
               <Fragment key={i}>{token.value}</Fragment>
@@ -601,6 +618,12 @@ export function Composer(props: ComposerProps) {
             ),
           )}
           {ghost && <span className={styles.suggestion}>{ghost}</span>}
+          {hint && (
+            <>
+              {hint.space}
+              <span className={styles.suggestion}>{hint.hint}</span>
+            </>
+          )}
           {"\u200b"}
         </div>
         <textarea
@@ -615,8 +638,8 @@ export function Composer(props: ComposerProps) {
           aria-autocomplete="list"
           aria-controls={open && items.length ? listId : undefined}
           aria-activedescendant={open && activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined}
-          aria-describedby={ghost ? ghostHintId : undefined}
-          placeholder={ghost ? "" : hostSendKeys(tx(props.placeholder))}
+          aria-describedby={painted ? ghostHintId : undefined}
+          placeholder={placeholder}
           onChange={(e) => setText(e.target.value, e.target.selectionStart, false)}
           // The controlled text, not the event's value: closing the completion popup can emit a
           // stale select event with the old text.
@@ -631,7 +654,7 @@ export function Composer(props: ComposerProps) {
           }}
           onBlur={() => setCompletion(null)}
           onKeyDown={onKeyDown}
-          onScroll={syncUnderlay}
+          onScroll={syncLayout}
           onPaste={(e) => {
             const pasted = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
             if (pasted.length) {
@@ -644,12 +667,15 @@ export function Composer(props: ComposerProps) {
             }
           }}
         />
-        {ghost && (
+        {painted && (
           <span id={ghostHintId} hidden>
-            {tx`Suggested message: ${ghost}. Press Tab to use it or Escape to dismiss it.`}
+            {hint
+              ? tx`Argument hint: ${hint.hint}. Press Tab to fill it in or Escape to dismiss it.`
+              : tx`Suggested message: ${ghost}. Press Tab to use it or Escape to dismiss it.`}
           </span>
         )}
       </div>
+      <div ref={statsRef} className={styles.stats} data-stats="">{props.stats}</div>
       <div className={styles.bar} onClick={(e) => e.stopPropagation()}>
         <div className={styles.toolbar}>{props.toolbar}</div>
         {props.meters}
@@ -687,6 +713,13 @@ export function Composer(props: ComposerProps) {
               e.target.value = "";
             }}
           />
+          {fillable && (
+            // Keeps the focus, and with it a phone's keyboard, in the box.
+            <button type="button" className={styles.fillHint} {...tooltipAttrs(fillable.hint, undefined, true)}
+              onPointerDown={(e) => e.preventDefault()} onClick={fillHint}>
+              {tx("Fill hint")}
+            </button>
+          )}
           <span className={styles.spacer} />
           {props.actions}
         </div>

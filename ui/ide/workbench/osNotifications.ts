@@ -17,7 +17,8 @@ export function systemNotificationsEnabled(): boolean {
  */
 export function osNotificationText(n: Sent): { title: string; body: string | null } {
   const agent = n.key?.startsWith("agent:") || n.group.startsWith("agent-");
-  // `notifyAgent`'s own notices are `info` with fixed text; anything else about a session names it.
+  // `notifyAgent`'s own notices are `info` and name only the agent, profile and folder.
+  // Anything else about a session names its task.
   if (agent && n.level !== "info") return { title: tx("AI agent stopped with an error"), body: tx("Chat wrapper") };
   const body = typeof n.body === "string" ? n.body : null;
   if (n.verbatim) return { title: n.title, body };

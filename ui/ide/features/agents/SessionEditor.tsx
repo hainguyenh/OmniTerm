@@ -22,7 +22,6 @@ import type {
   AgentChange,
   AgentEntry,
   AgentImage,
-  AgentLimit,
   AgentQuestion,
   AgentRetry,
   AgentTask,
@@ -58,25 +57,25 @@ import {
 import { useTx, tx } from "@/platform/i18n";
 import { isImeKey } from "@/platform/ime";
 import { openDiff, withChain, type DiffData } from "@/features/vcs/diffInput";
-import { ContextMeter } from "./ContextMeter";
+import { Meters, SessionStats } from "./SessionMeters";
+import { useNow } from "./useNow";
 import { RewindMenu } from "./RewindMenu";
 import { SessionMcp } from "./SessionMcp";
 import { SidebarSplit } from "./SidebarSplit";
-import { quotaWindows } from "./quotaWindows";
-import { compactCommand, pauseAction, quotaColor } from "./wrapperUsage";
-import { activeChildren, canStopChild } from "./childProcess";
+import { compactCommand, pauseAction } from "./wrapperUsage";
+import { activeChildren, canStopChild, unlistedAgents } from "./childProcess";
 import { ChildConversation } from "./ChildConversation";
+import { ActivityDot, useStatusWords } from "./ActivityDot";
+import { renameChat } from "./renameChat";
 import { Composer } from "./Composer";
+import { QueuedMessages } from "./QueuedMessages";
 import { selectionIn } from "./selection";
 import { SubmitButton } from "./SubmitButton";
 import {
   canSend,
-  costLabel,
   emptyDraft,
-  limitLabel,
   messageTokens,
   retryParts,
-  workTime,
 } from "./composerModel";
 import { ConfigPickers } from "./ConfigPickers";
 import { findRanges, formatDuration, formatSentAt } from "./conversation";
@@ -97,6 +96,7 @@ import { ChatFolderActions } from "./ChatFolderActions";
 import { ChatSidebarToggle } from "./ChatSidebar";
 import sidebarStyles from "./ChatSidebar.module.css";
 import { usePhoneBrowser } from "../../../web/useLayoutSize";
+import { webSupports } from "../../../web/webMode";
 import { TranscriptNavigation } from "./TranscriptNavigation";
 import { useAgentErrorText } from "./loginHint";
 import {
@@ -106,7 +106,6 @@ import {
   findSubagent,
   isBusy,
   providerIcon,
-  statusLabel,
   subagentStatusLabel,
   subagentTitle,
   subagentWorking,
@@ -126,23 +125,23 @@ import {
   markVisible,
   refreshChanges,
   rollbackChanges,
-  editQueued,
   forkTask,
   openHome,
   quoteInComposer,
   rerunFrom,
-  removeQueued,
   resendMessage,
   respond,
   sendMessage,
-  sendQueuedNow,
   setTaskConfig,
   useAgentCommands,
   useAgents,
 } from "./store";
 import { setFocusedSession, focusedSession, type FocusedSession } from "./sessionFocus";
 import { sameFolderProject } from "./project";
-import { ChangesDivider, RunDetails, taskFolderName } from "./SessionInspection";
+import { ChangesDivider, taskFolderName } from "./SessionInspection";
+import { RunDetails } from "./RunDetails";
+import { OutputBlock } from "./OutputBlock";
+import { subagentMeta } from "./subagentMeta";
 import { taskMenu } from "./taskActions";
 import styles from "./Session.module.css";
 
@@ -372,6 +371,9 @@ function SessionHeader({
   const project = useProject((s) => s.project);
   const projectName = taskFolderName(task, project);
   const where = task.isolation === "worktree" ? branchLabel(task.branch) : null;
+  // A named profile's id is its name; the default profile has none.
+  const profile = task.provider === "claude" ? task.profileId : null;
+  const words = useStatusWords(task);
   const pickedModel = task.status !== "archived" && task.config.some((o) => o.category === "model");
   return (
     <div
@@ -384,11 +386,13 @@ function SessionHeader({
         showContextMenu(e, taskMenu([task]));
       }}
     >
-      {/* The status text says the same in words. */}
-      <span className={styles.activityMark} data-activity-mark="" aria-hidden="true" />
+      <ActivityDot task={task} />
       <Icon name={providerIcon(task.provider)} size={13} className={styles.providerIcon} />
       <span className={styles.statusText} {...tooltipAttrs(task.cwd, undefined, true)}>
+        {/* Only a name the user gave: the tab and the lists already show the chat's own title. */}
+        {task.originalTitle ? <span className={styles.chatName}>{task.title} · </span> : null}
         {providerName(task.provider)}
+        {profile ? ` (${profile})` : ""}
         {/* The composer's model picker shows the model when the agent offers one. */}
         {task.model && !pickedModel ? ` · ${task.model}` : ""}
         {projectName ? ` · ${projectName}` : ""}
@@ -399,9 +403,7 @@ function SessionHeader({
             {head ? ` · ${head}` : ""}
           </>
         )}
-        {" · "}
-        <T>{task.pauseReason === "resumeNeeded" ? "Resume needed" : task.paused && task.pauseReason !== "quota" ? "Suspended" : statusLabel(task.status)}</T>
-        {task.status === "limited" && task.resetsMs != null && ` · ${tx`resets ${formatSentAt(task.resetsMs)}`}`}
+        {words && ` · ${words}`}
       </span>
       <div className={styles.headerButtons}>
         {task.status !== "archived" && (
@@ -420,6 +422,9 @@ function SessionHeader({
             onClick={togglePause}
           />
         )}
+        {webSupports("agent_rename") && (
+          <IconButton icon="edit" title="Rename" onClick={() => void renameChat(task)} />
+        )}
         <IconButton
           icon="plus"
           title="New Session"
@@ -437,76 +442,6 @@ function SessionHeader({
       </div>
     </div>
   );
-}
-
-/**
- * Context use, usage limits and cost (when the agent reports them) and the time spent on
- * the task, each as Settings › Agents › Chat allows.
- */
-function Meters({ task, entries }: { task: AgentTask; entries: AgentEntry[] | null }) {
-  const tx = useTx();
-  const show = useProject((s) => s.settings?.agents);
-  const busy = isBusy(task.status);
-  const now = useNow(busy ? 1000 : 60_000);
-  const usage = show?.showContextUsage !== false ? task.usage : null;
-  const reported = useAgents((s) => s.limits.get(task.id));
-  const limits = show?.showUsageLimits === false ? [] : quotaWindows(task.provider, reported ?? [], now);
-  const cost = show?.showCost === true ? task.usage?.cost : null;
-  const work = show?.showWorkTime !== false && entries ? workTime(entries, busy ? now : null) : 0;
-  return (
-    <span className={styles.meters}>
-      {usage && <ContextMeter usage={usage} model={task.model} entries={entries} />}
-      {limits.map((l) => (
-        <Limit key={l.window} limit={l} now={now} />
-      ))}
-      {cost && <span {...tooltipAttrs(tx("What the session has cost so far, as the agent reports it"), undefined, true)}>{costLabel(cost)}</span>}
-      {work >= 1000 && <span {...tooltipAttrs(tx("Time the agent spent on this task"), undefined, true)}>{formatDuration(work)}</span>}
-    </span>
-  );
-}
-
-/** A usage-limit window: "5h 19%", when it resets in the tooltip. */
-function Limit({ limit, now }: { limit: AgentLimit; now: number }) {
-  const tx = useTx();
-  if (limit.usedPercent === null) {
-    const short = limit.window === "five_hour" ? "5h" : "7d";
-    const detail = tx`${short} limit unavailable: the agent has not reported a current reading.`;
-    return <span className={styles.meter} data-unread="" {...quotaTooltip(detail)}>{short} —</span>;
-  }
-  const label = limitLabel(limit, now);
-  const tone = quotaColor(limit.usedPercent);
-  const background = tone === "red" ? "#dc4545" : tone === "orange" ? "#ef8c28" : undefined;
-  const attrs = limit.window === "five_hour" || limit.window === "seven_day"
-    ? quotaTooltip(label.detail)
-    : { title: label.detail, "aria-label": label.detail };
-  return (
-    <span className={styles.meter} {...attrs}>
-      <span className={styles.usageBar} aria-hidden>
-        <span style={{ width: `${label.percent}%`, background }} />
-      </span>
-      {label.short}
-    </span>
-  );
-}
-
-function quotaTooltip(detail: string) {
-  return {
-    ...tooltipAttrs(detail, undefined, true),
-    "data-tooltip-focus": "",
-    "aria-label": detail,
-    role: "img",
-    tabIndex: 0,
-  };
-}
-
-/** `Date.now()`, updated every `interval` ms. */
-function useNow(interval: number): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), interval);
-    return () => clearInterval(t);
-  }, [interval]);
-  return now;
 }
 
 /** Where a subagent conversation sits: the way back to the task, and the subagent's state. */
@@ -550,11 +485,7 @@ function SubagentBar({
           );
         })}
       </nav>
-      {card && (
-        <span className={styles.muted}>
-          <T>{subagentStatusLabel(card.status)}</T>
-        </span>
-      )}
+      {card && <SubagentState entry={card} />}
       {card && canStopChild(task, card) && (
         <IconButton icon="stop" title="Stop Subagent" onClick={() => void stopChild(task, card)} />
       )}
@@ -1952,6 +1883,7 @@ const ToolEntry = memo(function ToolEntry({
   task: AgentTask;
   entry: Extract<AgentEntry, { type: "tool" }>;
 }) {
+  const tx = useTx();
   const { expandToolOutput } = useAgentSettings();
   const head = (
     <>
@@ -1994,7 +1926,9 @@ const ToolEntry = memo(function ToolEntry({
           </summary>
         }
       >
-        <pre className={styles.output}>{entry.output}</pre>
+        <div className={styles.toolOutput}>
+          <OutputBlock text={entry.output} label={tx("Output")} copyTitle={tx("Copy output")} />
+        </div>
       </Fold>
     </div>
   );
@@ -2029,11 +1963,9 @@ function SubagentCard({
 }) {
   const tx = useTx();
   const working = subagentWorking(entry.status);
-  const now = useNow(working ? 1000 : 60_000);
-  const time = entry.startedMs == null ? null : (entry.endedMs ?? now) - entry.startedMs;
   const title = subagentTitle(entry);
   return (
-    <div className={styles.subagent}>
+    <div className={styles.subagent} role="group" aria-label={title}>
       <div className={styles.subagentHead}>
         <button
           type="button"
@@ -2041,20 +1973,9 @@ function SubagentCard({
           onClick={onOpen}
           {...tooltipAttrs(tx("Open the subagent's conversation"), undefined, true)}
         >
-          <SubagentStatusIcon status={entry.status} />
           <Icon name="toolwindow-agents" size={14} className={styles.muted} />
           <span className={styles.subagentTitle}>{title}</span>
-          {entry.description && entry.description !== title && (
-            <span className={styles.subagentDescription}>{entry.description}</span>
-          )}
-          <span className={styles.subagentMeta}>
-            {[
-              entry.tools > 0 && `${entry.tools} ${tx(entry.tools === 1 ? "tool call" : "tool calls")}`,
-              time != null && formatDuration(Math.max(0, time)),
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </span>
+          <SubagentState entry={entry} />
           <Icon name="chevron-right" size={12} className={styles.muted} />
         </button>
         {canStopChild(task, entry) && (
@@ -2066,6 +1987,9 @@ function SubagentCard({
           />
         )}
       </div>
+      {entry.description && entry.description !== title && (
+        <div className={styles.subagentDescription}>{entry.description}</div>
+      )}
       {working && entry.activity && (
         <div className={styles.subagentActivity} {...tooltipAttrs(entry.activity, undefined, true)}>
           {shortTitle(task, entry.activity)}
@@ -2086,7 +2010,9 @@ function SubagentCard({
             </summary>
           }
         >
-          <div className={styles.thoughtText}>{entry.prompt}</div>
+          <div>
+            <OutputBlock prose text={entry.prompt} label={tx("Task")} copyTitle={tx("Copy task")} />
+          </div>
         </Fold>
       )}
       {entry.reply && (
@@ -2103,7 +2029,31 @@ function SubagentCard({
           </div>
         </Fold>
       )}
+      {!working && !entry.reply && !entry.error && (
+        <div className={styles.subagentEmpty}>
+          <T>No result reported</T>
+        </div>
+      )}
     </div>
+  );
+}
+
+/** A sub-agent's state in words and what it has done so far. */
+function SubagentState({ entry }: { entry: SubagentEntry }) {
+  const tx = useTx();
+  const now = useNow(subagentWorking(entry.status) ? 1000 : 60_000);
+  const meta = subagentMeta(entry, now, tx);
+  return (
+    <span className={styles.subagentMeta}>
+      <span className={styles.subagentStatus} data-status={entry.status}>
+        {/* The word beside it says the same. */}
+        <span aria-hidden="true">
+          <SubagentStatusIcon status={entry.status} />
+        </span>
+        <T>{subagentStatusLabel(entry.status)}</T>
+      </span>
+      {meta && <span>{meta}</span>}
+    </span>
   );
 }
 
@@ -2124,7 +2074,12 @@ function WorkingSubagents({ task, entries, onOpen }: {
 }) {
   const tx = useTx();
   const working = activeChildren(entries);
-  if (!working.length) return null;
+  const unlisted = unlistedAgents(task.background, working);
+  if (!working.length && !unlisted.length) return null;
+  const stop = (id: string) =>
+    void stopBackgroundTask(task.id, id).catch((e: unknown) =>
+      notifications().notify({ level: "error", title: "Could not stop subagent", body: String(e) }),
+    );
   return (
     <div className={styles.subagentStrip} aria-label={tx("Subagents at work")}>
       {working.map((child) => (
@@ -2138,6 +2093,18 @@ function WorkingSubagents({ task, entries, onOpen }: {
           {child.startedMs != null && <Elapsed since={child.startedMs} />}
           {canStopChild(task, child) && (
             <IconButton icon="stop" title="Stop Subagent" size="small" onClick={() => void stopChild(task, child)} />
+          )}
+        </div>
+      ))}
+      {unlisted.map((agent) => (
+        <div className={styles.backgroundTask} key={agent.id}>
+          <SubagentStatusIcon status="running" />
+          <span className={styles.backgroundText} {...tooltipAttrs(agent.description, undefined, true)}>
+            {agent.description || agent.kind}
+          </span>
+          {agent.startedMs != null && <Elapsed since={agent.startedMs} />}
+          {task.capabilities?.backgroundTasks && (
+            <IconButton icon="stop" title="Stop Subagent" size="small" onClick={() => stop(agent.id)} />
           )}
         </div>
       ))}
@@ -2850,7 +2817,7 @@ function SessionComposer({
       <Tray task={task} entries={entries} changes={changes} changesOpen={changesOpen} onToggleChanges={onToggleChanges}>
         <WorkingSubagents task={task} entries={entries} onOpen={onOpenSubagent} />
         <BackgroundTasks key={task.id} task={task} />
-        {task.queue.length > 0 && <Queue task={task} />}
+        {task.queue.length > 0 && <QueuedMessages key={task.id} task={task} />}
       </Tray>
       {task.paused && task.status !== "archived" && (
         <div role="status" className={styles.banner}>
@@ -2909,6 +2876,7 @@ function SessionComposer({
         disabled={blocked}
         toolbar={<ConfigPickers provider={task.provider} config={task.config} onChange={setOption} />}
         meters={<Meters task={task} entries={entries} />}
+        stats={<SessionStats task={task} entries={entries} />}
         actions={
           <>
             {busy && (!task.paused || quotaHold) && <IconButton icon="stop" title="Stop" onClick={() => void cancelTask(task.id)} />}
@@ -2927,7 +2895,6 @@ function SessionComposer({
   );
 }
 
-/** Messages waiting for the turn to end: send now, edit, or drop. */
 const BACKGROUND_ICON: Record<string, IconName> = {
   local_bash: "terminal",
   monitor: "eye",
@@ -2967,52 +2934,6 @@ function BackgroundTasks({ task }: { task: AgentTask }) {
         </div>
       ))}
       {selected && <RunDetails selected={selected} running={running} entries={entries} close={() => select(null)} />}
-    </div>
-  );
-}
-
-function Queue({ task }: { task: AgentTask }) {
-  const [sending, setSending] = useState(false);
-  const busy = isBusy(task.status);
-  const canSteer = (images: number) =>
-    task.status === "running" && !!task.capabilities?.steer && (!images || !!task.capabilities.images);
-  const send = (id: string) => {
-    if (sending) return;
-    setSending(true);
-    void sendQueuedNow(task.id, id).catch(fail).finally(() => setSending(false));
-  };
-  const fail = (e: unknown) =>
-    notifications().notify({
-      level: "error",
-      title: "Couldn't update the queue",
-      body: String(e),
-    });
-  return (
-    <div className={styles.queue} aria-label={tx("Queued messages")}>
-      {task.queue.map((q) => (
-        <div key={q.id} className={styles.queued}>
-          <Icon name="pause" size={12} className={styles.muted} />
-          <span className={styles.queuedText} {...tooltipAttrs(q.prompt.text, undefined, true)}>
-            {q.deliveryUncertain && <strong><T>Delivery unconfirmed. Check before resending.</T>{" "}</strong>}
-            {q.prompt.text || <T>Image</T>}
-          </span>
-          <IconButton
-            disabled={sending || !!task.paused || task.status === "archived" || (busy && !canSteer(q.prompt.images.length))}
-            icon="arrow-up"
-            aria-label="Send now"
-            title={
-              task.paused ? "Resume the session to send"
-                : q.deliveryUncertain ? "Check the conversation before resending. This message won’t send automatically."
-                : !busy ? "Send now"
-                : canSteer(q.prompt.images.length) ? "Steer the current turn without stopping subagents"
-                : "This turn can’t accept a steer. The message stays queued."
-            }
-            onClick={() => send(q.id)}
-          />
-          <IconButton disabled={sending} icon="edit" title="Edit" onClick={() => void editQueued(task.id, q.id).catch(fail)} />
-          <IconButton disabled={sending} icon="close" title="Remove" onClick={() => void removeQueued(task.id, q.id).catch(fail)} />
-        </div>
-      ))}
     </div>
   );
 }

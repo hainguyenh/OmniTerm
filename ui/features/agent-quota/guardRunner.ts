@@ -6,6 +6,7 @@ import type { TerminalAgent } from './quotaStore'
 import { AGENT_LABELS } from './quotaConfig'
 import { INITIAL_GUARD, isHeld, manualResume, stepGuard, suspendFailed } from './quotaGuard'
 import { getQuotaState, pushNotice, setOverride, terminalConfig, updateQuota } from './quotaStore'
+import { chatTaskId } from './chatSessions'
 import { isProbingUsage } from './inlineUsageProbe'
 import { scheduleResumeRecovery } from './resumeRecovery'
 
@@ -139,7 +140,9 @@ export async function suspendByHand(api: AgentQuotaAPI, sessionId: string): Prom
       lastAttemptAt: Date.now(),
       frozenPct: prev.frozenPct ?? 100,
     })
-    pushNotice('warning', `Frozen ${report.frozen.length} process${report.frozen.length === 1 ? '' : 'es'} (${totalThreads} thread${totalThreads === 1 ? '' : 's'}) for ${subjectOf(terminal)}.`)
+    const frozen = `Frozen ${report.frozen.length} process${report.frozen.length === 1 ? '' : 'es'} (${totalThreads} thread${totalThreads === 1 ? '' : 's'}) for ${subjectOf(terminal)}.`
+    // A chat is suspended its own way: no process or thread was counted.
+    pushNotice('warning', chatTaskId(sessionId) === null ? frozen : `Suspended the chat of ${subjectOf(terminal)}.`)
     return true
   } catch (error) {
     pushNotice('danger', `Could not freeze ${subjectOf(terminal)}: ${String(error)}`)
