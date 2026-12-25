@@ -8,6 +8,8 @@ mod subagents;
 
 use super::tools;
 use crate::{LIMITS_UPDATE, RETRY_UPDATE, SUGGESTION_UPDATE};
+use app_core::agent_model::format_effort;
+use app_core::claude_model_label::model_label;
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -45,6 +47,11 @@ struct Child {
     resumed: bool,
     /// Its answer went to the parent.
     replied: bool,
+    /// Model and effort its card shows.
+    model: Option<String>,
+    effort: Option<String>,
+    /// Times its transcript was read for the effort.
+    effort_reads: u8,
 }
 
 impl Child {
@@ -58,6 +65,9 @@ impl Child {
             launcher: None,
             resumed: false,
             replied: false,
+            model: None,
+            effort: None,
+            effort_reads: 0,
         }
     }
 }
@@ -67,6 +77,8 @@ pub(super) struct Translator {
     cwd: PathBuf,
     /// The client shows subagents as sessions of their own.
     subagents: bool,
+    /// The session's transcript file, beside which the CLI keeps those of its subagents.
+    transcript: Option<PathBuf>,
     /// Text and thinking blocks that streamed, by API message id: (thought, text).
     streamed: HashMap<String, VecDeque<(bool, String)>>,
     /// The message streaming now, per session.
@@ -107,6 +119,7 @@ impl Translator {
             root: root.to_owned(),
             cwd,
             subagents,
+            transcript: None,
             streamed: HashMap::new(),
             streaming: HashMap::new(),
             tools: HashMap::new(),
@@ -126,6 +139,11 @@ impl Translator {
             quota_windows: Vec::new(),
             quota_supplement: Vec::new(),
         }
+    }
+
+    pub fn with_transcript(mut self, transcript: Option<PathBuf>) -> Self {
+        self.transcript = transcript;
+        self
     }
 
     /// The session a message with `parent_tool_use_id` belongs to; `None` when it is a
@@ -299,6 +317,7 @@ impl Translator {
                 _ => {}
             }
         }
+        out.extend(self.child_runs_on(&session, msg));
         if parent.is_none() {
             let details = msg.get("context_usage").and_then(|usage| self.on_context(usage));
             out.extend(details.or_else(|| self.usage_update()));
@@ -324,8 +343,13 @@ impl Translator {
             if !fresh {
                 return Vec::new();
             }
-            self.children.insert(id.clone(), Child::new(session.to_owned(), None));
             let s = |k: &str| input.get(k).and_then(Value::as_str);
+            let mut child = Child::new(session.to_owned(), None);
+            // What it was asked to run on; its first message names the exact model.
+            child.model = s("model").and_then(model_label);
+            child.effort = s("effort").map(format_effort);
+            let (model, effort) = (child.model.clone(), child.effort.clone());
+            self.children.insert(id.clone(), child);
             let mut announce = json!({
                 "sessionUpdate": "subagent_update", "sessionId": id,
                 "title": s("subagent_type").unwrap_or("Agent"),
@@ -333,6 +357,12 @@ impl Translator {
             });
             if let Some(d) = s("description") {
                 announce["description"] = json!(d);
+            }
+            if let Some(model) = model {
+                announce["model"] = json!(model);
+            }
+            if let Some(effort) = effort {
+                announce["effort"] = json!(effort);
             }
             let mut out = vec![Update { session: session.to_owned(), update: announce }];
             if let Some(prompt) = s("prompt") {

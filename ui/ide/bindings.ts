@@ -1840,7 +1840,11 @@ activity: string | null; startedMs: number | null;
 /**  When it last stopped working; `None` while it works. */
 endedMs: number | null; 
 /**  Whether it can be stopped on its own. */
-cancellable: boolean } | 
+cancellable: boolean; 
+/**  The model it runs on, by its display name; `None` until the agent says. */
+model?: string | null; 
+/**  Its reasoning effort, by its display name; `None` when the agent doesn't say. */
+effort?: string | null } | 
 /**  A message between sessions in a subagent's conversation: its task (`incoming`) or its report. */
 { type: "message"; incoming: boolean; text: string } | { type: "permission"; id: number; title: string; options: AgentPermissionOption[]; 
 /**
@@ -2118,6 +2122,10 @@ export type AgentSettings_Deserialize = {
 	whileRunning?: WhileRunning,
 	/**  Claude suggests the next message after a turn; each suggestion is a request of its own. */
 	promptSuggestions?: boolean,
+	/**  A chat's agent that stays idle is stopped until the next message (see [`Self::idle_release`]). */
+	stopIdle?: boolean,
+	/**  How long it must stay idle first, in minutes (at least [`MIN_AGENT_IDLE_MINUTES`]). */
+	stopIdleMinutes?: number,
 	/**  Settings new tasks of an agent start with: agent id → option id → value. */
 	defaults?: { [key in string]: { [key in string]: string } },
 	/**
@@ -2160,6 +2168,10 @@ export type AgentSettings_Serialize = {
 	whileRunning: WhileRunning,
 	/**  Claude suggests the next message after a turn; each suggestion is a request of its own. */
 	promptSuggestions: boolean,
+	/**  A chat's agent that stays idle is stopped until the next message (see [`Self::idle_release`]). */
+	stopIdle: boolean,
+	/**  How long it must stay idle first, in minutes (at least [`MIN_AGENT_IDLE_MINUTES`]). */
+	stopIdleMinutes: number,
 	/**  Settings new tasks of an agent start with: agent id → option id → value. */
 	defaults: { [key in string]: { [key in string]: string } },
 	/**

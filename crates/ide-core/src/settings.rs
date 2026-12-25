@@ -108,6 +108,10 @@ pub struct AgentSettings {
     pub while_running: WhileRunning,
     /// Claude suggests the next message after a turn; each suggestion is a request of its own.
     pub prompt_suggestions: bool,
+    /// A chat's agent that stays idle is stopped until the next message (see [`Self::idle_release`]).
+    pub stop_idle: bool,
+    /// How long it must stay idle first, in minutes (at least [`MIN_AGENT_IDLE_MINUTES`]).
+    pub stop_idle_minutes: u32,
     /// Settings new tasks of an agent start with: agent id → option id → value.
     #[serde(deserialize_with = "agent_defaults")]
     #[specta(type = BTreeMap<String, BTreeMap<String, String>>)]
@@ -122,6 +126,17 @@ pub struct AgentSettings {
     #[serde(deserialize_with = "or_default")]
     #[specta(type = Vec<SessionFolder>)]
     pub session_folders: Vec<SessionFolder>,
+}
+
+/// The shortest idle time after which a chat's agent may be stopped.
+pub const MIN_AGENT_IDLE_MINUTES: u32 = 5;
+
+impl AgentSettings {
+    /// How long an agent stays idle before it is stopped; `None` keeps it running.
+    pub fn idle_release(&self) -> Option<std::time::Duration> {
+        let minutes = self.stop_idle_minutes.max(MIN_AGENT_IDLE_MINUTES);
+        self.stop_idle.then(|| std::time::Duration::from_secs(u64::from(minutes) * 60))
+    }
 }
 
 /// Which app's session store a [`SessionFolder`] is.
@@ -160,6 +175,8 @@ impl Default for AgentSettings {
             send_with: SendKey::Enter,
             while_running: WhileRunning::Queue,
             prompt_suggestions: false,
+            stop_idle: true,
+            stop_idle_minutes: MIN_AGENT_IDLE_MINUTES,
             defaults: BTreeMap::new(),
             mcp_servers: BTreeMap::new(),
             session_folders: Vec::new(),
@@ -1624,6 +1641,16 @@ mod tests {
             serde_json::from_str(r#"{"explorerPreview":false}"#).expect("explicit preview setting");
         assert!(!classic.explorer_preview);
         assert_eq!(serde_json::to_value(classic).expect("round-trip")["explorerPreview"], false);
+    }
+
+    #[test]
+    fn idle_agents_stop_after_five_minutes_or_more_unless_turned_off() {
+        let read = |json: &str| serde_json::from_str::<AgentSettings>(json).expect("settings").idle_release();
+        let minutes = |n: u64| Some(std::time::Duration::from_secs(n * 60));
+        assert_eq!(read("{}"), minutes(5));
+        assert_eq!(read(r#"{"stopIdleMinutes":30}"#), minutes(30));
+        assert_eq!(read(r#"{"stopIdleMinutes":1}"#), minutes(5), "never sooner than the minimum");
+        assert_eq!(read(r#"{"stopIdle":false,"stopIdleMinutes":30}"#), None);
     }
 
     #[test]

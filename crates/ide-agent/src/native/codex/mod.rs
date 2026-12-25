@@ -13,6 +13,7 @@ use crate::UNPROMPTED_UPDATE;
 use crate::acp::AUTH_REQUIRED;
 use crate::provider::ProviderSpec;
 use account::AccountReads;
+use app_core::agent_model::{format_effort, format_model_name};
 use ide_jsonrpc::{Handler, Peer, RpcError, codes};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
@@ -749,6 +750,10 @@ impl CodexShim {
                 let title = params.get("threadName").and_then(Value::as_str)?;
                 Some(json!({ "sessionUpdate": "session_info_update", "title": title }))
             }),
+            "thread/settings/updated" => {
+                let settings = params.get("threadSettings").unwrap_or(&Value::Null);
+                self.child_runs_on(thread, settings.get("model"), settings.get("effort"));
+            }
             "thread/started" => self.thread_started(params.get("thread").unwrap_or(&Value::Null)),
             "error" => {
                 if params.get("willRetry").and_then(Value::as_bool) != Some(true)
@@ -862,7 +867,10 @@ impl CodexShim {
                 let child = item.get("agentThreadId").and_then(Value::as_str).unwrap_or_default();
                 let name = item.get("agentPath").and_then(Value::as_str).and_then(|p| p.rsplit('/').next());
                 match item.get("kind").and_then(Value::as_str) {
-                    Some("started") if !done => self.spawned(thread, child, name, None, &id),
+                    Some("started") if !done => {
+                        self.spawned(thread, child, name, None, &id);
+                        self.child_runs_on(child, item.get("model"), item.get("reasoningEffort"));
+                    }
                     Some("interacted") => self.adopt_child(thread, child),
                     Some("completed") => self.child_ended(child, "end_turn"),
                     Some("interrupted") => self.child_ended(child, "cancelled"),
@@ -877,6 +885,7 @@ impl CodexShim {
                 for child in item.get("receiverThreadIds").and_then(Value::as_array).into_iter().flatten() {
                     if let Some(child) = child.as_str() {
                         self.spawned(thread, child, None, prompt, &id);
+                        self.child_runs_on(child, item.get("model"), item.get("reasoningEffort"));
                     }
                 }
             }
@@ -992,6 +1001,24 @@ impl CodexShim {
         if known && let Some(name) = name {
             self.emit(parent, json!({ "sessionUpdate": "subagent_update", "sessionId": id, "title": name }));
         }
+    }
+
+    /// Reports the model and effort of a subagent thread on its parent, where codex says them.
+    fn child_runs_on(&self, thread: &str, model: Option<&Value>, effort: Option<&Value>) {
+        let Some(parent) = self.state.lock().threads.get(thread).and_then(|t| t.parent.clone()) else { return };
+        let said = |v: Option<&Value>| v.and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
+        let (model, effort) = (said(model), said(effort).map(|e| format_effort(&e)));
+        if model.is_none() && effort.is_none() {
+            return;
+        }
+        let mut update = json!({ "sessionUpdate": "subagent_update", "sessionId": thread });
+        if let Some(model) = model {
+            update["model"] = json!(format_model_name(&model));
+        }
+        if let Some(effort) = effort {
+            update["effort"] = json!(effort);
+        }
+        self.emit(&parent, update);
     }
 
     /// Reports a subagent thread's state on its parent.

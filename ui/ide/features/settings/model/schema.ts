@@ -197,6 +197,8 @@ export const DEFAULT_SETTINGS: ValidSettings = {
     sendWith: "enter",
     whileRunning: "queue",
     promptSuggestions: false,
+    stopIdle: true,
+    stopIdleMinutes: 5,
     defaults: {},
     mcpServers: {},
     sessionFolders: [],
@@ -212,6 +214,8 @@ export const LIMITS = {
   tabSize: { min: 1, max: 16 },
   localHistoryDays: { min: 1, max: 365 },
   localHistoryMaxMb: { min: 16, max: 16384 },
+  /** An idle agent is never stopped sooner than the minimum (`MIN_AGENT_IDLE_MINUTES` in the backend). */
+  agentIdleMinutes: { min: 5, max: 1440 },
 } as const;
 
 const theme = (v: unknown, d: ThemeId): ThemeId => (v === "system" || isThemeChoiceId(v) ? v : d);
@@ -378,6 +382,8 @@ export function validateSettings(raw: Settings | unknown): ValidSettings {
       sendWith: oneOf(agents.sendWith, ["enter", "modEnter"] as const, d.agents.sendWith),
       whileRunning: oneOf(agents.whileRunning, ["queue", "steer"] as const, d.agents.whileRunning),
       promptSuggestions: bool(agents.promptSuggestions, d.agents.promptSuggestions),
+      stopIdle: bool(agents.stopIdle, d.agents.stopIdle),
+      stopIdleMinutes: num(agents.stopIdleMinutes, d.agents.stopIdleMinutes, LIMITS.agentIdleMinutes, true),
       defaults: agentDefaults(agents.defaults),
       mcpServers: agentMcpServers(agents.mcpServers),
       sessionFolders: sessionFolders(agents.sessionFolders),

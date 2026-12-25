@@ -648,6 +648,8 @@ impl Host {
         }));
         let suggestions = settings.clone();
         agents.set_suggestions_hook(Box::new(move || suggestions.effective().agents.prompt_suggestions));
+        let idle = settings.clone();
+        agents.set_idle_release_hook(Box::new(move || idle.effective().agents.idle_release()));
         let settings = settings.clone();
         agents.set_session_folders_hook(Box::new(move || settings.effective().agents.session_folders));
         (db, http_history, agents)

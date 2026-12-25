@@ -274,3 +274,46 @@ fn a_launch_nothing_was_heard_of_ends_with_the_turn() {
     tool_use(&mut t, Value::Null, "tool_a", "Agent");
     assert_eq!(states(&t.settle_foreground(true)), idle("tool_a", "cancelled"));
 }
+
+fn says(model: &str) -> Value {
+    json!({"type": "assistant", "parent_tool_use_id": "ag", "message": {"id": "m", "model": model,
+        "content": [{"type": "text", "text": "hm"}]}})
+}
+
+/// The model and effort the card is told of, with the session that is told.
+fn runs_on(updates: &[Update]) -> Vec<(String, Value, Value)> {
+    updates
+        .iter()
+        .filter(|u| u.update.get("model").is_some() || u.update.get("effort").is_some())
+        .map(|u| (u.session.clone(), u.update["model"].clone(), u.update["effort"].clone()))
+        .collect()
+}
+
+#[test]
+fn a_card_shows_the_model_and_effort_its_subagent_runs_on() {
+    let mut t = translator();
+    let asked = t.on_message(&json!({"type": "assistant", "message": {"id": "m0", "content": [{"type": "tool_use",
+        "id": "ag", "name": "Agent", "input": {"subagent_type": "Explore", "model": "opus", "effort": "low"}}]}}));
+    assert_eq!(runs_on(&asked), [("root".into(), json!("Opus"), json!("Low"))]);
+    // Its first message names the exact model; saying it again changes nothing.
+    assert_eq!(runs_on(&t.on_message(&says("claude-opus-5-6"))), [("root".into(), json!("Opus 5.6"), Value::Null)]);
+    assert!(runs_on(&t.on_message(&says("claude-opus-5-6"))).is_empty());
+    // The CLI's own messages aren't a model's.
+    assert!(runs_on(&t.on_message(&says("<synthetic>"))).is_empty());
+}
+
+#[test]
+fn an_effort_the_stream_does_not_carry_comes_from_the_subagents_transcript() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut t = translator().with_transcript(Some(dir.path().join("root.jsonl")));
+    tool_use(&mut t, Value::Null, "ag", "Agent");
+    started(&mut t, "a1", "ag", false, "r1");
+    // Not written yet: read again with the next message.
+    assert_eq!(runs_on(&t.on_message(&says("claude-opus-5-6"))), [("root".into(), json!("Opus 5.6"), Value::Null)]);
+    let subagents = dir.path().join("root").join("subagents");
+    std::fs::create_dir_all(&subagents).unwrap();
+    let line = json!({"type": "assistant", "isSidechain": true, "effort": "high",
+        "message": {"id": "m", "role": "assistant", "model": "claude-opus-5-6", "content": []}});
+    std::fs::write(subagents.join("agent-a1.jsonl"), format!("{line}\n")).unwrap();
+    assert_eq!(runs_on(&t.on_message(&says("claude-opus-5-6"))), [("root".into(), Value::Null, json!("High"))]);
+}

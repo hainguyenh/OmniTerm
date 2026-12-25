@@ -6,14 +6,14 @@ kind: "feature"
 status: "partial"
 summary: "Reorder or merge waiting messages, fill skill argument hints, rename a chat, search the rewind list and open run details."
 tags: ["agents", "chat", "queue", "rewind", "rename", "hint"]
-source_paths: ["crates/ide-agent/src/lib.rs", "crates/ide-agent/src/model.rs", "crates/ide-agent/src/queue.rs", "crates/ide-agent/src/skills.rs", "crates/ide-host/src/ops/agent.rs", "crates/ide-host/src/trust.rs", "crates/web-access/examples/demo/chat.rs", "crates/web-access/examples/demo/host.rs", "tests/perf/animation-cases.mjs", "tests/perf/animations.mjs", "tests/perf/app.mjs", "tests/perf/chat-idle.mjs", "tests/perf/chat-stream.mjs", "tests/perf/looks.mjs", "tests/perf/measure.mjs", "tests/perf/scene.mjs", "ui/features/agent-quota/agentQuota.css", "ui/features/agent-quota/headerBusyArt.css", "ui/features/agent-quota/zoneAnimations.css", "ui/ide/editor/core/view/EditorZoom.tsx", "ui/ide/editor/core/view/__tests__/editorZoomWatch.test.tsx", "ui/ide/features/agents/ActivityDot.tsx", "ui/ide/features/agents/Composer.tsx", "ui/ide/features/agents/QueuedMessages.tsx", "ui/ide/features/agents/RewindList.tsx", "ui/ide/features/agents/RunDetails.tsx", "ui/ide/features/agents/SessionEditor.tsx", "ui/ide/features/agents/composerModel.ts", "ui/ide/features/agents/model.ts", "ui/ide/features/agents/rewindPoints.ts", "ui/ide/features/agents/__tests__/argumentHint.test.tsx", "ui/ide/features/agents/__tests__/headerRename.test.tsx", "ui/ide/features/agents/__tests__/queuedMessages.test.tsx", "ui/ide/features/agents/__tests__/rewindList.test.tsx", "ui/ide/features/agents/__tests__/rewindMenu.test.tsx", "ui/ide/features/agents/__tests__/runOutput.test.tsx", "ui/ide/features/agents/__tests__/streamedReplies.test.tsx"]
+source_paths: ["crates/ide-agent/src/lib.rs", "crates/ide-agent/src/model.rs", "crates/ide-agent/src/queue.rs", "crates/ide-agent/src/skills.rs", "crates/ide-host/src/ops/agent.rs", "crates/ide-host/src/trust.rs", "crates/web-access/examples/demo/chat.rs", "crates/web-access/examples/demo/host.rs", "tests/perf/animation-cases.mjs", "tests/perf/animations.mjs", "tests/perf/app.mjs", "tests/perf/chat-idle.mjs", "tests/perf/chat-stream.mjs", "tests/perf/looks.mjs", "tests/perf/measure.mjs", "tests/perf/scene.mjs", "ui/features/agent-quota/agentQuota.css", "ui/features/agent-quota/headerBusyArt.css", "ui/features/agent-quota/zoneAnimations.css", "ui/ide/editor/core/view/EditorZoom.tsx", "ui/ide/editor/core/view/__tests__/editorZoomWatch.test.tsx", "ui/ide/features/agents/ActivityDot.tsx", "ui/ide/features/agents/Composer.tsx", "ui/ide/features/agents/QueuedMessages.tsx", "ui/ide/features/agents/RewindList.tsx", "ui/ide/features/agents/RunDetails.tsx", "ui/ide/features/agents/SessionEditor.tsx", "ui/ide/features/agents/__tests__/argumentHint.test.tsx", "ui/ide/features/agents/__tests__/headerRename.test.tsx", "ui/ide/features/agents/__tests__/queuedMessages.test.tsx", "ui/ide/features/agents/__tests__/rewindList.test.tsx", "ui/ide/features/agents/__tests__/rewindMenu.test.tsx", "ui/ide/features/agents/__tests__/runOutput.test.tsx", "ui/ide/features/agents/__tests__/streamedReplies.test.tsx", "ui/ide/features/agents/composerModel.ts", "ui/ide/features/agents/model.ts", "ui/ide/features/agents/rewindPoints.ts"]
 related_specs: ["workflow.agent-start", "feature.session-usage", "feature.freeze-report"]
-last_doc_update_at: "2026-12-24T20:44:20Z"
-last_verified_at: "2026-12-24T20:44:20Z"
-last_verified_code_commit: "9772a52"
-last_source_change_commit: "75cef49983e34079cdede44d0aa16f0ff461e4e7"
-last_source_change_at: "2026-12-25T01:35:27+07:00"
-source_fingerprint: "sha256:1c5e17b2f817fc2fdf20b6fb0efd9cdc6eba41a3f95926e7b4977c57a949c4f1"
+last_doc_update_at: "2026-12-25T17:45:19Z"
+last_verified_at: "2026-12-25T18:01:30Z"
+last_verified_code_commit: "b724c77"
+last_source_change_commit: "b724c77a6eb8e814834c50fff567665db2461945"
+last_source_change_at: "2026-12-26T00:33:06+07:00"
+source_fingerprint: "sha256:fbec76ba60d26a8240c50b4a9923a0fbf958d5fb5e8bbf24f4df0bfa223f4b23"
 ---
 
 # Queued messages, argument hints, rename and rewind in chats
@@ -24,7 +24,7 @@ Lets the user change what waits in a chat before the agent reads it, name a chat
 
 ## Observable behavior
 
-- **Reorder.** With two or more waiting messages, each row has a handle. Drag it with a mouse, pen or finger, or focus it and press ↑ or ↓; focus follows the message. A tap on the handle opens **Move up** and **Move down**.
+- **Reorder.** With two or more waiting messages, drag a row with a mouse, pen or finger, from anywhere except its buttons. Each row also has a handle: drag it, or focus it and press ↑ or ↓; focus follows the message. A message whose delivery is unconfirmed cannot be dragged. A tap on the handle opens **Move up** and **Move down**.
 - **Merge.** **Merge into previous** appears from the second message. The texts join on a new line (no break if one is empty), files appear once, and all images follow.
 - **Refused.** A move or merge is refused while a message is being sent, and for a message whose delivery is unconfirmed, since it may already have arrived. A merge needs its target to be the message right before it. In a project that is not trusted, move and merge are refused; remove still works.
 - **Argument hint.** When the message ends with a whole command name that has a hint, and the completion list is closed, the hint shows as ghost text. It is never part of the draft or the sent text. **Tab** fills it in, selected, so typing replaces it. **Escape** hides it for that text. An agent's suggested message takes the ghost text first. Phone and touch browsers have no Tab, so they show a **Fill hint** button.
@@ -43,7 +43,7 @@ Lets the user change what waits in a chat before the agent reads it, name a chat
 - `crates/ide-agent/src/model.rs`: `originalTitle` on a task.
 - `crates/ide-agent/src/skills.rs`: keeps a hint on disk when the agent omits it.
 - `crates/ide-host/src/ops/agent.rs` and `trust.rs`: move and merge commands and the untrusted-project list.
-- `ui/ide/features/agents/QueuedMessages.tsx`: queue rows, handle and merge.
+- `ui/ide/features/agents/QueuedMessages.tsx`: queue rows, dragging, handle and merge.
 - `ui/ide/features/agents/Composer.tsx` and `composerModel.ts`: hint ghost text, Tab and Fill hint.
 - `ui/ide/features/agents/SessionEditor.tsx` and `ActivityDot.tsx`: header, rename and the memoized `Entry` row using `replyTurns` and `replyTimes`.
 - `ui/ide/features/agents/model.ts`: `keptTimes` and `keptTurns` `WeakMap` caches used by `replyTimes` and `replyTurns`.

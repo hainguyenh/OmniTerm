@@ -190,6 +190,14 @@ impl Conversation {
         self.main.has_running_subagents() || self.subagents.iter().any(|s| s.timeline.has_running_subagents())
     }
 
+    /// Whether anything the agent started has not ended: a tool call or a subagent, here or in
+    /// a subagent, one that waits for the user included.
+    pub fn has_open_work(&self) -> bool {
+        std::iter::once(&self.main)
+            .chain(self.subagents.iter().map(|s| &s.timeline))
+            .any(|t| t.has_open_tools() || t.has_open_subagents())
+    }
+
     /// Settles what an ended turn of the task left open. Subagents work on (in the background).
     pub fn end_turn(&mut self, done: Option<f64>) -> Vec<(Session, usize)> {
         self.main.end_turn(done).into_iter().map(|i| (None, i)).collect()
@@ -197,6 +205,7 @@ impl Conversation {
 
     /// Settles everything left open once the agent is gone, subagents included.
     pub fn settle(&mut self, now: f64) -> Vec<(Session, usize)> {
+        self.main.drop_held_tools();
         let mut out: Vec<(Session, usize)> = self.main.end_turn(None).into_iter().map(|i| (None, i)).collect();
         out.extend(self.main.stop_subagents(now).into_iter().map(|i| (None, i)));
         for s in &mut self.subagents {
@@ -255,6 +264,10 @@ mod tests {
         assert_eq!(c.owner(Some("child")), sub);
         assert_eq!(c.owner(Some("root")), None);
 
+        let runs_on =
+            json!({"sessionUpdate": "subagent_update", "sessionId": "child", "model": "Opus 5.6", "effort": "High"});
+        assert_eq!(c.apply(Some("root"), &runs_on, 13.0), vec![(None, 0)]);
+        // An update that doesn't name them leaves them as they are.
         let done = json!({"sessionUpdate": "subagent_update", "sessionId": "child", "state": {"state": "idle", "stopReason": "end_turn"}});
         let changed = c.apply(Some("root"), &done, 20.0);
         assert!(!c.can_stop_child("child"));
@@ -278,6 +291,8 @@ mod tests {
                 started_ms: 10.0,
                 ended_ms: Some(20.0),
                 cancellable: true,
+                model: Some("Opus 5.6".into()),
+                effort: Some("High".into()),
             }
         );
         assert_eq!(c.label("child").as_deref(), Some("Explore"));

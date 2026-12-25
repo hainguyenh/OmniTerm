@@ -1,7 +1,7 @@
 /**
  * The messages waiting for the turn to end: reorder, merge into the one before, send now, edit or
- * drop. A message is moved by dragging its handle (mouse, pen or finger), with ↑ / ↓ on the
- * focused handle, or from the menu a tap on the handle opens. Everything names messages by id:
+ * drop. A message is moved by dragging its row anywhere but on a button (mouse, pen or finger),
+ * with ↑ / ↓ on its focused handle, or from the menu a tap on the handle opens. Everything names messages by id:
  * the queue drains meanwhile, and the backend refuses what is no longer as it was shown.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
@@ -107,11 +107,14 @@ export function QueuedMessages({ task }: { task: AgentTask }) {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [dragging]);
 
-  const handleProps = (id: string) => ({
-    onPointerDown: (e: PointerEvent<HTMLButtonElement>) => {
+  const dragProps = (id: string) => ({
+    onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
       if (e.button !== 0) return;
-      // Moves keep coming to the handle once the pointer has left it.
-      e.currentTarget.setPointerCapture?.(e.pointerId);
+      const button = (e.target as Element).closest("button");
+      if (button && !button.matches("[data-handle]:enabled")) return;
+      // Moves keep coming once the pointer has left the row. The handle captures its own press:
+      // the click that follows goes to whoever holds the pointer, and a tap opens its menu.
+      (button ?? e.currentTarget).setPointerCapture?.(e.pointerId);
       dragEnded.current = false;
       press.current = { id, y: e.clientY, dragged: false };
     },
@@ -131,6 +134,9 @@ export function QueuedMessages({ task }: { task: AgentTask }) {
     onPointerCancel: endDrag,
     // Also when the list repaints under the pointer (reordered from another window).
     onLostPointerCapture: endDrag,
+  });
+
+  const handleProps = (id: string) => ({
     onKeyDown: (e: KeyboardEvent) => {
       if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
       e.preventDefault();
@@ -159,6 +165,7 @@ export function QueuedMessages({ task }: { task: AgentTask }) {
     <div className={styles.queue} aria-label={tx("Queued messages")}>
       {queue.map((q, index) => {
         const previous = queue[index - 1];
+        const movable = queue.length > 1 && !q.deliveryUncertain;
         return (
           <div
             key={q.id}
@@ -168,8 +175,10 @@ export function QueuedMessages({ task }: { task: AgentTask }) {
             }}
             className={styles.queued}
             data-queued=""
+            data-movable={movable ? "" : undefined}
             data-dragged={dragging?.id === q.id ? "" : undefined}
             data-drop={dropMark(q)}
+            {...(movable && dragProps(q.id))}
           >
             {queue.length > 1 ? (
               <button

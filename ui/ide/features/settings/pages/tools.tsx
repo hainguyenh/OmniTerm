@@ -19,6 +19,7 @@ import {
 import { Button, Checkbox, IconButton, Input, Menu, tooltipAttrs, type SelectOption, T } from "@/ui";
 import { NumberInput, Row, SearchLabel, Section, Select, SettingSelect } from "../components/Form";
 import { useLabelMatch, useSetting } from "../components/context";
+import { LIMITS } from "../model/schema";
 import { selectPage, setQuery } from "../model/staging";
 import { MCP_SERVER_PAGE } from "./mcpServer";
 import type { PageSpec } from "./spec";
@@ -691,6 +692,26 @@ export const TOOLS_PAGES: PageSpec[] = [
             key: "agents.promptSuggestions",
             label: "Suggest the next message (Claude)",
             hint: "Claude suggests your next message after a turn; Tab accepts it. Each suggestion uses a small extra request. Open chats pick this up when they next connect.",
+          },
+        ],
+      },
+      {
+        title: "Idle chats",
+        options: [
+          {
+            kind: "toggle",
+            key: "agents.stopIdle",
+            label: "Stop the agent of an idle chat",
+            hint: "Frees its memory; your next message starts it again with the conversation intact, a little slower. An agent that still runs a command, tool or sub-agent is not idle.",
+          },
+          {
+            kind: "number",
+            key: "agents.stopIdleMinutes",
+            label: "Stop it after",
+            min: LIMITS.agentIdleMinutes.min,
+            max: LIMITS.agentIdleMinutes.max,
+            integer: true,
+            unit: "min",
           },
         ],
       },
