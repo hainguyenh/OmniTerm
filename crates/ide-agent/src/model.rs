@@ -486,6 +486,12 @@ pub enum AgentEntry {
         ended_ms: Option<f64>,
         /// Whether it can be stopped on its own.
         cancellable: bool,
+        /// The model it runs on, by its display name; `None` until the agent says.
+        #[serde(default)]
+        model: Option<String>,
+        /// Its reasoning effort, by its display name; `None` when the agent doesn't say.
+        #[serde(default)]
+        effort: Option<String>,
     },
     /// A message between sessions in a subagent's conversation: its task (`incoming`) or its report.
     Message {

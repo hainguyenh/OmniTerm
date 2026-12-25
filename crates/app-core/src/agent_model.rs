@@ -29,7 +29,7 @@ fn home_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-pub(crate) fn format_effort(effort: &str) -> String {
+pub fn format_effort(effort: &str) -> String {
     let lower = effort.trim().to_ascii_lowercase();
     match lower.as_str() {
         "high" => "High".to_string(),

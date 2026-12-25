@@ -966,7 +966,7 @@ async fn a_subagent_settles_on_whatever_says_it_ended() {
     let item = |v: Value| (false, json!({"method": "item/completed", "params": {"threadId": "s", "item": v}}));
     let spawn = |child: &str| {
         item(json!({"id": format!("spawn-{child}"), "type": "collabAgentToolCall", "tool": "spawnAgent",
-            "receiverThreadIds": [child], "status": "completed"}))
+            "receiverThreadIds": [child], "status": "completed", "model": "gpt-5.5", "reasoningEffort": "low"}))
     };
     let activity = |child: &str, kind: &str| {
         item(json!({"id": format!("{kind}-{child}"), "type": "subAgentActivity", "kind": kind,
@@ -1007,6 +1007,11 @@ async fn a_subagent_settles_on_whatever_says_it_ended() {
             activity("told", "interacted"),
             started("told"),
             spawn("stopped"),
+            (
+                false,
+                json!({"method": "thread/settings/updated", "params": {"threadId": "stopped",
+                    "threadSettings": {"model": "gpt-5.5-mini", "effort": "high"}}}),
+            ),
         ],
     };
     let (ours, theirs) = tokio::io::duplex(1 << 16);
@@ -1048,6 +1053,21 @@ async fn a_subagent_settles_on_whatever_says_it_ended() {
     reach("waited", &["running", "idle end_turn"]).await;
     reach("followed", &["running", "idle cancelled"]).await;
     reach("told", &["running"]).await;
+    // What each runs on: as asked at the launch, then as its thread's settings say.
+    let runs_on = |child: &str| -> Vec<(Value, Value)> {
+        let of = client.of("s");
+        let cards = of.iter().filter(|u| u["sessionUpdate"] == "subagent_update" && u["sessionId"] == child);
+        cards.filter(|u| u.get("model").is_some()).map(|u| (u["model"].clone(), u["effort"].clone())).collect()
+    };
+    assert_eq!(runs_on("done"), [(json!("GPT-5.5"), json!("Low"))]);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while runs_on("stopped").len() < 2 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the settings of the thread are reported");
+    assert_eq!(runs_on("stopped")[1].1, json!("High"));
     // Stop on a subagent with no turn to interrupt still frees its card.
     acp.notify("session/cancel", json!({"sessionId": "stopped"})).unwrap();
     reach("stopped", &["running", "idle cancelled"]).await;

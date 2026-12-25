@@ -392,7 +392,8 @@ impl Shim {
                 pending,
                 settings: Settings::default(),
                 chosen: Vec::new(),
-                tr: Translator::new(id, cwd.clone(), self.subagents.load(Ordering::Acquire)),
+                tr: Translator::new(id, cwd.clone(), self.subagents.load(Ordering::Acquire))
+                    .with_transcript(self.transcript(&cwd, id)),
                 probe: context::Probe::default(),
                 turn: None,
                 unprompted: false,
@@ -1125,7 +1126,8 @@ impl Session {
             st.pending = true;
             let mut old = std::mem::replace(
                 &mut st.tr,
-                Translator::new(&self.id, self.cwd.clone(), shim.subagents.load(Ordering::Acquire)),
+                Translator::new(&self.id, self.cwd.clone(), shim.subagents.load(Ordering::Acquire))
+                    .with_transcript(shim.transcript(&self.cwd, &self.id)),
             );
             // The process is replaced: what it was running ends with it.
             old.stop_children()

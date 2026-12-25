@@ -7,9 +7,15 @@
 
 use super::{Child, Translator, Update, tools};
 use crate::BACKGROUND_TASKS_UPDATE;
+use app_core::agent_model::format_effort;
+use app_core::claude_model_label::model_label;
+use app_core::claude_session_tail::SessionTail;
+use app_core::claude_subagents::subagent_path;
 use serde_json::{Value, json};
 
 const AGENT_TASK: &str = "local_agent";
+/// The transcript can lag behind the stream, and a model without effort levels never has one.
+const MAX_EFFORT_READS: u8 = 5;
 
 fn text<'a>(msg: &'a Value, key: &str) -> Option<&'a str> {
     msg.get(key).and_then(Value::as_str).filter(|s| !s.is_empty())
@@ -33,6 +39,42 @@ impl Child {
 }
 
 impl Translator {
+    /// The model and effort subagent `card` runs on, from its message `msg`, when they changed.
+    pub(super) fn child_runs_on(&mut self, card: &str, msg: &Value) -> Option<Update> {
+        let child = self.children.get(card)?;
+        let model = msg
+            .pointer("/message/model")
+            .and_then(Value::as_str)
+            .filter(|m| !m.is_empty() && *m != "<synthetic>")
+            .map(|m| model_label(m).unwrap_or_else(|| m.to_owned()));
+        let mut effort = text(msg, "effort").map(format_effort);
+        let read = effort.is_none() && child.effort.is_none() && child.effort_reads < MAX_EFFORT_READS;
+        if read {
+            effort = self.transcript_effort(card);
+        }
+        let child = self.children.get_mut(card)?;
+        child.effort_reads += u8::from(read);
+        let mut update = json!({ "sessionUpdate": "subagent_update", "sessionId": card });
+        let mut changed = false;
+        for (key, new, shown) in [("model", model, &mut child.model), ("effort", effort, &mut child.effort)] {
+            if new.is_some() && new != *shown {
+                update[key] = json!(new);
+                *shown = new;
+                changed = true;
+            }
+        }
+        changed.then(|| Update { session: child.parent.clone(), update })
+    }
+
+    /// The effort in the subagent's own transcript: the stream doesn't always carry it.
+    fn transcript_effort(&self, card: &str) -> Option<String> {
+        let (agent, _) = self.agent_ids.iter().find(|(_, owner)| *owner == card)?;
+        let path = subagent_path(self.transcript.as_deref()?, agent)?;
+        let mut tail = SessionTail::new(true);
+        tail.poll(&path).ok()?;
+        tail.state().effort.as_deref().map(format_effort)
+    }
+
     /// The subagent a task frame is about, by its task id, else the tool use it names.
     fn card_of(&self, msg: &Value) -> Option<String> {
         let by_task = text(msg, "task_id").and_then(|id| self.agent_ids.get(id));

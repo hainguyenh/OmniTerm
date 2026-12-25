@@ -87,6 +87,28 @@ describe("subagents without a running card", () => {
   });
 });
 
+describe("a subagent at work", () => {
+  const row = (patch: object) => {
+    const child = { type: "subagent", id: "ag", title: "general-purpose", status: "running", ...patch };
+    act(() => useAgents.setState({
+      tasks: new Map([[task.id, { ...task, working: true }]]),
+      entries: new Map([[task.id, [child as unknown as AgentEntry]]]),
+      providers: [{ id: "claude", name: "Claude" }] as never,
+    }));
+    render(<SessionEditor input={{ kind: "agent", key: task.id, data: { task: task.id } }} />);
+    return within(screen.getByLabelText("Subagents at work")).getByRole("button", { name: /general-purpose/ });
+  };
+
+  it("says which agent it is, its model and effort, and its step without the chat's folder", () => {
+    expect(row({ model: "Opus 5.6", effort: "High", activity: "cd /repo && ls" }))
+      .toHaveTextContent(/^Claude · general-purpose · Opus 5\.6 · High · ls$/);
+  });
+
+  it("leaves out what isn't known", () => {
+    expect(row({ model: null, activity: "cd /repo" })).toHaveTextContent(/^Claude · general-purpose$/);
+  });
+});
+
 describe("the lists and counts of chats", () => {
   const delegating = { ...task, id: "task-b", title: "Delegating", working: true, updatedMs: 1 };
 

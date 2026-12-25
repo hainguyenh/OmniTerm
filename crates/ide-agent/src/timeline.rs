@@ -199,13 +199,25 @@ impl Timeline {
                     started_ms: now,
                     ended_ms: None,
                     cancellable: false,
+                    model: None,
+                    effort: None,
                 });
                 self.cards.insert(id.to_owned(), i);
                 i
             }
         };
-        let AgentEntry::Subagent { title, description, status, error, started_ms, ended_ms, cancellable, .. } =
-            &mut self.entries[index]
+        let AgentEntry::Subagent {
+            title,
+            description,
+            status,
+            error,
+            started_ms,
+            ended_ms,
+            cancellable,
+            model,
+            effort,
+            ..
+        } = &mut self.entries[index]
         else {
             return (index, false);
         };
@@ -215,6 +227,12 @@ impl Timeline {
         }
         if let Some(v) = update.get("description") {
             *description = v.as_str().map(str::to_owned);
+        }
+        if let Some(v) = update.get("model") {
+            *model = v.as_str().map(str::to_owned);
+        }
+        if let Some(v) = update.get("effort") {
+            *effort = v.as_str().map(str::to_owned);
         }
         if let Some(v) = update.get("capabilities") {
             *cancellable = v.get("cancel").is_some_and(Value::is_object);

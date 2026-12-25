@@ -264,6 +264,10 @@ mod tests {
         assert_eq!(c.owner(Some("child")), sub);
         assert_eq!(c.owner(Some("root")), None);
 
+        let runs_on =
+            json!({"sessionUpdate": "subagent_update", "sessionId": "child", "model": "Opus 5.6", "effort": "High"});
+        assert_eq!(c.apply(Some("root"), &runs_on, 13.0), vec![(None, 0)]);
+        // An update that doesn't name them leaves them as they are.
         let done = json!({"sessionUpdate": "subagent_update", "sessionId": "child", "state": {"state": "idle", "stopReason": "end_turn"}});
         let changed = c.apply(Some("root"), &done, 20.0);
         assert!(!c.can_stop_child("child"));
@@ -287,6 +291,8 @@ mod tests {
                 started_ms: 10.0,
                 ended_ms: Some(20.0),
                 cancellable: true,
+                model: Some("Opus 5.6".into()),
+                effort: Some("High".into()),
             }
         );
         assert_eq!(c.label("child").as_deref(), Some("Explore"));

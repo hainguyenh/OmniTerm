@@ -59,6 +59,7 @@ import { useTx, tx } from "@/platform/i18n";
 import { isImeKey } from "@/platform/ime";
 import { openDiff, withChain, type DiffData } from "@/features/vcs/diffInput";
 import { Meters, SessionStats } from "./SessionMeters";
+import { activityTitle } from "./activityTitle";
 import { useNow } from "./useNow";
 import { RewindMenu } from "./RewindMenu";
 import { SessionMcp } from "./SessionMcp";
@@ -1969,6 +1970,7 @@ function SubagentCard({
   const tx = useTx();
   const working = subagentWorking(entry.status);
   const title = subagentTitle(entry);
+  const activity = entry.activity && activityTitle(entry.activity, task.cwd);
   return (
     <div className={styles.subagent} role="group" aria-label={title}>
       <div className={styles.subagentHead}>
@@ -1995,9 +1997,9 @@ function SubagentCard({
       {entry.description && entry.description !== title && (
         <div className={styles.subagentDescription}>{entry.description}</div>
       )}
-      {working && entry.activity && (
-        <div className={styles.subagentActivity} {...tooltipAttrs(entry.activity, undefined, true)}>
-          {shortTitle(task, entry.activity)}
+      {working && activity && (
+        <div className={styles.subagentActivity} {...tooltipAttrs(entry.activity ?? "", undefined, true)}>
+          {activity}
         </div>
       )}
       {entry.error && (
@@ -2081,6 +2083,8 @@ function WorkingSubagents({ task, entries, onOpen }: {
   const working = activeChildren(entries);
   const unlisted = unlistedAgents(task.background, working);
   if (!working.length && !unlisted.length) return null;
+  const provider = providerName(task.provider);
+  const activity = (child: SubagentEntry) => child.activity && activityTitle(child.activity, task.cwd);
   const stop = (id: string) =>
     void stopBackgroundTask(task.id, id).catch((e: unknown) =>
       notifications().notify({ level: "error", title: "Could not stop subagent", body: String(e) }),
@@ -2092,8 +2096,8 @@ function WorkingSubagents({ task, entries, onOpen }: {
           <SubagentStatusIcon status={child.status} />
           <button type="button" className={styles.backgroundText} onClick={() => onOpen(child.id)}
             {...tooltipAttrs(child.activity || subagentTitle(child), undefined, true)}>
-            {subagentTitle(child)}
-            {child.activity && <span className={styles.muted}> · {shortTitle(task, child.activity)}</span>}
+            {[provider, subagentTitle(child), child.model, child.effort].filter(Boolean).join(" · ")}
+            {activity(child) && <span className={styles.muted}> · {activity(child)}</span>}
           </button>
           {child.startedMs != null && <Elapsed since={child.startedMs} />}
           {canStopChild(task, child) && (
@@ -2105,7 +2109,7 @@ function WorkingSubagents({ task, entries, onOpen }: {
         <div className={styles.backgroundTask} key={agent.id}>
           <SubagentStatusIcon status="running" />
           <span className={styles.backgroundText} {...tooltipAttrs(agent.description, undefined, true)}>
-            {agent.description || agent.kind}
+            {provider} · <span>{agent.description || agent.kind}</span>
           </span>
           {agent.startedMs != null && <Elapsed since={agent.startedMs} />}
           {task.capabilities?.backgroundTasks && (
