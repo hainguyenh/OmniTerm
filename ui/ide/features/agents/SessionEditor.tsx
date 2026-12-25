@@ -28,6 +28,7 @@ import type {
 } from "@/bindings";
 import { executeAction } from "@/platform/actions";
 import { call, commands, onIdeEvent } from "@/platform/ipc";
+import { shortcutLabel } from "@/platform/keymap";
 import { basename, relativeDir, useProject } from "@/platform/project";
 import { notifications, useEditorShown, type EditorInput } from "@/workbench/contributions";
 import { confirm } from "@/workbench/messages";
@@ -896,6 +897,7 @@ function Stream({
                 kind: "action",
                 action: "agents.quoteReply",
                 label: "Quote",
+                shortcut: shortcutLabel("agents.quoteSelection"),
                 arg: { task: task.id, text },
               });
             }

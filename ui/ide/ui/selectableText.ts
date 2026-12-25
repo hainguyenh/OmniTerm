@@ -7,7 +7,7 @@
 import { writeClipboardText } from "@/platform/clipboard";
 import { isTauri } from "@/platform/ipc";
 import type { KeyboardEvent } from "react";
-import { hasPrimaryModifier, formatBinding } from "@/platform/keymap";
+import { hasPrimaryModifier, formatBinding, hostBinding } from "@/platform/keymap";
 import type { MenuItem } from "./Menu";
 import styles from "./SelectableText.module.css";
 
@@ -36,7 +36,7 @@ export function copyMenuFor(target: EventTarget | null): MenuItem[] | null {
       id: "copy",
       label: "Copy",
       icon: "copy",
-      shortcut: formatBinding("Meta+C"),
+      shortcut: formatBinding(hostBinding("Meta+C")),
       disabled: !text,
       run: () => void copyText(text),
     },

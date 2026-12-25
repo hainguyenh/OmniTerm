@@ -6,6 +6,8 @@ import { EDITOR_WHEN } from "@/editor/lsp/actions";
 import { getAction, isActionEnabled, registerActions } from "@/platform/actions";
 import { setContext } from "@/platform/context";
 import { PRESETS, installKeyboardDispatcher, normalizeBinding, useKeymap } from "@/platform/keymap";
+import { usePlatform } from "@/platform/platformInfo";
+import { ContextMenuHost } from "@/ui";
 import { replyActions } from "../replyActions";
 import { SessionEditor } from "../SessionEditor";
 import { composerDraft, updateComposer, useAgents } from "../store";
@@ -131,6 +133,23 @@ it("is disabled for a selection that is blank or outside the focused transcript"
   expect(quoteEnabled()).toBe(true);
   act(() => stream.blur());
   expect(quoteEnabled()).toBe(false);
+});
+
+it.each([
+  ["windows", "intellij-windows", {}, "Ctrl+C", "Ctrl+Q"],
+  ["linux", "intellij-windows", { "agents.quoteSelection": ["Alt+Q"] }, "Ctrl+C", "Alt+Q"],
+  ["macos", "intellij-macos", {}, "⌘C", "⌃Q"],
+])("shows this system's Copy and Quote shortcuts in the menu (%s)", (os, preset, overrides, copy, quote) => {
+  const platform = usePlatform.getState();
+  usePlatform.setState({ os });
+  dispose.push(() => usePlatform.setState(platform, true));
+  useKeymap.setState({ preset, overrides });
+  const { message, stream } = renderSession();
+  render(<ContextMenuHost />);
+  selectByMouse(message, stream);
+  fireEvent.contextMenu(message);
+  expect(screen.getByRole("menuitem", { name: /Copy/ })).toHaveTextContent(copy);
+  expect(screen.getByRole("menuitem", { name: /Quote/ })).toHaveTextContent(quote);
 });
 
 it("does not quote into an archived task", () => {

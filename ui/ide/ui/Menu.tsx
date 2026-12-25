@@ -35,6 +35,8 @@ export type MenuItem =
       /** A check mark in this state instead of the action's own `toggled` (one row per argument). */
       checked?: boolean;
       icon?: IconName | (string & {});
+      /** Shown instead of the action's own, for a row another action's keystroke also runs. */
+      shortcut?: string;
       disabled?: boolean;
     }
   | {
@@ -88,7 +90,7 @@ export function resolveMenuItems(items: MenuItem[]): Resolved[] {
         key: typeof item.arg === "string" ? `${item.action}|${item.arg}` : item.action,
         label: tx(item.label) ?? a.title,
         icon: item.icon ?? a.icon,
-        shortcut: shortcutLabel(item.action),
+        shortcut: item.shortcut ?? shortcutLabel(item.action),
         disabled: !!item.disabled || !isActionEnabled(a, undefined, item.arg),
         checked: item.checked ?? actionToggled(a),
         run: () => void executeActionFrom("menu", item.action, item.arg),
