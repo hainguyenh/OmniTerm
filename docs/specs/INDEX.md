@@ -4,7 +4,7 @@ OmniTerm is a desktop terminal, connection manager and IDE. This map covers the 
 
 ## Agent sessions
 
-- [Launch an agent, select a profile and reopen work](workflows/agent-start.md) – Start a task, create or select a local Claude profile, reopen history, choose a worktree or rewind a chat.
+- [Launch an agent, select a profile and reopen work](workflows/agent-start.md) – Start a task, create or select a local Claude profile, reopen history, choose a worktree, rewind a chat or stop idle chats.
 - [Queued messages, argument hints, rename and rewind in chats](features/agent-chat.md) – Reorder or merge waiting messages, fill skill argument hints, rename a chat, search the rewind list, open run details and check smooth streaming in long chats.
 - [Agent completion and input alerts](features/agent-notifications.md) – Choose which chat and terminal events should get your attention, in the app or as system notifications.
 - [Chat attachments and path links](workflows/chat-paths.md) – Find files with `@`, reveal folders in Explorer and open a transcript path in an editor.
@@ -63,6 +63,7 @@ The checks below link behavior to regression suites, not to a claim of full line
 | Rewind, quote and suggested prompt | `rewindMenu.test.tsx`, `quoteSelection.test.tsx`, `promptSuggestion.test.tsx` | Rewind a disposable chat; accept a real suggestion with Tab. |
 | Queue order, merging and argument hints | `queuedMessages.test.tsx`, `argumentHint.test.tsx`, `ide-agent` tests | Drag a waiting message on a phone. |
 | Rename a chat and search the rewind list | `headerRename.test.tsx`, `rewindList.test.tsx` | Clear a name and check that the original title returns. |
+| Stopping the agent of an idle chat | `ide-agent/src/tests.rs`, `notificationSettings.test.ts` | Leave a background command running past the idle time; the agent must stay. |
 | Working state for work the agent starts itself | `ide-agent/src/tests.rs`, `native/claude/tests.rs` | Suspend and resume a chat whose background task reports back. |
 | Open chats in the Sessions panel | `useSessionsChats.test.tsx`, `SessionsPanelChats.test.tsx` | Hand a chat to a terminal pane and close the pane. |
 | System notifications and unread badge | `osNotifications.test.ts`, `unreadBadge.test.ts`, `system_notify.rs` | Use an installed build; compare two windows. |

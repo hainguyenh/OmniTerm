@@ -3,7 +3,7 @@
 ## [v0.2.3] — 2026-12-24
 
 ### Added
-- **Queued messages**: Reorder waiting messages by dragging their handle, with the ↑ and ↓ keys, or with **Move up** and **Move down**. **Merge into previous** joins a message to the one before it. A message being sent cannot be moved or merged.
+- **Queued messages**: Reorder waiting messages by dragging them anywhere except on their buttons, with the ↑ and ↓ keys, or with **Move up** and **Move down**. **Merge into previous** joins a message to the one before it. A message being sent cannot be moved or merged.
 - **Argument hints**: A skill command that takes arguments shows its hint as faint text after the command. Press Tab to fill it in, or Escape to hide it. The hint is never sent.
 - **Rewind search**: The rewind list shows the newest messages first, with send times. For turns that edited files it shows the lines added and removed, and you can type to search messages and attachment names.
 - **Web Access sign-in by QR code**: Each address on your network has a QR code button; allow other devices on this network first. Scan the code with another device, then type the six-digit code that device shows into OmniTerm and press **Confirm**. Nothing is approved from the browser.
@@ -13,6 +13,7 @@
 - **Plugin packages**: Each release page now offers the official plugins as separate downloads. Install one from **Settings → Plugins** with **Install Plugin from Package File…**.
 - **Quota as used or remaining**: Agent Quota can show how much is used or how much is left, in the lines above terminals, the **Agent quota** panel, the tab strip rings and the status bar. Choose it under **Quota lines** in the Agent Quota settings. Limits still count used quota.
 - **Muted quota colors**: A second color set for quota shows white-grey under 80% used, dark orange from 80% and dark red from 90%.
+- **Idle chats**: Choose how long a chat stays idle before its agent is stopped, 5 minutes or more, or turn this off, under **Settings → Agents → Chat → Idle chats**. Your next message starts the agent again with the conversation intact.
 
 ### Changed
 - **Web Access window**: Web Access has its own window, opened from the **Web Access** button in the status bar, the button on the right sidebar, or an old link to its former Settings page. The window is compact, with icon-only QR code and Copy buttons for each address.
@@ -25,6 +26,7 @@
 - **Run details**: The details of a background run now show how long it has been running, and its command and output have copy buttons.
 - **Chat header**: The agent's logo stands in for its name, and an icon after the chat's name shows whether it works in the local checkout or a worktree. A Claude chat with a profile shows the profile. A name you give a chat stays, also as its tab title, and the agent's own titles no longer replace it. An empty name restores the original title.
 - **Agent notices**: A notice names the agent, its Claude profile when that is not the default, and the folder it works in.
+- **Subagents at work**: Each row above the message box now names the agent (Claude, Codex and so on), then the subagent, its model and its effort when the agent reports them. A `cd` into the chat's own folder is left out, and folders inside it show as `./folder`.
 - **Git settings**: The six version control pages are now one **Git** page. Old links and searches still open it.
 - **Show IDE settings**: The Editor, Code and Run groups are now hidden until you turn on this switch below the settings list. Their values are kept, and search still finds them.
 - **Settings look**: Settings pages use the app's theme colours, so the Accent setting applies. Each page has one shared layout, and its **Reset** button appears only when it has unsaved changes.
@@ -37,6 +39,8 @@
 - **Chat box on a phone**: The context and usage buttons sit beside the **@** button instead of on a row of their own.
 - **Branch in the status and title bar**: In a workspace with several projects, both now follow the focused chat, as they already did for files and terminals.
 - **Agent quota panel**: The usage bars are visible again, and an active chat is named by its title instead of a long id.
+- **Idle chats**: The agent of an idle chat is no longer stopped while a command it left running after its reply is still going.
+- **Shortcuts in right-click menus**: On Windows and Linux, Copy, Cut and Paste show Ctrl instead of Meta or the macOS symbol. **Quote** in a chat now shows its shortcut.
 
 ## [v0.2.2] — 2026-12-23
 

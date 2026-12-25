@@ -9,11 +9,11 @@ tags: ["index", "search", "cancel"]
 source_paths: ["crates/ide-core/src/event.rs", "crates/ide-core/src/settings.rs", "crates/ide-host/src/index_scope.rs", "crates/ide-host/src/ops/nav.rs", "crates/ide-host/src/ops/project.rs", "crates/ide-host/src/ops/search.rs", "crates/ide-host/src/project.rs", "crates/ide-host/tests/index_exclusions.rs", "crates/ide-index/src/filter.rs", "crates/ide-index/src/lib.rs", "crates/ide-index/src/tests.rs", "crates/ide-index/src/worker.rs", "crates/ide-search/src/engine.rs", "crates/ide-search/src/files.rs", "crates/ide-search/src/ignored.rs", "crates/ide-search/src/lib.rs", "crates/ide-search/src/mask.rs", "crates/ide-search/src/references.rs", "src-tauri/src/ide/project_bridge.rs", "ui/ide/features/settings/components/Form.module.css", "ui/ide/features/settings/components/Form.tsx", "ui/ide/features/settings/components/SettingHelp.tsx", "ui/ide/features/settings/dialog/SettingsDialog.tsx", "ui/ide/features/settings/model/__tests__/indexSettings.test.ts", "ui/ide/features/settings/model/indexSchema.ts", "ui/ide/features/settings/model/schema.ts", "ui/ide/features/settings/pages/OptionsPage.tsx", "ui/ide/features/settings/pages/__tests__/indexing.test.tsx", "ui/ide/features/settings/pages/indexing.tsx", "ui/ide/features/settings/pages/spec.ts", "ui/ide/workbench/StatusBar.module.css", "ui/ide/workbench/StatusBar.tsx", "ui/ide/workbench/__tests__/stopScan.test.tsx", "ui/ide/workbench/tasks.ts", "ui/platform/indexScope.ts", "ui/workbench/__tests__/projectIndexing.test.ts", "ui/workbench/projectIndexing.ts", "ui/workbench/settings/settingsLayout.ts"]
 related_specs: ["architecture.workspace-storage", "feature.commit-projects", "feature.settings-window", "workflow.chat-paths"]
 last_doc_update_at: "2026-12-24T11:52:01Z"
-last_verified_at: "2026-12-24T11:52:01Z"
-last_verified_code_commit: "c2cf028"
-last_source_change_commit: "570aeae32561e7d96c4eeff6c84c050f5a0bfb30"
-last_source_change_at: "2026-12-24T18:45:46+07:00"
-source_fingerprint: "sha256:fad3f377cbef2fac4d97c7b8836d567e60169d89c07cad95d6ef1db0b9aedff3"
+last_verified_at: "2026-12-25T18:01:30Z"
+last_verified_code_commit: "b724c77"
+last_source_change_commit: "b724c77a6eb8e814834c50fff567665db2461945"
+last_source_change_at: "2026-12-26T00:33:06+07:00"
+source_fingerprint: "sha256:dd109fd1ec53372ac88540acc4c2c7188725e42832b0b19d5d6add5bb5f632cd"
 ---
 
 # Index exclusions and scan cancellation

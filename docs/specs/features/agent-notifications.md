@@ -6,14 +6,14 @@ kind: "feature"
 status: "verified"
 summary: "Choose which chat and terminal events should get your attention."
 tags: ["notifications", "agent", "settings", "terminal"]
-source_paths: ["crates/ide-agent/src/acp/mod.rs", "crates/ide-agent/src/acp/tests.rs", "crates/ide-agent/src/lib.rs", "crates/ide-agent/src/model.rs", "crates/ide-agent/src/tests.rs", "ui/ide/bindings.ts", "ui/ide/features/agents/__tests__/agentNotifications.test.ts", "ui/ide/features/agents/store.ts", "ui/ide/features/settings/pages/AgentNotificationSettings.tsx", "ui/ide/features/settings/pages/Behavior.module.css", "ui/ide/features/settings/pages/__tests__/AgentNotificationSettings.test.tsx", "ui/ide/features/settings/model/behaviorSchema.ts", "ui/ide/features/settings/pages/behavior.tsx", "ui/ide/workbench/agentNotifications.ts", "ui/ide/workbench/notificationStore.ts", "ui/ide/workbench/osNotifications.ts", "ui/ide/workbench/__tests__/osNotifications.test.ts", "ui/terminal/__tests__/agentAlerts.test.ts", "ui/terminal/agentAlerts.ts", "ui/utils/terminalStream.ts", "ui/ide/features/agents/noticeSubject.ts", "ui/ide/workbench/Notifications.tsx", "ui/ide/workbench/__tests__/notificationStripeMenu.test.tsx", "ui/ide/workbench/toolwindows/ToolWindows.tsx", "crates/ide-core/src/settings.rs", "ui/ide/workbench/unreadBadge.ts", "ui/ide/workbench/__tests__/unreadBadge.test.ts", "crates/ide-app/src/commands/system_notify.rs", "ui/ide/features/settings/pages/SystemNotificationsRow.tsx", "ui/ide/features/settings/pages/__tests__/SystemNotificationsRow.test.tsx", "ui/ide/workbench/chime.ts", "ui/ide/workbench/__tests__/chime.test.ts"]
+source_paths: ["crates/ide-agent/src/acp/mod.rs", "crates/ide-agent/src/acp/tests.rs", "crates/ide-agent/src/lib.rs", "crates/ide-agent/src/model.rs", "crates/ide-agent/src/tests.rs", "crates/ide-app/src/commands/system_notify.rs", "crates/ide-core/src/settings.rs", "ui/ide/bindings.ts", "ui/ide/features/agents/__tests__/agentNotifications.test.ts", "ui/ide/features/agents/noticeSubject.ts", "ui/ide/features/agents/store.ts", "ui/ide/features/settings/model/behaviorSchema.ts", "ui/ide/features/settings/pages/AgentNotificationSettings.tsx", "ui/ide/features/settings/pages/Behavior.module.css", "ui/ide/features/settings/pages/SystemNotificationsRow.tsx", "ui/ide/features/settings/pages/__tests__/AgentNotificationSettings.test.tsx", "ui/ide/features/settings/pages/__tests__/SystemNotificationsRow.test.tsx", "ui/ide/features/settings/pages/behavior.tsx", "ui/ide/workbench/Notifications.tsx", "ui/ide/workbench/__tests__/chime.test.ts", "ui/ide/workbench/__tests__/notificationStripeMenu.test.tsx", "ui/ide/workbench/__tests__/osNotifications.test.ts", "ui/ide/workbench/__tests__/unreadBadge.test.ts", "ui/ide/workbench/agentNotifications.ts", "ui/ide/workbench/chime.ts", "ui/ide/workbench/notificationStore.ts", "ui/ide/workbench/osNotifications.ts", "ui/ide/workbench/toolwindows/ToolWindows.tsx", "ui/ide/workbench/unreadBadge.ts", "ui/terminal/__tests__/agentAlerts.test.ts", "ui/terminal/agentAlerts.ts", "ui/utils/terminalStream.ts"]
 related_specs: ["workflow.agent-start", "workflow.process-confirmation", "feature.web-access"]
 last_doc_update_at: "2026-12-24T13:58:36Z"
-last_verified_at: "2026-12-24T18:35:34Z"
-last_verified_code_commit: "75cef49"
-last_source_change_commit: "d278ab27cfd7b5e3c05f91894104768fa73fd7d6"
-last_source_change_at: "2026-12-25T01:35:20+07:00"
-source_fingerprint: "sha256:e57b26afe696e475a6ba7180c53aec0d77230813c1722569d06f59cfb3380a4b"
+last_verified_at: "2026-12-25T18:01:30Z"
+last_verified_code_commit: "b724c77"
+last_source_change_commit: "b724c77a6eb8e814834c50fff567665db2461945"
+last_source_change_at: "2026-12-26T00:33:06+07:00"
+source_fingerprint: "sha256:3c3c22bd6ddd79f2b302aa85feb093be4ece2dc852133c6b679f105fc51887ac"
 ---
 
 # Agent completion and input alerts
