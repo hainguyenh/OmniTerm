@@ -3,7 +3,7 @@
 use crate::model::{AgentEntry, AgentPlanItem, AgentSubagentStatus, AgentToolDiff, AgentToolStatus};
 use ide_core::IpcPath;
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Tool output kept per call; longer output keeps its tail.
 const MAX_OUTPUT: usize = 64 * 1024;
@@ -13,6 +13,9 @@ pub(crate) struct Timeline {
     pub entries: Vec<AgentEntry>,
     tools: HashMap<String, usize>,
     plan: Option<usize>,
+    /// Tool calls a turn left running when it ended normally (a command that outlives it), until
+    /// the agent reports their end. Their entries settle with the turn, so this keeps track.
+    held: HashSet<String>,
     /// Subagent cards, by the subagent's session id.
     cards: HashMap<String, usize>,
     /// Session messages, by message id.
@@ -81,11 +84,15 @@ impl Timeline {
                     }
                 };
                 self.merge_tool(index, update);
+                self.release_tool(index);
                 out.changed.push(index);
             }
             "tool_call_update" => {
                 let Some(&index) = self.tools.get(&str_field(update, "toolCallId")) else { return out };
                 self.merge_tool(index, update);
+                if update.get("status").is_some() {
+                    self.release_tool(index);
+                }
                 out.changed.push(index);
             }
             "plan" => {
@@ -280,6 +287,51 @@ impl Timeline {
         self.cards.values().any(|&i| {
             matches!(self.entries.get(i), Some(AgentEntry::Subagent { status: AgentSubagentStatus::Running, .. }))
         })
+    }
+
+    /// Whether any subagent has not ended: at work, or waiting for the user.
+    pub fn has_open_subagents(&self) -> bool {
+        self.cards.values().any(|&i| {
+            matches!(
+                self.entries.get(i),
+                Some(AgentEntry::Subagent {
+                    status: AgentSubagentStatus::Running | AgentSubagentStatus::NeedsInput,
+                    ..
+                })
+            )
+        })
+    }
+
+    /// The agent reported on the tool call at `index`: once that ended, nothing holds it open.
+    fn release_tool(&mut self, index: usize) {
+        if let AgentEntry::Tool { id, status: AgentToolStatus::Completed | AgentToolStatus::Failed, .. } =
+            &self.entries[index]
+        {
+            self.held.remove(id);
+        }
+    }
+
+    fn open_tools(&self) -> impl Iterator<Item = &String> {
+        self.entries.iter().filter_map(|e| match e {
+            AgentEntry::Tool { id, status: AgentToolStatus::Pending | AgentToolStatus::Running, .. } => Some(id),
+            _ => None,
+        })
+    }
+
+    /// Remembers the tool calls still running: the turn ends normally without their result.
+    pub fn hold_open_tools(&mut self) {
+        let open: Vec<String> = self.open_tools().cloned().collect();
+        self.held.extend(open);
+    }
+
+    /// The agent is gone, and what it ran with it.
+    pub fn drop_held_tools(&mut self) {
+        self.held.clear();
+    }
+
+    /// Whether a command or other tool call still runs, in a turn or after it.
+    pub fn has_open_tools(&self) -> bool {
+        !self.held.is_empty() || self.open_tools().next().is_some()
     }
 
     /// Marks the subagents still working as stopped (their agent is gone).

@@ -190,6 +190,14 @@ impl Conversation {
         self.main.has_running_subagents() || self.subagents.iter().any(|s| s.timeline.has_running_subagents())
     }
 
+    /// Whether anything the agent started has not ended: a tool call or a subagent, here or in
+    /// a subagent, one that waits for the user included.
+    pub fn has_open_work(&self) -> bool {
+        std::iter::once(&self.main)
+            .chain(self.subagents.iter().map(|s| &s.timeline))
+            .any(|t| t.has_open_tools() || t.has_open_subagents())
+    }
+
     /// Settles what an ended turn of the task left open. Subagents work on (in the background).
     pub fn end_turn(&mut self, done: Option<f64>) -> Vec<(Session, usize)> {
         self.main.end_turn(done).into_iter().map(|i| (None, i)).collect()
@@ -197,6 +205,7 @@ impl Conversation {
 
     /// Settles everything left open once the agent is gone, subagents included.
     pub fn settle(&mut self, now: f64) -> Vec<(Session, usize)> {
+        self.main.drop_held_tools();
         let mut out: Vec<(Session, usize)> = self.main.end_turn(None).into_iter().map(|i| (None, i)).collect();
         out.extend(self.main.stop_subagents(now).into_iter().map(|i| (None, i)));
         for s in &mut self.subagents {

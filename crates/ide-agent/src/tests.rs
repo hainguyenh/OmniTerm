@@ -240,6 +240,15 @@ impl Handler for FakeAgent {
                     self.say(&session, "running it in the background");
                     return Ok(json!({"stopReason": "end_turn"}));
                 }
+                if text == "leave a command" {
+                    // It outlives the turn, and nothing but its own entry says so.
+                    self.update(
+                        &session,
+                        json!({"sessionUpdate": "tool_call", "toolCallId": "held", "title": "sleep 900",
+                        "kind": "execute", "status": "in_progress"}),
+                    );
+                    return Ok(json!({"stopReason": "end_turn"}));
+                }
                 if text == "delegate" {
                     self.delegate(&session);
                     return Ok(json!({"stopReason": "end_turn"}));
@@ -3542,6 +3551,61 @@ async fn an_idle_agent_is_not_stopped_under_a_running_subagent() {
     wait_for_card(&mgr, &id, AgentSubagentStatus::Done).await;
     tokio::time::sleep(Duration::from_millis(600)).await;
     assert!(!live());
+    mgr.shutdown();
+}
+
+async fn ready_task(mgr: &AgentManager, prompt: &str) -> String {
+    let task = mgr
+        .create(NewAgentTask {
+            project_root: None,
+            prompt: text(prompt),
+            provider: "claude".into(),
+            config: Vec::new(),
+            isolation: Isolation::Local,
+            base: None,
+        })
+        .await
+        .unwrap();
+    wait_for(mgr, &task.id, AgentStatus::Ready).await;
+    task.id
+}
+
+/// A command its turn left running holds the agent, though its entry settled with the turn.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_idle_agent_is_not_stopped_under_a_command_that_outlives_its_turn() {
+    let tmp = tempfile::tempdir().unwrap();
+    let agent = Arc::new(FakeAgent::default());
+    let mgr = manager(tmp.path(), agent.clone());
+    mgr.set_idle_release(Duration::from_millis(200));
+    let id = ready_task(&mgr, "leave a command").await;
+    let live = || mgr.task(&id).unwrap().live.lock().as_ref().is_some_and(|l| !l.peer.is_closed());
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert!(live());
+    let update = |status: &str| {
+        agent.update("s1", json!({"sessionUpdate": "tool_call_update", "toolCallId": "held", "status": status}));
+    };
+    update("in_progress");
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert!(live());
+    update("completed");
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    assert!(!live());
+    mgr.shutdown();
+}
+
+/// Turned off, an idle agent stays; a chat that already waits follows a changed setting.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_idle_agent_is_stopped_only_while_the_setting_is_on() {
+    let tmp = tempfile::tempdir().unwrap();
+    let agent = Arc::new(FakeAgent::default());
+    let mgr = manager(tmp.path(), agent.clone());
+    let on = Arc::new(AtomicBool::new(true));
+    let setting = on.clone();
+    mgr.set_idle_release_hook(Box::new(move || setting.load(Ordering::Acquire).then_some(Duration::from_millis(500))));
+    let id = ready_task(&mgr, "again").await;
+    on.store(false, Ordering::Release);
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    assert!(mgr.task(&id).unwrap().live.lock().as_ref().is_some_and(|l| !l.peer.is_closed()));
     mgr.shutdown();
 }
 

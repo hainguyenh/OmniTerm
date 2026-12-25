@@ -20,6 +20,8 @@ export const AGENT_SETTINGS_DEFAULTS: ResolvedAgentSettings = {
   sendWith: "enter",
   whileRunning: "queue",
   promptSuggestions: false,
+  stopIdle: true,
+  stopIdleMinutes: 5,
   defaults: {},
   mcpServers: {},
   sessionFolders: [],

@@ -43,7 +43,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Receives the events of one project's tasks.
 pub type AgentSink = Arc<dyn Fn(AgentEvent) + Send + Sync>;
@@ -71,9 +71,8 @@ enum SteerFailure {
     Unconfirmed,
 }
 const STDERR_LINES: usize = 20;
-/// An agent idle this long after its turn is stopped when it can reload its session
-/// (`session/load`): the next message starts it again where it left off.
-const IDLE_RELEASE: Duration = Duration::from_secs(5 * 60);
+/// How often a chat that waits to be stopped looks whether it still is idle.
+const IDLE_CHECK: Duration = Duration::from_secs(30);
 /// Updates of a session's state rather than its conversation.
 const SESSION_STATE: [&str; 5] =
     ["session_info_update", "config_option_update", "current_mode_update", "available_commands_update", "usage_update"];
@@ -141,6 +140,9 @@ pub type SessionFoldersFn = dyn Fn() -> Vec<ide_core::settings::SessionFolder> +
 
 /// Whether the user wants suggested prompts (Settings › Agents).
 pub type SuggestionsFn = dyn Fn() -> bool + Send + Sync;
+
+/// How long an agent stays idle before it is stopped, `None` for never (Settings › Agents).
+pub type IdleReleaseFn = dyn Fn() -> Option<Duration> + Send + Sync;
 type SuggestionsHook = Arc<RwLock<Option<Arc<SuggestionsFn>>>>;
 
 struct Shared {
@@ -159,8 +161,7 @@ struct Shared {
     drafts: Mutex<drafts::Drafts>,
     /// One pre-session lookup of commands and settings per provider, including failed attempts.
     command_fetches: Mutex<HashMap<String, tokio::sync::watch::Receiver<bool>>>,
-    /// [`IDLE_RELEASE`], in milliseconds (shorter in tests).
-    idle_release_ms: AtomicU64,
+    idle_release_hook: RwLock<Option<Arc<IdleReleaseFn>>>,
     mcp_servers_hook: RwLock<Option<Arc<McpServersFn>>>,
     session_folders_hook: RwLock<Option<Arc<SessionFoldersFn>>>,
 }
@@ -181,6 +182,11 @@ struct Known {
 impl Shared {
     fn spec(&self, id: &str) -> Option<provider::ProviderSpec> {
         self.providers.read().iter().find(|p| p.id == id).cloned()
+    }
+
+    fn idle_release(&self) -> Option<Duration> {
+        let hook = self.idle_release_hook.read().clone();
+        hook.map_or_else(|| ide_core::settings::AgentSettings::default().idle_release(), |hook| hook())
     }
 
     fn emit(&self, event: AgentEvent) {
@@ -493,6 +499,13 @@ impl TaskState {
             || self.conversation.has_running_subagents()
     }
 
+    /// Nothing the agent started is still going: no turn, no work of its own, no background task
+    /// (ambient ones too), no command or other tool call, and no subagent. Only then may its
+    /// process be stopped: what still ran would be lost, its result never reaching the chat.
+    fn at_rest(&self) -> bool {
+        !self.working() && self.background_tasks.is_empty() && !self.conversation.has_open_work()
+    }
+
     /// The one rule for "this chat is working", which every surface reads. Waiting for the
     /// user's answer, and a chat the user suspended, are not working.
     fn is_working(&self) -> bool {
@@ -574,8 +587,8 @@ struct Task {
     turn_started: AtomicBool,
     /// Turns sent so far: an idle release scheduled before the latest one is void.
     turns: AtomicU64,
-    /// Bumped when the agent's last background task finishes: an idle release scheduled
-    /// before that is void, the usual delay starts over from the report.
+    /// Bumped by each idle release scheduled, and when the agent's last background task
+    /// finishes: one scheduled before that is void, the usual delay starts over.
     idle_epoch: AtomicU64,
     /// Settings already sent this session (`(option, value)`), so a refusal is not retried.
     config_sent: Mutex<HashSet<(String, String)>>,
@@ -591,7 +604,7 @@ struct Task {
 impl AgentManager {
     #[cfg(test)]
     fn set_idle_release(&self, delay: Duration) {
-        self.shared.idle_release_ms.store(delay.as_millis() as u64, Ordering::Relaxed);
+        self.set_idle_release_hook(Box::new(move || Some(delay)));
     }
 
     /// Loads the project's saved tasks. Spawned work runs on `runtime`.
@@ -629,7 +642,7 @@ impl AgentManager {
             discoverer: RwLock::new(drafts::cli_discoverer()),
             drafts: Mutex::new(HashMap::new()),
             command_fetches: Mutex::new(HashMap::new()),
-            idle_release_ms: AtomicU64::new(IDLE_RELEASE.as_millis() as u64),
+            idle_release_hook: RwLock::new(None),
             mcp_servers_hook: RwLock::new(None),
             session_folders_hook: RwLock::new(None),
         });
@@ -761,6 +774,11 @@ impl AgentManager {
     /// connected keeps the choice it started with.
     pub fn set_suggestions_hook(&self, hook: Box<SuggestionsFn>) {
         *self.suggestions_hook.write() = Some(Arc::from(hook));
+    }
+
+    /// Provides how long an agent stays idle before it is stopped; the default without one.
+    pub fn set_idle_release_hook(&self, hook: Box<IdleReleaseFn>) {
+        *self.shared.idle_release_hook.write() = Some(Arc::from(hook));
     }
 
     /// Provides the extra session folders the user added in settings.
@@ -2559,7 +2577,13 @@ impl Task {
             let mut cancelled = self.cancel_pending.swap(false, Ordering::AcqRel);
             tokio::time::sleep(TURN_GRACE).await;
             let steering = self.steering.lock().await;
-            let changed = self.state.lock().conversation.end_turn(Some(now_ms()));
+            let changed = {
+                let mut s = self.state.lock();
+                if !cancelled && result.as_ref().is_ok_and(|stop| stop != "cancelled") {
+                    s.conversation.main.hold_open_tools();
+                }
+                s.conversation.end_turn(Some(now_ms()))
+            };
             self.mark_dirty(changed);
             let next = {
                 let mut s = self.state.lock();
@@ -2614,52 +2638,56 @@ impl Task {
         }
     }
 
-    /// Stops the agent's process once the task has stayed idle for [`IDLE_RELEASE`], so
-    /// finished tasks don't keep an agent (and what it started) running. Only an agent that
-    /// reloads its session: the next message starts it again with the conversation intact.
-    /// A turn's background tasks outlive it: the release waits for the last one, and the
-    /// delay runs again once the agent reports it done.
+    /// Stops the agent's process once the task has stayed idle for the time set in Settings
+    /// › Agents, so finished tasks don't keep an agent (and what it started) running. Only an
+    /// agent that reloads its session: the next message starts it again with the conversation
+    /// intact. While anything still runs (see [`TaskState::at_rest`]) the time doesn't count;
+    /// it starts over once nothing does. A later call replaces this one.
     fn release_when_idle(self: &Arc<Self>) {
         let turn = self.turns.load(Ordering::Acquire);
-        let epoch = self.idle_epoch.load(Ordering::Acquire);
-        let delay = Duration::from_millis(self.shared.idle_release_ms.load(Ordering::Relaxed));
+        let epoch = self.idle_epoch.fetch_add(1, Ordering::AcqRel) + 1;
         let task = Arc::downgrade(self);
+        let shared = self.shared.clone();
         self.shared.runtime.spawn(async move {
-            tokio::time::sleep(delay).await;
-            let Some(task) = task.upgrade() else { return };
-            if task.turns.load(Ordering::Acquire) != turn
-                || task.idle_epoch.load(Ordering::Acquire) != epoch
-                || task.state.lock().working()
-                || !task.permissions.lock().is_empty()
-            {
-                return;
-            }
-            // Stopping now would orphan what the agent still runs in the background: its
-            // result would never reach the conversation. Wait for the last task; when it
-            // is done, its report voids this schedule and starts the delay over.
-            let waiting = {
-                let s = task.state.lock();
-                !s.background_tasks.is_empty() || s.conversation.has_running_subagents()
-            };
-            if waiting && task.live.lock().as_ref().is_some_and(|l| l.resumable && !l.peer.is_closed()) {
-                tracing::debug!("agent task {}: idle, waiting for its background tasks", task.id);
-                task.release_when_idle();
-                return;
-            }
-            let live = {
-                let mut live = task.live.lock();
-                {
-                    let s = task.state.lock();
-                    if s.manually_paused() || s.unprompted || task.idle_epoch.load(Ordering::Acquire) != epoch {
+            let mut idle_since = Some(Instant::now());
+            loop {
+                // Read each time, so a changed setting also applies to chats that already wait.
+                let delay = shared.idle_release();
+                let left = delay.map(|d| d.saturating_sub(idle_since.map_or(Duration::ZERO, |at| at.elapsed())));
+                tokio::time::sleep(left.unwrap_or(IDLE_CHECK).min(IDLE_CHECK)).await;
+                let Some(task) = task.upgrade() else { return };
+                let live = {
+                    // Held across the checks, so no work can start on the process in between.
+                    let mut live = task.live.lock();
+                    if !live.as_ref().is_some_and(|l| l.resumable && !l.peer.is_closed()) {
                         return;
                     }
+                    let asking = !task.permissions.lock().is_empty();
+                    let s = task.state.lock();
+                    // Whatever ends a turn, the agent's own work or a pause schedules anew.
+                    if task.turns.load(Ordering::Acquire) != turn
+                        || task.idle_epoch.load(Ordering::Acquire) != epoch
+                        || s.working()
+                        || s.manually_paused()
+                    {
+                        return;
+                    }
+                    if asking || !s.at_rest() {
+                        idle_since = None;
+                        continue;
+                    }
+                    let since = *idle_since.get_or_insert_with(Instant::now);
+                    if shared.idle_release().is_none_or(|delay| since.elapsed() < delay) {
+                        continue;
+                    }
+                    live.take()
+                };
+                if let Some(live) = live {
+                    tracing::debug!("agent task {}: idle, stopping the agent until the next message", task.id);
+                    live.peer.kill();
+                    task.settle_gone();
                 }
-                if live.as_ref().is_some_and(|l| l.resumable && !l.peer.is_closed()) { live.take() } else { None }
-            };
-            if let Some(live) = live {
-                tracing::debug!("agent task {}: idle, stopping the agent until the next message", task.id);
-                live.peer.kill();
-                task.settle_gone();
+                return;
             }
         });
     }
