@@ -103,6 +103,41 @@ it("moves a message dragged by its handle, with a pointer or a finger", () => {
   expect(screen.queryByRole("menu")).toBeNull();
 });
 
+it("moves a message dragged by its text or its row", async () => {
+  render(<QueuedMessages task={task(a, b, c)} />);
+  const text = screen.getByText("message c");
+  pointer(text, "pointerdown", 75);
+  pointer(text, "pointermove", 5);
+  expect(rows()[0]!.dataset.drop).toBe("before");
+  pointer(text, "pointerup", 5);
+  expect(move).toHaveBeenLastCalledWith("task-a", "c", "a");
+  await settle();
+  pointer(rows()[0]!, "pointerdown", 15);
+  pointer(rows()[0]!, "pointermove", 89);
+  pointer(rows()[0]!, "pointerup", 89);
+  expect(move).toHaveBeenLastCalledWith("task-a", "a", null);
+});
+
+it("does not drag from a row's buttons, nor a single or an unconfirmed message", () => {
+  const drag = (el: Element) => {
+    pointer(el, "pointerdown", 75);
+    pointer(el, "pointermove", 5);
+    expect(rows().some((row) => row.dataset.drop)).toBe(false);
+    pointer(el, "pointerup", 5);
+  };
+  const view = render(<QueuedMessages task={task(a, b, c)} />);
+  for (const name of ["Send now", "Merge into previous", "Edit", "Remove"]) {
+    const button = screen.getAllByRole("button", { name }).at(-1)!;
+    drag(button);
+    drag(button.firstElementChild!);
+  }
+  view.rerender(<QueuedMessages task={task(a, b, message("c", { deliveryUncertain: true }))} />);
+  drag(screen.getByText("message c"));
+  view.rerender(<QueuedMessages task={task(a)} />);
+  drag(screen.getByText("message a"));
+  expect(move).not.toHaveBeenCalled();
+});
+
 it("drags a message to the end", () => {
   render(<QueuedMessages task={task(a, b, c)} />);
   const handle = handles()[0]!;

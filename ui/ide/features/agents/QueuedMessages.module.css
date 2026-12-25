@@ -12,6 +12,13 @@
   border-radius: var(--radius-row);
   background: var(--bg-elev);
 }
+.queued[data-movable] {
+  cursor: grab;
+  /* A finger dragging the row moves the message, not the page. */
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
 .queuedText {
   flex: 1;
   min-width: 0;
@@ -32,10 +39,6 @@
   border-radius: var(--radius-small);
   color: var(--fg-muted);
   cursor: grab;
-  /* A finger dragging the handle moves the message, not the page. */
-  touch-action: none;
-  -webkit-user-select: none;
-  user-select: none;
 }
 .handle:hover:enabled {
   color: var(--fg-strong);
@@ -55,6 +58,7 @@
 }
 .queued[data-dragged] {
   opacity: 0.55;
+  cursor: grabbing;
 }
 .queued[data-dragged] .handle {
   cursor: grabbing;
