@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, screen } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { ask, confirm, message } from '@tauri-apps/plugin-dialog'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
@@ -43,7 +43,8 @@ describe('dialogs', () => {
     button.focus()
     const answer = confirm('Continue?')
     const shown = await dialog()
-    expect(shown.contains(document.activeElement)).toBe(true)
+    // The dialog takes focus in an effect, which can run after it is already in the DOM.
+    await waitFor(() => expect(shown.contains(document.activeElement)).toBe(true))
     await act(async () => {
       fireEvent.keyDown(document, { key: 'Escape' })
     })
