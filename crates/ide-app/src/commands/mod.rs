@@ -145,6 +145,8 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
         agent::agent_delete_profile_session,
         agent::agent_prompt,
         agent::agent_unqueue,
+        agent::agent_move_queued,
+        agent::agent_merge_queued,
         agent::agent_send_queued_now,
         agent::agent_set_paused,
         agent::agent_set_config,

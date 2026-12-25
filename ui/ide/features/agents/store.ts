@@ -9,6 +9,7 @@ import type {
   AgentEntry,
   AgentEvent,
   AgentImage,
+  AgentCredits,
   AgentLimit,
   AgentProvider,
   AgentTask,
@@ -22,6 +23,7 @@ import { editorService, notifications, notifyTabTitlesChanged, toolWindowService
 import { tx } from "@/platform/i18n";
 import { confirm } from "@/workbench/messages";
 import { notifyAgent } from "@/workbench/agentNotifications";
+import { noticeSubject } from "./noticeSubject";
 import { confirmProcessStop } from "@/platform/confirmProcessStop";
 import { bypassDefaults, canSend, emptyDraft, toPrompt, type ComposerDraft, type FileRef } from "./composerModel";
 import { withQuote } from "./conversation";
@@ -77,6 +79,10 @@ interface AgentsState {
   /** Last reading by task, never reused across sessions with different accounts. */
   limits: Map<string, AgentLimit[]>;
   limitReported: Map<string, number>;
+  /** Account credits by task, as last reported: a reading without them keeps these. */
+  credits: Map<string, AgentCredits>;
+  /** Reset credits left by task, where the agent reports them. */
+  resetCredits: Map<string, number>;
   draft: Draft;
   composers: Map<string, ComposerDraft>;
   /** The composer typed in last: where "Send to Agent" adds references. */
@@ -146,6 +152,8 @@ export const useAgents = create<AgentsState>(() => ({
   providers: [],
   limits: new Map(),
   limitReported: new Map(),
+  credits: new Map(),
+  resetCredits: new Map(),
   draft: savedDraft(load<Partial<Draft>>(DRAFT_KEY, {})),
   composers: new Map(),
   lastComposer: HOME,
@@ -384,11 +392,21 @@ export function disconnect() {
     changes: new Map(),
     limits: new Map(),
     limitReported: new Map(),
+    credits: new Map(),
+    resetCredits: new Map(),
     docked: null,
     lastTask: null,
     homeOpen: false,
     scrollPositions: new Map(),
   });
+}
+
+const finishedListeners = new Set<(task: AgentTask) => void>();
+
+/** Calls `listener` when a chat's agent has finished, whether or not the chat is in view. */
+export function onAgentFinished(listener: (task: AgentTask) => void): () => void {
+  finishedListeners.add(listener);
+  return () => void finishedListeners.delete(listener);
 }
 
 function onEvent(e: AgentEvent) {
@@ -412,8 +430,10 @@ function onEvent(e: AgentEvent) {
     }
     case "turnCompleted": {
       const task = s.tasks.get(e.task);
-      if (task?.status === "ready" && !task.paused && !viewing(task.id)) {
-        notifyAgent("chat", "finished", sessionKey(task.id), () => openTask(task.id));
+      if (task?.status !== "ready" || task.paused) break;
+      for (const listener of finishedListeners) listener(task);
+      if (!viewing(task.id)) {
+        notifyAgent("chat", "finished", sessionKey(task.id), () => openTask(task.id), noticeSubject(task, s.providers));
       }
       break;
     }
@@ -426,6 +446,10 @@ function onEvent(e: AgentEvent) {
       limits.delete(e.id);
       const limitReported = new Map(s.limitReported);
       limitReported.delete(e.id);
+      const credits = new Map(s.credits);
+      credits.delete(e.id);
+      const resetCredits = new Map(s.resetCredits);
+      resetCredits.delete(e.id);
       const unread = new Set(s.unread);
       unread.delete(e.id);
       useAgents.setState({
@@ -433,6 +457,8 @@ function onEvent(e: AgentEvent) {
         composers,
         limits,
         limitReported,
+        credits,
+        resetCredits,
         unread,
         ...(s.docked === e.id ? { docked: null } : {}),
       });
@@ -455,10 +481,25 @@ function onEvent(e: AgentEvent) {
     case "limits": {
       // Preserve report order, not task creation or last message time. The
       // draft uses the newest report matching its exact provider and profile.
+      // Connecting repeats the last reading: it must not replace one that arrived meanwhile.
+      const reportedMs = e.reportedMs ?? Date.now();
+      if ((s.limitReported.get(e.task) ?? 0) > reportedMs) break;
       const limits = new Map(s.limits);
       limits.delete(e.task);
       limits.set(e.task, e.limits);
-      useAgents.setState({ limits, limitReported: new Map(s.limitReported).set(e.task, Date.now()) });
+      useAgents.setState({
+        limits,
+        limitReported: new Map(s.limitReported).set(e.task, reportedMs),
+        ...(e.credits ? { credits: new Map(s.credits).set(e.task, e.credits) } : {}),
+      });
+      break;
+    }
+    case "account": {
+      // Read apart from the windows: what it leaves out keeps its last value.
+      useAgents.setState({
+        ...(e.credits ? { credits: new Map(s.credits).set(e.task, e.credits) } : {}),
+        ...(e.resetCredits != null ? { resetCredits: new Map(s.resetCredits).set(e.task, e.resetCredits) } : {}),
+      });
       break;
     }
     case "entry": {
@@ -496,7 +537,7 @@ function notifyChange(prev: AgentTask | undefined, task: AgentTask) {
   // Ready also follows a cancellation; only turnCompleted proves normal completion.
   if (!change || change === "finished" || viewing(task.id)) return;
   if (change === "input") {
-    notifyAgent("chat", change, key, () => openTask(task.id));
+    notifyAgent("chat", change, key, () => openTask(task.id), noticeSubject(task, useAgents.getState().providers));
     return;
   }
   notifications().notify({
@@ -848,9 +889,19 @@ export async function importProfileSession(
   profileId: string | null,
   profileBindingKey: string | null,
 ) {
+  openTask((await importProfileSessionTask(provider, sessionId, profileId, profileBindingKey)).id);
+}
+
+/** `importProfileSession` without opening the task. */
+export async function importProfileSessionTask(
+  provider: string,
+  sessionId: string,
+  profileId: string | null,
+  profileBindingKey: string | null,
+): Promise<AgentTask> {
   const task = await call(commands.agentImportProfileSession(provider, sessionId, profileId, profileBindingKey));
   useAgents.setState((s) => ({ tasks: new Map(s.tasks).set(task.id, task) }));
-  openTask(task.id);
+  return task;
 }
 
 /** Permanently deletes a terminal session's transcript from the profile's folder. */
@@ -1014,6 +1065,12 @@ export async function editQueued(task: string, queued: string): Promise<void> {
 }
 
 export const removeQueued = (task: string, queued: string) => call(commands.agentUnqueue(task, queued));
+/** Puts a queued message just before `before`, or last (`null`). */
+export const moveQueued = (task: string, queued: string, before: string | null) =>
+  call(commands.agentMoveQueued(task, queued, before));
+/** Joins a queued message to `into`, the one right before it. */
+export const mergeQueued = (task: string, queued: string, into: string) =>
+  call(commands.agentMergeQueued(task, queued, into));
 export async function sendQueuedNow(task: string, queued: string) {
   await call(commands.agentSendQueuedNow(task, queued));
 }

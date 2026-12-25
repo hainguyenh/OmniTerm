@@ -24,7 +24,8 @@ export interface SessionsPanelProps {
   activeTabId: string | null
   onShowTab: (tabId: string) => void
   /** Start a session: an agent command or, with a null command, a plain terminal. */
-  onStart: (project: QuickStartProject | null, command: string | null) => void
+  /** `background`: asked for by someone else (a browser), so the panes stay as they are. */
+  onStart: (project: QuickStartProject | null, command: string | null, options?: { background?: boolean }) => void
   /** Open a fresh pane that resumes a remembered agent session. */
   onResume: (session: StoredAgentSession, command: string) => void
   /** When given, a Bookmarks view (pinned workspaces, bookmarked sessions) joins the filter chips. */

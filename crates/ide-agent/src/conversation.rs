@@ -185,6 +185,11 @@ impl Conversation {
         self.subagents.retain(|_| keep.next().unwrap_or(true));
     }
 
+    /// Whether any subagent is still at work (not one that waits for the user).
+    pub fn has_running_subagents(&self) -> bool {
+        self.main.has_running_subagents() || self.subagents.iter().any(|s| s.timeline.has_running_subagents())
+    }
+
     /// Settles what an ended turn of the task left open. Subagents work on (in the background).
     pub fn end_turn(&mut self, done: Option<f64>) -> Vec<(Session, usize)> {
         self.main.end_turn(done).into_iter().map(|i| (None, i)).collect()

@@ -204,6 +204,7 @@
   "menu.git": "Git",
   "menu.help": "帮助",
   "menu.mainMenu": "主菜单",
+  "notifications.agentHome": "主目录",
   "window.caption.minimize": "最小化",
   "window.caption.maximize": "最大化",
   "window.caption.restore": "向下还原",

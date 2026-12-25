@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { QuotaSnapshot } from '../usage/types'
 
 import { QuotaProfilesDashboard } from '../QuotaProfilesDashboard'
+import { DEFAULT_QUOTA_CONFIG } from '../quotaConfig'
 import { getProfileDashboard, resetProfileDashboard, setDashboardOpen, setDiscoveredProfiles } from '../profileDashboard'
 import { getQuotaState, resetQuotaStore } from '../quotaStore'
 
@@ -54,6 +55,18 @@ describe('QuotaProfilesDashboard', () => {
     expect(screen.queryByText(/Use now/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Fetch quota for claude-work' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Fetch all' })).toBeInTheDocument()
+  })
+
+  it('shows what is left, with the limit marker mirrored, when the user chose that', async () => {
+    seed({
+      config: { ...DEFAULT_QUOTA_CONFIG, display: { ...DEFAULT_QUOTA_CONFIG.display, show: 'remaining', palette: 'muted' } },
+      profiles: [profile(reading(85, 30))],
+    })
+    await renderDashboard()
+    const cell = screen.getByLabelText('5H 15% left')
+    expect(cell.querySelector('.aq-pd-fill')).toHaveStyle({ width: '15%' })
+    expect(cell.querySelector<HTMLElement>('.aq-pd-fill')?.style.background).toBe('var(--aq-muted-high)')
+    expect(cell.querySelector('.aq-pd-limit')).toHaveStyle({ left: '10%' })
   })
 
   it('collapses multiple active terminals for the same profile into one row', async () => {

@@ -457,6 +457,24 @@
   gap: 2px;
   padding-left: 6px;
 }
+/* A tablet: the strip is as high as a finger's buttons on it, which web.css asks of every strip but
+   the fixed height above overrides. */
+@media (pointer: coarse) {
+  :global([data-layout]:not([data-layout="phone"])) .pane:not(.tabsVertical) .tabs {
+    height: 46px;
+    min-height: 46px;
+  }
+}
+/* A browser pane too narrow for both its tabs and Split Right keeps the tabs: splitting it would
+   leave two panes nobody can read, and Tab Actions still offers it. */
+:global([data-layout]) .pane:not(.tabsVertical) {
+  container-type: inline-size;
+}
+@container (width < 200px) {
+  .paneStrip .stripSplit {
+    display: none;
+  }
+}
 /* A pane of a split layout without tabs. */
 .emptyPane {
   flex: 1;

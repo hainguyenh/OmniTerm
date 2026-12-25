@@ -2,6 +2,7 @@ import type { AgentKind, QuotaWindow } from '../../features/agent-quota/usage/ty
 import { AGENT_KINDS } from '../../features/agent-quota/quotaConfig'
 import { formatReset } from '../../features/agent-quota/quotaPolicy'
 import type { QuotaState } from '../../features/agent-quota/quotaStore'
+import { mutedColor, type QuotaPalette } from '../../features/agent-quota/quotaView'
 
 /** Agent names as the workbench shows them (the mock's "Claude", "Codex", "Gemini"). */
 export const AGENT_NAMES: Record<AgentKind, string> = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity' }
@@ -194,9 +195,10 @@ export function footerAgents(
   return rows.some((row) => row.activeProfiles > 0) ? rows.filter((row) => row.activeProfiles > 0) : rows
 }
 
-/** Bar colour by usage, as in the mock: green, amber over 50%, red over 80%. */
-export function usageColor(pct: number | null): string {
+/** Bar colour by used %: green, amber over 50%, red over 80%; or the muted palette's steps. */
+export function usageColor(pct: number | null, palette: QuotaPalette): string {
   if (pct === null) return 'var(--border-strong)'
+  if (palette === 'muted') return mutedColor(pct)
   if (pct > 80) return 'var(--danger)'
   if (pct > 50) return 'var(--warning)'
   return 'var(--success)'

@@ -197,7 +197,7 @@ impl Timeline {
                 i
             }
         };
-        let AgentEntry::Subagent { title, description, status, error, ended_ms, cancellable, .. } =
+        let AgentEntry::Subagent { title, description, status, error, started_ms, ended_ms, cancellable, .. } =
             &mut self.entries[index]
         else {
             return (index, false);
@@ -216,6 +216,10 @@ impl Timeline {
         if let Some((next, message)) = update.get("state").and_then(subagent_status) {
             let working = matches!(next, AgentSubagentStatus::Running | AgentSubagentStatus::NeedsInput);
             stopped = !working && ended_ms.is_none();
+            // Resumed: its time counts from now, not across the pause.
+            if working && ended_ms.is_some() {
+                *started_ms = now;
+            }
             *ended_ms = if working { None } else { ended_ms.or(Some(now)) };
             *status = next;
             *error = message;
@@ -269,6 +273,13 @@ impl Timeline {
         *tools = count;
         *activity = latest;
         Some(index)
+    }
+
+    /// Whether any subagent is still at work (not one that waits for the user).
+    pub fn has_running_subagents(&self) -> bool {
+        self.cards.values().any(|&i| {
+            matches!(self.entries.get(i), Some(AgentEntry::Subagent { status: AgentSubagentStatus::Running, .. }))
+        })
     }
 
     /// Marks the subagents still working as stopped (their agent is gone).
@@ -387,6 +398,17 @@ fn tail(mut text: String) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_resumed_subagent_counts_its_time_from_the_resume() {
+        let mut t = Timeline::default();
+        let running = json!({"state": {"state": "running"}});
+        t.subagent("c", &running, 10.0);
+        t.subagent("c", &json!({"state": {"state": "idle", "stopReason": "end_turn"}}), 20.0);
+        t.subagent("c", &running, 500.0);
+        assert!(t.has_running_subagents());
+        assert!(matches!(t.entries[0], AgentEntry::Subagent { started_ms: 500.0, ended_ms: None, .. }));
+    }
 
     #[test]
     fn chunks_merge_into_one_message_until_another_entry_comes() {

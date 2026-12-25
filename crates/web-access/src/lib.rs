@@ -24,6 +24,9 @@ mod lockout;
 mod login;
 mod login_page;
 mod login_theme;
+mod pair_http;
+mod pair_page;
+mod pairing;
 mod protocol;
 mod server;
 mod sessions;
@@ -36,6 +39,7 @@ pub use auth::{
 pub use client::Client;
 pub use config::{ConfigStore, WebConfig, DEFAULT_PORT};
 pub use login_theme::LoginTheme;
+pub use pairing::{PairingOffer, PairingStatus};
 pub use protocol::MAX_MESSAGE_BYTES;
 pub use server::WebServer;
 
@@ -107,6 +111,8 @@ pub enum WebError {
     NotConfigured,
     #[error("port {0} is already in use")]
     PortInUse(u16),
+    #[error("Web Access is not serving that address")]
+    NotServing,
     #[error("the username must be 1 to {MAX_USERNAME_CHARS} characters")]
     InvalidUsername,
     #[error("the password must be {MIN_PASSWORD_CHARS} to {MAX_PASSWORD_CHARS} characters")]

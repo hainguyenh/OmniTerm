@@ -6,6 +6,8 @@ export function normalizeDir(path: string): string {
 
 /** Which folder the footer's Git widget describes, by what is in front of the user. */
 export interface FooterContext {
+  /** The folder of the active agent chat, or of the chat being started. */
+  chatFolder?: string | null
   /** The active editor tab's file, when an editor tab is active. */
   editorPath: string | null
   /** An active session tab: where its agent started, else where its shell is now. */
@@ -14,8 +16,9 @@ export interface FooterContext {
   defaultFolder: string | null
 }
 
-/** The path whose repository the footer shows: the session's folder, else the file, else the default project. */
+/** The path whose repository the footer shows: the chat's or session's folder, else the file, else the default project. */
 export function footerContextPath(context: FooterContext): string | null {
+  if (context.chatFolder) return context.chatFolder
   if (context.session) return context.session.launchCwd ?? context.session.cwd ?? context.defaultFolder
   return context.editorPath ?? context.defaultFolder
 }

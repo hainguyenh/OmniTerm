@@ -573,6 +573,12 @@ async fn play<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                     write.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
                     continue;
                 }
+                // Likewise the account read that follows a session: a server without it.
+                if actual["method"] == "account/rateLimits/read" && frame["method"] != "account/rateLimits/read" {
+                    let reply = json!({ "id": actual["id"], "error": { "code": -32601, "message": "unsupported" } });
+                    write.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
+                    continue;
+                }
                 break actual;
             };
             match frame.get("method") {
@@ -896,6 +902,157 @@ async fn usage_limits_fail_with_their_reset_time() {
         }
         r => panic!("expected a usage limit, got {r:?}"),
     }
+}
+
+/// A subagent resumed by message in a reloaded session: nothing announced its thread here.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resumed_subagent_thread_reports_its_state() {
+    let turn = |method: &str, thread: &str| json!({"method": method, "params": {"threadId": thread, "turn": {"id": format!("t-{thread}"), "status": "completed"}}});
+    let resume = json!({"id": "c1", "type": "collabAgentToolCall", "tool": "resumeAgent",
+        "receiverThreadIds": ["kid"], "status": "inProgress"});
+    let transcript = Transcript {
+        meta: Value::Null,
+        frames: vec![
+            (true, json!({"id": 1, "method": "initialize"})),
+            (false, json!({"id": 1, "result": {}})),
+            (true, json!({"method": "initialized"})),
+            (true, json!({"id": 2, "method": "model/list"})),
+            (false, json!({"id": 2, "result": {"data": []}})),
+            (true, json!({"id": 3, "method": "thread/start"})),
+            (false, json!({"id": 3, "result": {"thread": {"id": "s", "cwd": "/work", "turns": []}, "cwd": "/work"}})),
+            (true, json!({"id": 4, "method": "skills/list"})),
+            (false, json!({"id": 4, "result": {"data": []}})),
+            (false, json!({"method": "item/started", "params": {"threadId": "s", "item": resume}})),
+            (false, turn("turn/started", "kid")),
+            (false, turn("turn/completed", "kid")),
+        ],
+    };
+    let (ours, theirs) = tokio::io::duplex(1 << 16);
+    let client = Arc::new(Client::default());
+    let acp = attach(client.clone(), |events| {
+        let (read, write) = tokio::io::split(ours);
+        Ok(Peer::connect_framed(read, write, events, Framing::Lines))
+    })
+    .unwrap();
+    let (read, write) = tokio::io::split(theirs);
+    let player = tokio::spawn(async move { play(&transcript, read, write).await });
+    request(&acp, "initialize", json!({})).await.unwrap();
+    request(&acp, "session/new", json!({"sessionId": "s", "cwd": "/work"})).await.unwrap();
+    let states = || -> Vec<String> {
+        client
+            .of("s")
+            .iter()
+            .filter(|u| u["sessionUpdate"] == "subagent_update" && u["sessionId"] == "kid")
+            .filter_map(|u| u["state"]["state"].as_str().map(str::to_owned))
+            .collect()
+    };
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while states() != ["running", "idle"] {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("states: {:?}", states()));
+    let running = client.of("s").into_iter().find(|u| u["state"]["state"] == "running").unwrap();
+    assert_eq!(running["capabilities"], json!({ "cancel": {} }), "a resumed one can be stopped too");
+    player.await.unwrap();
+    acp.kill();
+}
+
+/// Codex says a subagent ended in more than its `turn/completed`, and names resumed ones
+/// with more tools than it once had. Shaped as the app-server 0.179 schema.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagent_settles_on_whatever_says_it_ended() {
+    let item = |v: Value| (false, json!({"method": "item/completed", "params": {"threadId": "s", "item": v}}));
+    let spawn = |child: &str| {
+        item(json!({"id": format!("spawn-{child}"), "type": "collabAgentToolCall", "tool": "spawnAgent",
+            "receiverThreadIds": [child], "status": "completed"}))
+    };
+    let activity = |child: &str, kind: &str| {
+        item(json!({"id": format!("{kind}-{child}"), "type": "subAgentActivity", "kind": kind,
+            "agentThreadId": child, "agentPath": format!("/root/{child}")}))
+    };
+    let collab = |tool: &str, child: &str, status: &str| {
+        item(json!({"id": format!("{tool}-{child}"), "type": "collabAgentToolCall", "tool": tool,
+            "receiverThreadIds": [child], "status": "completed", "agentsStates": {child: {"status": status}}}))
+    };
+    let started = |thread: &str| {
+        (
+            false,
+            json!({"method": "turn/started", "params": {"threadId": thread, "turn": {"id": format!("t-{thread}")}}}),
+        )
+    };
+    let transcript = Transcript {
+        meta: Value::Null,
+        frames: vec![
+            (true, json!({"id": 1, "method": "initialize"})),
+            (false, json!({"id": 1, "result": {}})),
+            (true, json!({"method": "initialized"})),
+            (true, json!({"id": 2, "method": "model/list"})),
+            (false, json!({"id": 2, "result": {"data": []}})),
+            (true, json!({"id": 3, "method": "thread/start"})),
+            (false, json!({"id": 3, "result": {"thread": {"id": "s", "cwd": "/work", "turns": []}, "cwd": "/work"}})),
+            (true, json!({"id": 4, "method": "skills/list"})),
+            (false, json!({"id": 4, "result": {"data": []}})),
+            spawn("done"),
+            activity("done", "completed"),
+            spawn("waited"),
+            collab("wait", "waited", "completed"),
+            // Said again, differently: the first end stands.
+            collab("closeAgent", "waited", "shutdown"),
+            // Resumed in a reloaded session: nothing announced these threads here.
+            collab("followupTask", "followed", "running"),
+            started("followed"),
+            activity("followed", "interrupted"),
+            activity("told", "interacted"),
+            started("told"),
+            spawn("stopped"),
+        ],
+    };
+    let (ours, theirs) = tokio::io::duplex(1 << 16);
+    let client = Arc::new(Client::default());
+    let acp = attach(client.clone(), |events| {
+        let (read, write) = tokio::io::split(ours);
+        Ok(Peer::connect_framed(read, write, events, Framing::Lines))
+    })
+    .unwrap();
+    let (read, write) = tokio::io::split(theirs);
+    let player = tokio::spawn(async move { play(&transcript, read, write).await });
+    request(&acp, "initialize", json!({})).await.unwrap();
+    request(&acp, "session/new", json!({"sessionId": "s", "cwd": "/work"})).await.unwrap();
+    let states = |child: &str| -> Vec<String> {
+        client
+            .of("s")
+            .iter()
+            .filter(|u| u["sessionUpdate"] == "subagent_update" && u["sessionId"] == child)
+            .filter_map(|u| {
+                let state = u["state"]["state"].as_str()?;
+                Some(match u["state"]["stopReason"].as_str() {
+                    Some(stop) => format!("{state} {stop}"),
+                    None => state.to_owned(),
+                })
+            })
+            .collect()
+    };
+    let reach = |child: &'static str, expected: &'static [&'static str]| async move {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while states(child) != expected {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{child}: {:?}", states(child)));
+    };
+    reach("stopped", &["running"]).await;
+    reach("done", &["running", "idle end_turn"]).await;
+    reach("waited", &["running", "idle end_turn"]).await;
+    reach("followed", &["running", "idle cancelled"]).await;
+    reach("told", &["running"]).await;
+    // Stop on a subagent with no turn to interrupt still frees its card.
+    acp.notify("session/cancel", json!({"sessionId": "stopped"})).unwrap();
+    reach("stopped", &["running", "idle cancelled"]).await;
+    player.await.unwrap();
+    acp.kill();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1271,6 +1428,22 @@ fn account_windows_report_actual_durations_and_ignore_missing_readings() {
     assert!(usage_windows(&json!({"primary":{}})).is_none());
 }
 
+#[test]
+fn account_credits_travel_with_the_windows_as_reported() {
+    let window = json!({"usedPercent":1,"windowDurationMins":300});
+    let data = json!({"primary":window,"credits":{"hasCredits":true,"unlimited":false,"balance":"12.50"}});
+    let update = usage_windows(&data).unwrap();
+    assert_eq!(
+        crate::config::credits_of(&update),
+        Some(crate::AgentCredits { has_credits: true, unlimited: false, balance: Some("12.50".into()) })
+    );
+    // A sparse update leaves them out, and nothing is assumed for it.
+    let sparse = usage_windows(&json!({"primary":window,"credits":null})).unwrap();
+    assert_eq!(crate::config::credits_of(&sparse), None);
+    let unflagged = json!({"credits":{"balance":"3"}});
+    assert_eq!(crate::config::credits_of(&unflagged), None);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_codex_starts_on_its_own_is_announced() {
     let note = |method: &str, extra: Value| {
@@ -1328,4 +1501,103 @@ async fn a_turn_codex_starts_on_its_own_is_announced() {
     .await;
     assert_eq!(kinds(), expected);
     acp.kill();
+}
+
+/// Loads a session against `answer` to the account read, then reports a limit update.
+/// Returns the read the shim sent, the session's updates and whether it read again.
+async fn account_read(answer: Value) -> (Value, Vec<Value>, bool) {
+    let mut reply = json!({"id": 5});
+    reply.as_object_mut().unwrap().extend(answer.as_object().unwrap().clone());
+    let window = json!({"usedPercent": 1, "windowDurationMins": 300});
+    let transcript = Transcript {
+        meta: Value::Null,
+        frames: vec![
+            (true, json!({"id": 1, "method": "initialize"})),
+            (false, json!({"id": 1, "result": {}})),
+            (true, json!({"method": "initialized"})),
+            (true, json!({"id": 2, "method": "model/list"})),
+            (false, json!({"id": 2, "result": {"data": []}})),
+            (true, json!({"id": 3, "method": "thread/resume"})),
+            (false, json!({"id": 3, "result": {"thread": {"id": "s", "cwd": "/work", "turns": []}, "cwd": "/work"}})),
+            (true, json!({"id": 4, "method": "skills/list"})),
+            (false, json!({"id": 4, "error": {"code": -32601, "message": "unsupported"}})),
+            (true, json!({"id": 5, "method": "account/rateLimits/read"})),
+            (false, reply),
+            (false, json!({"method": "account/rateLimits/updated", "params": {"rateLimits": {"primary": window}}})),
+        ],
+    };
+    let (ours, theirs) = tokio::io::duplex(1 << 16);
+    let client = Arc::new(Client::default());
+    let acp = attach(client.clone(), |events| {
+        let (read, write) = tokio::io::split(ours);
+        Ok(Peer::connect_framed(read, write, events, Framing::Lines))
+    })
+    .unwrap();
+    let (read, write) = tokio::io::split(theirs);
+    let player = tokio::spawn(async move { play(&transcript, read, write).await });
+    request(&acp, "initialize", json!({})).await.unwrap();
+    request(&acp, "session/load", json!({"sessionId": "s", "cwd": "/work"})).await.unwrap();
+    let (sent, read, _write) = player.await.unwrap();
+    let limits = || client.of("s").iter().any(|u| u["sessionUpdate"] == crate::LIMITS_UPDATE);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !limits() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the limit update arrived");
+    let mut lines = BufReader::new(read).lines();
+    let again = tokio::time::timeout(Duration::from_millis(300), lines.next_line()).await.is_ok();
+    let updates = client.of("s");
+    acp.kill();
+    (sent.last().unwrap().clone(), updates, again)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reset_credits_are_read_once_the_session_is_ready_and_never_spent() {
+    let credits = json!({"hasCredits": true, "unlimited": false, "balance": "3"});
+    let (read, updates, again) = account_read(json!({"result": {
+        "rateLimits": {"credits": credits},
+        "rateLimitResetCredits": {"availableCount": 2, "credits": null},
+    }}))
+    .await;
+    assert_eq!(read["method"], "account/rateLimits/read");
+    assert_eq!(read["params"], json!({"excludeResetCreditDetails": true}));
+    let account: Vec<_> = updates.iter().filter(|u| u["sessionUpdate"] == crate::ACCOUNT_UPDATE).collect();
+    assert_eq!(account, [&json!({"sessionUpdate": crate::ACCOUNT_UPDATE, "credits": credits, "resetCredits": 2})]);
+    assert!(!again, "a limit update right after a read does not read again");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_without_the_account_read_still_opens_the_session() {
+    let (_, updates, again) =
+        account_read(json!({"error": {"code": -32600, "message": "Invalid request: unknown variant"}})).await;
+    assert!(updates.iter().all(|u| u["sessionUpdate"] != crate::ACCOUNT_UPDATE));
+    assert!(!again);
+}
+
+#[test]
+fn account_reads_are_throttled_and_stop_where_the_method_is_unknown() {
+    let start = std::time::Instant::now();
+    let mut reads = super::AccountReads::default();
+    assert!(reads.begin(start));
+    assert!(!reads.begin(start + Duration::from_secs(59)));
+    assert!(reads.begin(start + Duration::from_secs(61)));
+    // A passing failure is retried; an unknown method is not asked for again.
+    reads.failed(-32603, "network unavailable");
+    reads.failed(-32600, "chatgpt authentication required to read rate limits");
+    assert!(reads.begin(start + Duration::from_secs(200)));
+    reads.failed(-32600, "Invalid request: unknown variant `account/rateLimits/read`");
+    assert!(!reads.begin(start + Duration::from_secs(400)));
+    let mut reads = super::AccountReads::default();
+    reads.failed(-32601, "method not found");
+    assert!(!reads.begin(start));
+}
+
+#[test]
+fn an_account_read_without_credits_or_resets_says_nothing() {
+    let account = super::translate::account;
+    assert_eq!(account(&json!({"rateLimits": {"credits": null}, "rateLimitResetCredits": null})), None);
+    let none_left = account(&json!({"rateLimits": {}, "rateLimitResetCredits": {"availableCount": 0}})).unwrap();
+    assert_eq!(none_left["resetCredits"], 0, "a reported 0 is a reading");
 }

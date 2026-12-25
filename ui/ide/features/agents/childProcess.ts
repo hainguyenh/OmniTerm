@@ -14,3 +14,12 @@ export function activeChildren(entries: AgentEntry[] | null) {
   }
   return [...children.values()].filter((entry) => subagentWorking(entry.status));
 }
+
+/**
+ * Background subagents that none of the running `children` stands for: one that a subagent
+ * started (its card is in that conversation), or one whose card the agent never reported.
+ */
+export function unlistedAgents(background: AgentTask["background"], children: SubagentEntry[]) {
+  const shown = new Set(children.map((child) => child.id));
+  return (background ?? []).filter((b) => b.kind === "local_agent" && !(b.toolUseId && shown.has(b.toolUseId)));
+}

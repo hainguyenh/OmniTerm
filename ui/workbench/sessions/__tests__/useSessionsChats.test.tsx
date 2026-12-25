@@ -204,3 +204,18 @@ describe('useSessionsChats', () => {
     expect(renders()).toBe(before + 1)
   })
 })
+
+describe('useSessionsChats and pending work', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    resetChatViewLinksForTests()
+    useTabs.setState(initialTabsState(), true)
+    useAgents.setState({ tasks: new Map(), entries: new Map(), docked: null })
+  })
+  afterEach(cleanup)
+
+  it('lists a chat that still waits for work after its turn, without a tab', () => {
+    setTasks(task('k1', { working: true }), task('k2'))
+    expect(render().ids()).toEqual(['k1'])
+  })
+})

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 import { INJECTED } from './inpage.mjs'
 
-const KEY_CODES = { Enter: 13, Escape: 27, Tab: 9, Backspace: 8, End: 35, Home: 36, ArrowUp: 38 }
+const KEY_CODES = { Enter: 13, Escape: 27, Tab: 9, Backspace: 8, End: 35, Home: 36, ArrowUp: 38, ArrowDown: 40 }
 export const CTRL = 2
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -20,7 +20,10 @@ export async function openPage(connection, { width, height, touch, shots }) {
 
   /** Console errors, uncaught exceptions and policy violations, in order. */
   const problems = []
+  /** A test's own handlers of DevTools events, by method. */
+  const handlers = new Map()
   connection.listen(sessionId, (method, params) => {
+    handlers.get(method)?.(params)
     if (method === 'Runtime.consoleAPICalled' && params.type === 'error') {
       const text = params.args.map((a) => a.description ?? String(a.value)).join(' ')
       problems.push({ kind: 'console', text })
@@ -106,6 +109,27 @@ export async function openPage(connection, { width, height, touch, shots }) {
     }
   }
 
+  /** Presses at `from`, moves to `to` in steps and lets go: a finger on touch, else the mouse. */
+  const drag = async (from, to, steps = 8) => {
+    const at = (i) => ({
+      x: Math.round(from.x + ((to.x - from.x) * i) / steps),
+      y: Math.round(from.y + ((to.y - from.y) * i) / steps),
+    })
+    if (touch) {
+      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] })
+      for (let i = 1; i <= steps; i++) {
+        await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [at(i)] })
+        await sleep(30)
+      }
+      await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    } else {
+      const mouse = (type, point) => send('Input.dispatchMouseEvent', { type, ...point, button: 'left', buttons: 1 })
+      await mouse('mousePressed', from)
+      for (let i = 1; i <= steps; i++) await mouse('mouseMoved', at(i))
+      await mouse('mouseReleased', to)
+    }
+  }
+
   const insert = (text) => send('Input.insertText', { text })
 
   const key = async (name, modifiers = 0) => {
@@ -142,12 +166,14 @@ export async function openPage(connection, { width, height, touch, shots }) {
     touch,
     problems,
     send,
+    on: (method, handler) => handlers.set(method, handler),
     evaluate,
     waitFor,
     exists,
     see,
     gone,
     press,
+    drag,
     insert,
     key,
     goto,

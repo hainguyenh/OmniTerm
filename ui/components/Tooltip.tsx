@@ -300,6 +300,8 @@ export const GlobalButtonTooltips: React.FC = () => {
       const button = target.closest('button')
       if (!(button instanceof HTMLButtonElement) || button.dataset.tooltipOwned === 'true') return null
       prepare(button)
+      // A menu item says what it is, and is focused before its menu has its place.
+      if (button.getAttribute('role')?.startsWith('menuitem')) return null
       // The IDE's TooltipHost already shows this button (or a child of it): never a second tooltip.
       if (target.closest('[data-tooltip]')) return null
       // Nor does a <Tooltip> inside the button, or one around a disabled button that says why it is disabled.

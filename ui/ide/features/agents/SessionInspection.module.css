@@ -10,13 +10,3 @@
 .divider:hover, .divider:focus-visible, .divider:active {
   background: var(--accent);
 }
-.details {
-  max-height: 65vh;
-  overflow: auto;
-  overflow-wrap: anywhere;
-  user-select: text;
-}
-.details pre {
-  white-space: pre-wrap;
-  font: var(--fs-ui) var(--font-mono);
-}

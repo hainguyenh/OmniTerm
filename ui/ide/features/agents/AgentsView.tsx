@@ -22,6 +22,7 @@ import {
   age,
   branchLabel,
   groupTasks,
+  isWorking,
   providerIcon,
   sessionKey,
   type TaskGroup,
@@ -81,6 +82,13 @@ function TaskStatusIcon({ status }: { status: Status }) {
     case "archived":
       return <Icon name="minus" size={13} className={styles.archived} label="Archived" />;
   }
+}
+
+/** What a row is doing. Ready tasks say so by their group; a suspended one is not at work. */
+function TaskRowIcon({ task }: { task: AgentTask }) {
+  if (isWorking(task)) return <TaskStatusIcon status="running" />;
+  const quiet = task.status === "ready" || task.status === "running" || task.status === "starting";
+  return quiet ? null : <TaskStatusIcon status={task.status} />;
 }
 
 export function AgentsView() {
@@ -206,8 +214,7 @@ export function AgentsView() {
               <span className={styles.title} data-unread={unread.has(n.task.id) || undefined}>
                 {n.task.title}
               </span>
-              {/* Ready tasks say so by their group; the others show what they're doing. */}
-              {n.task.status !== "ready" && <TaskStatusIcon status={n.task.status} />}
+              <TaskRowIcon task={n.task} />
               {unread.has(n.task.id) && (
                 <span className={styles.unreadDot} role="img" aria-label={tx("Unread")} {...tooltipAttrs(tx("Unread"), undefined, true)} />
               )}

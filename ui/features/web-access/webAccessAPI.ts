@@ -4,7 +4,7 @@ import { listen } from '@tauri-apps/api/event'
 import { diag } from '../../diag'
 
 export const WEB_ACCESS_FEATURE_ID = 'omniterm.web-access'
-/** Settings page id; `executeAction('file.settings', id)` opens it. */
+/** The id of the former settings page; `executeAction('file.settings', id)` still opens the window. */
 export const WEB_ACCESS_PAGE_ID = 'general.webAccess'
 
 export interface WebAccessClient {

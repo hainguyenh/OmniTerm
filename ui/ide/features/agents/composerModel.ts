@@ -72,6 +72,21 @@ export function completionAt(text: string, caret: number): Completion | null {
   return { kind: word[2] === "/" ? "command" : "file", query: word[3]!, from, to: caret };
 }
 
+/**
+ * The argument hint of the command whose whole name ends `text`, and the text with it filled
+ * in; the hint stands at `from`.
+ */
+export function argumentHint(
+  text: string,
+  commands: readonly AgentCommand[],
+): { hint: string; space: string; from: number; filled: string } | null {
+  const name = /(?:^|\s)\/(\S+?)[ \t]*$/.exec(text)?.[1];
+  const hint = name && commands.find((command) => command.name === name)?.hint?.trim();
+  if (!hint) return null;
+  const space = /\s$/.test(text) ? "" : " ";
+  return { hint, space, from: text.length + space.length, filled: `${text}${space}${hint}` };
+}
+
 /** Replaces the completion with `insert` plus a space; returns the text and the caret after it. */
 export function applyCompletion(text: string, c: Completion, insert: string): { text: string; caret: number } {
   const after = text.slice(c.to);
@@ -255,11 +270,17 @@ const LIMIT_WINDOWS: Record<string, { short: string; name: string }> = {
   seven_day_sonnet: { short: "7d Sonnet", name: "Weekly Sonnet limit" },
 };
 
+/** A usage-limit window's name; one the agent alone knows keeps the agent's. */
+export function limitName(window: string): string {
+  const known = LIMIT_WINDOWS[window];
+  return known ? tx(known.name) : window;
+}
+
 /** "5h 19%" for a usage-limit window, and a tooltip saying when it resets. */
 export function limitLabel(l: AgentLimit, now: number): { short: string; percent: number; detail: string } {
   const known = LIMIT_WINDOWS[l.window];
   const percent = Math.min(100, Math.round(l.usedPercent ?? 0));
-  const name = known ? tx(known.name) : l.window;
+  const name = limitName(l.window);
   const used = tx`${name}: ${percent}% used`;
   if (l.resetsMs == null) return { short: `${known?.short ?? l.window} ${percent}%`, percent, detail: used };
   const reset = untilReset(Math.max(0, l.resetsMs - now));
@@ -267,7 +288,7 @@ export function limitLabel(l: AgentLimit, now: number): { short: string; percent
 }
 
 /** `45m`, `2h 51m`, `5d 3h`. */
-function untilReset(ms: number): string {
+export function untilReset(ms: number): string {
   const m = Math.round(ms / 60_000);
   if (m < 60) return `${m}m`;
   const h = Math.floor(m / 60);

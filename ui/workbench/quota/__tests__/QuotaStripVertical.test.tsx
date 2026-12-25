@@ -17,6 +17,7 @@ vi.mock('../quotaDockState', () => ({
 }))
 vi.mock('../quotaWorkbench.css', () => ({}))
 
+import { resetQuotaStore, updateQuota } from '../../../features/agent-quota/quotaStore'
 import { QuotaStripVertical } from '../../QuotaStripVertical'
 
 const group = (agent: string, tag: string, pct: number | null, active = false) => ({
@@ -44,6 +45,15 @@ describe('QuotaStripVertical', () => {
     expect(screen.getByText('Cl')).toBeTruthy()
     // Block elements inside a button are invalid HTML and lay out unreliably on a stripe.
     expect(screen.getByTestId('quota-strip-vertical').querySelector('div')).toBeNull()
+  })
+
+  it('shows what is left when the user chose that', () => {
+    state.groups = [group('claude', 'Cl', 42)]
+    updateQuota((s) => ({ ...s, config: { ...s.config, display: { ...s.config.display, show: 'remaining' } } }))
+    render(<QuotaStripVertical side="left" />)
+    expect(screen.getByTestId('quota-ring').textContent).toBe('58')
+    cleanup()
+    resetQuotaStore()
   })
 
   it('opens the details popup on click and stays off the other stripe', () => {

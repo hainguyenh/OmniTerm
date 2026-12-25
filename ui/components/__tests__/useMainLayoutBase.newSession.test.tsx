@@ -93,3 +93,14 @@ describe('a bare new-session request (the pane "+", Ctrl+N, the palette)', () =>
     expect(usePaneQuickStart.getState().target).toBeNull()
   })
 })
+
+describe('a session a browser asked for', () => {
+  it('reaches the connect handler marked as background', async () => {
+    openWorkspace(single)
+    const { result } = renderHook(() => useMainLayoutBase(props()))
+    const connect = vi.fn()
+    result.current.handleConnectRef.current = connect
+    act(() => result.current.requestNewSession(undefined, 'w1', 'D:/work/api', null, true))
+    await waitFor(() => expect(connect).toHaveBeenCalledWith(expect.objectContaining({ id: 'new' }), true))
+  })
+})

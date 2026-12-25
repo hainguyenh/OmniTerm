@@ -2,14 +2,14 @@ import { useCallback, useEffect, useState } from 'react'
 
 import type { ClaudeBridgeResult, ClaudeBridgeStatus, ProfileRow } from './claudeBridgeAPI'
 
+import { Section } from '../../ide/features/settings/components/Form'
+import styles from '../../ide/features/settings/pages/OmniTerm.module.css'
+import { Button } from '../../ide/ui'
 import { listAgentProfiles } from './agentQuotaAPI'
 import { bridgeAgentName, bridgeLabel, bridgeRows, claudeBridge, rowKey } from './claudeBridgeAPI'
-import { SubHeading } from './settingsControls'
 import { Tooltip } from '../../components/Tooltip'
 
 type RowState = { status: ClaudeBridgeStatus | null; busy: boolean; error: string | null }
-
-const BUTTON = 'px-2 py-0.5 rounded-lg border border-theme-border hover:border-theme-accent disabled:opacity-40'
 
 /**
  * Settings › Agent Quota › status line bridges. In a Claude profile the bridge makes Claude Code
@@ -54,43 +54,47 @@ export function ClaudeBridgeSettings() {
   }
 
   return (
-    <section className="flex flex-col gap-2 rounded-xl border border-theme-border p-3 text-xs" aria-label="Status line bridges">
-      <SubHeading hint="Claude Code and the Antigravity CLI pass their quota to the status line. OmniTerm keeps it per profile and shows your earlier status line unchanged; for Claude it also blocks the Agent/Task tool while a limit is reached. A reading older than 10 minutes is ignored and the agent's /usage is used again.">
-        Status line bridges
-      </SubHeading>
-      <p className="text-[11px] text-theme-dim">
-        Live quota from the agent itself, so OmniTerm never freezes a new agent pane or types /usage into it. Installed
-        automatically the first time a profile is seen; Remove keeps it out. Changes the profile&apos;s settings.json (a
-        backup is kept in its omniterm folder).
-      </p>
-      {rows === null && <span className="text-theme-dim">Looking for profiles…</span>}
-      {rows?.length === 0 && <span className="text-theme-dim">No Claude or Antigravity profile folder found.</span>}
-      {rows?.map((row) => {
-        const state = states[rowKey(row)]
-        const status = state?.status ?? null
-        const busy = state?.busy ?? false
-        return (
-          <div key={rowKey(row)} className="flex items-center gap-2" data-testid={`${row.agent}-bridge-${row.name}`}>
-            <span className="flex-1 min-w-0">
-              <span className="font-semibold text-theme-fg">{row.name}</span>
-              <span className="ml-1 text-[11px] text-theme-dim">{bridgeAgentName(row.agent)}</span>
-              <Tooltip content={row.dir} placement="top">
-                <span className="ml-1.5 text-[11px] text-theme-dim">{state?.error ?? bridgeLabel(status, row.agent)}</span>
-              </Tooltip>
-            </span>
-            {status && !status.unreadable && (!status.installed || !status.current) && (
-              <button type="button" className={BUTTON} disabled={busy} onClick={() => run(row, 'install')}>
-                {status.installed ? 'Update' : 'Install'}
-              </button>
-            )}
-            {status?.installed && (
-              <button type="button" className={BUTTON} disabled={busy} onClick={() => run(row, 'remove')}>
-                Remove
-              </button>
-            )}
-          </div>
-        )
-      })}
-    </section>
+    <Section title="Status line bridges">
+      <div className={styles.stack}>
+        <p className={styles.note}>
+          Claude Code and the Antigravity CLI pass their quota to the status line. OmniTerm keeps it per profile and shows
+          your earlier status line unchanged; for Claude it also blocks the Agent/Task tool while a limit is reached. A
+          reading older than 10 minutes is ignored and the agent&apos;s /usage is used again.
+        </p>
+        <p className={styles.note}>
+          Live quota from the agent itself, so OmniTerm never freezes a new agent pane or types /usage into it. Installed
+          automatically the first time a profile is seen; Remove keeps it out. Changes the profile&apos;s settings.json (a
+          backup is kept in its omniterm folder).
+        </p>
+        {rows === null && <span className={styles.note}>Looking for profiles…</span>}
+        {rows?.length === 0 && <span className={styles.note}>No Claude or Antigravity profile folder found.</span>}
+        {rows?.map((row) => {
+          const state = states[rowKey(row)]
+          const status = state?.status ?? null
+          const busy = state?.busy ?? false
+          return (
+            <div key={rowKey(row)} className={styles.inline} data-testid={`${row.agent}-bridge-${row.name}`}>
+              <span className={styles.grow}>
+                <span className={styles.title}>{row.name}</span>{' '}
+                <span className={styles.note}>{bridgeAgentName(row.agent)}</span>{' '}
+                <Tooltip content={row.dir} placement="top">
+                  <span className={styles.note}>{state?.error ?? bridgeLabel(status, row.agent)}</span>
+                </Tooltip>
+              </span>
+              {status && !status.unreadable && (!status.installed || !status.current) && (
+                <Button size="small" disabled={busy} onClick={() => run(row, 'install')}>
+                  {status.installed ? 'Update' : 'Install'}
+                </Button>
+              )}
+              {status?.installed && (
+                <Button size="small" disabled={busy} onClick={() => run(row, 'remove')}>
+                  Remove
+                </Button>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </Section>
   )
 }

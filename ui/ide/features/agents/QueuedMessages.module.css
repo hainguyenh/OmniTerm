@@ -1,0 +1,68 @@
+.queue {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.queued {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 4px 0 8px;
+  border-radius: var(--radius-row);
+  background: var(--bg-elev);
+}
+.queuedText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.muted {
+  color: var(--fg-subtle);
+}
+.handle {
+  display: grid;
+  flex: none;
+  place-items: center;
+  align-self: stretch;
+  width: 20px;
+  margin-left: -4px;
+  border-radius: var(--radius-small);
+  color: var(--fg-muted);
+  cursor: grab;
+  /* A finger dragging the handle moves the message, not the page. */
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.handle:hover:enabled {
+  color: var(--fg-strong);
+}
+.handle:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.handle:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+@media (pointer: coarse) {
+  .handle {
+    width: 32px;
+  }
+}
+.queued[data-dragged] {
+  opacity: 0.55;
+}
+.queued[data-dragged] .handle {
+  cursor: grabbing;
+}
+/* The drop line. */
+.queued[data-drop="before"] {
+  box-shadow: 0 -2px 0 var(--accent);
+}
+.queued[data-drop="after"] {
+  box-shadow: 0 2px 0 var(--accent);
+}

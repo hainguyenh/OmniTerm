@@ -339,6 +339,16 @@ pub fn unqueue(host: &Host, window: &str, task: String, queued: String) -> IdeRe
     host.project(window)?.agents.unqueue(&task, &queued)
 }
 
+/// Puts a queued message just before the queued message `before`, or last.
+pub fn move_queued(host: &Host, window: &str, task: String, queued: String, before: Option<String>) -> IdeResult<()> {
+    host.project(window)?.agents.move_queued(&task, &queued, before.as_deref())
+}
+
+/// Joins a queued message to `into`, the one right before it.
+pub fn merge_queued(host: &Host, window: &str, task: String, queued: String, into: String) -> IdeResult<()> {
+    host.project(window)?.agents.merge_queued(&task, &queued, &into)
+}
+
 /// Steer a queued message into the current turn without an interrupt.
 pub async fn send_queued_now(host: &Host, window: &str, task: String, queued: String) -> IdeResult<()> {
     host.require_trust(window)?;
@@ -659,6 +669,12 @@ pub(crate) fn register(d: &mut Dispatcher) {
         prompt(&c.host, &c.window, c.arg("task")?, c.arg("prompt")?, c.arg("now")?).await
     });
     d.add("agent_unqueue", |c| async move { unqueue(&c.host, &c.window, c.arg("task")?, c.arg("queued")?) });
+    d.add("agent_move_queued", |c| async move {
+        move_queued(&c.host, &c.window, c.arg("task")?, c.arg("queued")?, c.arg("before")?)
+    });
+    d.add("agent_merge_queued", |c| async move {
+        merge_queued(&c.host, &c.window, c.arg("task")?, c.arg("queued")?, c.arg("into")?)
+    });
     d.add("agent_send_queued_now", |c| async move {
         send_queued_now(&c.host, &c.window, c.arg("task")?, c.arg("queued")?).await
     });

@@ -673,7 +673,17 @@ pub(super) fn usage_windows(limits: &Value) -> Option<Value> {
         readings.push(json!({"window":label, "usedPercent":percent,
             "resetsMs":window["resetsAt"].as_f64().map(|s| s * 1000.0)}));
     }
-    (!readings.is_empty()).then(|| json!({"sessionUpdate":crate::LIMITS_UPDATE,"limits":readings}))
+    (!readings.is_empty())
+        .then(|| json!({"sessionUpdate":crate::LIMITS_UPDATE,"limits":readings,"credits":limits["credits"]}))
+}
+
+/// An `account/rateLimits/read` answer as the account's credits and reset credits left.
+/// Its windows are left to the live updates, which also decide quota holds.
+pub(super) fn account(read: &Value) -> Option<Value> {
+    let credits = &read["rateLimits"]["credits"];
+    let resets = read["rateLimitResetCredits"]["availableCount"].as_u64();
+    (credits.is_object() || resets.is_some())
+        .then(|| json!({"sessionUpdate":crate::ACCOUNT_UPDATE,"credits":credits,"resetCredits":resets}))
 }
 
 /// How a failed turn is reported.

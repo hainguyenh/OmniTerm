@@ -2317,3 +2317,52 @@ async fn replacing_the_process_ends_the_work_it_did_on_its_own() {
     session.stop();
     client.kill();
 }
+
+/// A foreground subagent cannot outlive its turn: one whose end never arrived settles with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_finished_turn_settles_a_foreground_subagent_left_open() {
+    use crate::{AgentStatus::Ready, AgentSubagentStatus};
+    let chat = Chat::start("do it").await;
+    chat.say(json!({"type": "assistant", "parent_tool_use_id": null, "message": {"id": "m1", "content": [
+        {"type": "tool_use", "id": "ag", "name": "Agent", "input": {"description": "Look"}}]}}));
+    chat.say(json!({"type": "system", "subtype": "task_started", "task_id": "a1", "tool_use_id": "ag",
+        "task_type": "local_agent", "is_backgrounded": false}));
+    let status = || {
+        chat.mgr.entries(&chat.id, None).expect("entries").into_iter().find_map(|e| match e {
+            crate::AgentEntry::Subagent { status, .. } => Some(status),
+            _ => None,
+        })
+    };
+    eventually("the subagent", || status() == Some(AgentSubagentStatus::Running)).await;
+    chat.finish(1).await;
+    chat.status(Ready).await;
+    eventually("the card to settle", || status() == Some(AgentSubagentStatus::Done)).await;
+}
+
+/// The same for a turn Claude Code started itself: it has no prompt to end it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_of_its_own_settles_the_foreground_subagent_it_left_open() {
+    use crate::{
+        AgentStatus::{Ready, Running},
+        AgentSubagentStatus,
+    };
+    let chat = Chat::start("do it").await;
+    chat.finish(1).await;
+    chat.status(Ready).await;
+    chat.carry_on();
+    chat.status(Running).await;
+    chat.say(json!({"type": "assistant", "parent_tool_use_id": null, "message": {"id": "m2", "content": [
+        {"type": "tool_use", "id": "ag", "name": "Agent", "input": {"description": "Look"}}]}}));
+    chat.say(json!({"type": "system", "subtype": "task_started", "task_id": "a1", "tool_use_id": "ag",
+        "task_type": "local_agent", "is_backgrounded": false}));
+    let status = || {
+        chat.mgr.entries(&chat.id, None).expect("entries").into_iter().find_map(|e| match e {
+            crate::AgentEntry::Subagent { status, .. } => Some(status),
+            _ => None,
+        })
+    };
+    eventually("the subagent", || status() == Some(AgentSubagentStatus::Running)).await;
+    chat.say(own_result(1));
+    chat.status(Ready).await;
+    eventually("the card to settle", || status() == Some(AgentSubagentStatus::Done)).await;
+}

@@ -16,6 +16,8 @@ mod tools;
 mod translate;
 
 #[cfg(test)]
+mod subagent_tests;
+#[cfg(test)]
 mod tests;
 
 use cli::{Cli, Launch, OnStderr, Start};
@@ -1073,9 +1075,14 @@ impl Session {
                 }
                 // Its result normally says the work ended; without one the task would stay at work.
                 if own {
-                    let ended = session.st.lock().end_unprompted(&session.id);
+                    let ended = {
+                        let mut st = session.st.lock();
+                        let mut ended = st.tr.settle_foreground(true);
+                        ended.extend(st.end_unprompted(&session.id));
+                        ended
+                    };
                     if let Some(shim) = session.shim() {
-                        shim.notify(ended.into_iter().collect());
+                        shim.notify(ended);
                     }
                 }
             });
@@ -1113,11 +1120,17 @@ impl Session {
             return Ok(());
         }
         shim.save_pending(&self.id, Some(&next));
-        {
+        let stopped = {
             let mut st = self.st.lock();
             st.pending = true;
-            st.tr = Translator::new(&self.id, self.cwd.clone(), shim.subagents.load(Ordering::Acquire));
-        }
+            let mut old = std::mem::replace(
+                &mut st.tr,
+                Translator::new(&self.id, self.cwd.clone(), shim.subagents.load(Ordering::Acquire)),
+            );
+            // The process is replaced: what it was running ends with it.
+            old.stop_children()
+        };
+        shim.notify(stopped);
         self.launch(next).await.map(|_| ())
     }
 
@@ -1278,8 +1291,14 @@ impl Session {
                         finished = Some((turn, end));
                     }
                     // A batch of background completions answers with empty results ahead of the real one.
-                    if msg.get("num_turns").and_then(Value::as_u64) != Some(0) {
-                        updates.extend(st.end_unprompted(&self.id));
+                    if msg.get("num_turns").and_then(Value::as_u64) != Some(0)
+                        && let Some(ended) = st.end_unprompted(&self.id)
+                    {
+                        updates.push(ended);
+                        // Its own turn has no prompt to end it: what ran in its foreground ends here.
+                        if finished.is_none() {
+                            updates.extend(st.tr.settle_foreground(false));
+                        }
                     }
                 }
                 "stream_event" => {
@@ -1293,6 +1312,9 @@ impl Session {
                     updates.extend(st.tr.on_message(&msg));
                 }
                 _ => updates.extend(st.tr.on_message(&msg)),
+            }
+            if let Some((_, end)) = &finished {
+                updates.extend(st.tr.settle_foreground(matches!(end, TurnEnd::Stop("cancelled"))));
             }
         }
         if let Some(shim) = self.shim() {

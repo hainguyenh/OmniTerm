@@ -5,8 +5,8 @@ import { BarButton, Icon } from '../ide/ui'
 import { useFooterGit } from './useFooterGit'
 
 /**
- * Status bar Git widget (bottom right): the branch of the repository the active file, terminal or
- * AI agent belongs to (see `useFooterGit`). A repository of the project opens the Branches popup
+ * Status bar Git widget (bottom right): the branch of the repository the active file, chat,
+ * terminal or AI agent belongs to (see `useFooterGit`). A repository of the project opens the Branches popup
  * above it; one outside the project is shown for reference only.
  */
 export function StatusBarGitWidget() {

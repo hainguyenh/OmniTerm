@@ -1,3 +1,4 @@
+import { fireEvent, screen } from "@testing-library/react";
 import { TOKYO_NIGHT } from "./themes";
 import { staticShellOptions } from "./shellOptions";
 import type { Connection } from "./domain";
@@ -318,4 +319,14 @@ export function mockOmnitermAPI(overrides: Record<string, unknown> = {}) {
     configurable: true,
     writable: true,
   });
+}
+
+/** Picks `option` in the IDE listbox select named `label`. */
+export function chooseOption(label: string, option: string): void {
+  // The listbox is virtualised and jsdom has no layout: give elements a size so its rows render.
+  for (const size of ["clientHeight", "offsetHeight"] as const) {
+    Object.defineProperty(HTMLElement.prototype, size, { configurable: true, get: () => 600 });
+  }
+  fireEvent.click(screen.getByLabelText(label));
+  fireEvent.click(screen.getByRole("option", { name: option }));
 }

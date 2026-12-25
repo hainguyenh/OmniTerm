@@ -78,7 +78,8 @@ export async function launchFromWeb(payload: unknown): Promise<boolean> {
   if (command === undefined) return refuse(tx('The chosen profile is not available on this computer.'))
   const start = useShellPanels.getState().sessions?.onStart
   if (!start) return refuse(tx('OmniTerm is still starting. Try again.'))
-  launchAgent(project, command, start, 'terminal')
+  // In the background: whoever sits at this computer keeps their pane and keyboard.
+  launchAgent(project, command, (target, run) => start(target, run, { background: true }), 'terminal')
   return true
 }
 

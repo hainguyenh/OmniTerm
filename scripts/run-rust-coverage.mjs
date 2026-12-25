@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 
+import { cleanTargets } from './clean-target.mjs'
 import { splitCoverageReport } from './rust-coverage-summary.mjs'
 
 const root = process.cwd()
@@ -100,6 +101,7 @@ function run(args) {
 }
 
 try {
+  cleanTargets({ root })
   fs.rmSync(outputDir, { recursive: true, force: true })
   fs.mkdirSync(outputDir, { recursive: true })
   run(['llvm-cov', 'clean', '--workspace'])

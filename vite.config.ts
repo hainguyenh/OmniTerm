@@ -7,9 +7,9 @@ import { ideAliases } from './scripts/ide-aliases.mjs'
 //
 // Tauri is the only host, so this is a plain renderer build: Tauri serves `dist/` in production and
 // proxies `devUrl` (this dev server) in development. The port is fixed and `strictPort` is on because
-// src-tauri/tauri.conf.json hard-codes http://localhost:5173 — silently falling back to 5174 would
+// src-tauri/tauri.conf.json hard-codes http://localhost:5183 — silently falling back to 5184 would
 // leave `tauri dev` pointed at nothing. A crashed/killed `tauri dev` (often the VS Code debugger
-// tearing it down) can orphan a vite still holding 5173, so `pnpm dev:frontend` runs
+// tearing it down) can orphan a vite still holding 5183, so `pnpm dev:frontend` runs
 // scripts/free-dev-port.mjs first to reclaim it before this strictPort check trips.
 //
 // No `esbuild: { drop: ['console'] }` here, deliberately. A packaged build must emit no diagnostics,
@@ -44,7 +44,7 @@ const isCargoTarget = (path: string): boolean => /(^|[/\\])target([/\\]|$)/.test
 
 export default defineConfig({
   server: {
-    port: 5173,
+    port: 5183,
     strictPort: true,
     watch: {
       // Patch artifacts can be locked by editors/apply tools on Windows; they are not

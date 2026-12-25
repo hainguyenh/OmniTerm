@@ -31,7 +31,7 @@ describe('LoadingArtSettings', () => {
       render(<LoadingArtSettings display={display} onChange={onChange} refreshCustomArt={refreshCustomArt} />)
     })
 
-    const toggle = screen.getByRole('switch', { name: 'Show agent loading artwork' })
+    const toggle = screen.getByRole('checkbox', { name: 'Agent loading artwork' })
     expect(toggle).not.toBeChecked()
     expect(screen.queryByLabelText('Custom agent session artwork')).toBeNull()
 

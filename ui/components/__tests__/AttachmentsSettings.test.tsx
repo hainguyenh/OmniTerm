@@ -57,6 +57,14 @@ describe('AttachmentsSettings', () => {
     expect(screen.getByRole('button', { name: /Clear all/ })).toBeDisabled()
   })
 
+  it('puts each long threshold label above its field, so a narrow screen keeps the field in view', () => {
+    render(<AttachmentsSettings onLargePasteChange={vi.fn()} />)
+    for (const name of ['Ask to attach pasted text from (characters)', 'Attach as a document without asking above (characters)']) {
+      const row = screen.getByLabelText(name).closest('[class*="stacked"]')
+      expect(row?.className).toContain('wrapLabel')
+    }
+  })
+
   it('shows the large-paste thresholds and saves a clamped value when a field is committed', async () => {
     const onLargePasteChange = vi.fn()
     render(<AttachmentsSettings largePaste={{ promptChars: 2000 }} onLargePasteChange={onLargePasteChange} />)

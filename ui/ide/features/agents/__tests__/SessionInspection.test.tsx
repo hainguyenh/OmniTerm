@@ -1,12 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ReactNode } from "react";
-import type { AgentBackgroundTask, AgentEntry, ProjectInfo } from "@/bindings";
-import { ChangesDivider, RunDetails, taskFolderName } from "../SessionInspection";
+import type { ProjectInfo } from "@/bindings";
+import { ChangesDivider, taskFolderName } from "../SessionInspection";
 
 vi.mock("@/platform/i18n", () => ({ useTx: () => (text: string) => text }));
-vi.mock("@/ui", () => ({ Dialog: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
 afterEach(cleanup);
 
 describe("wrapper session inspection", () => {
@@ -40,20 +38,5 @@ describe("wrapper session inspection", () => {
     expect(pane.style.getPropertyValue("--changes-width")).toBe("340px");
     fire("pointermove", 0);
     expect(pane.style.getPropertyValue("--changes-width")).toBe("440px");
-  });
-  it("shows only the selected run's command and output and tracks when it disappears", () => {
-    const selected: AgentBackgroundTask = { id: "run", kind: "local_bash", toolUseId: "a",
-      command: "pnpm test", description: "Run all tests", startedMs: null };
-    const entries = ["a", "b"].map((id) => ({ type: "tool", id, kind: "execute",
-      output: "result " + id, title: "test", status: "completed", diffs: [], locations: [] } as AgentEntry));
-    const props = { selected, entries, close: vi.fn() };
-    const { rerender } = render(<RunDetails {...props} running={[selected]} />);
-    expect(screen.getByRole("status").textContent).toBe("Running");
-    expect(screen.getByText("pnpm test")).toBeTruthy();
-    expect(screen.getByText("result a")).toBeTruthy();
-    expect(screen.queryByText("result b")).toBeNull();
-    rerender(<RunDetails {...props} running={[]} />);
-    expect(screen.getByRole("status").textContent).toBe("No longer running");
-    expect(props.close).not.toHaveBeenCalled();
   });
 });

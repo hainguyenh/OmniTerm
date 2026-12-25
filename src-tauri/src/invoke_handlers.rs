@@ -195,6 +195,11 @@ pub(crate) fn local_invoke_handler<R: tauri::Runtime>(
         web_access::commands::web_access_status,
         web_access::commands::web_access_save,
         web_access::commands::web_access_sign_out_all,
+        web_access::commands::web_access_pair_start,
+        web_access::commands::web_access_pair_status,
+        web_access::commands::web_access_pair_confirm,
+        web_access::commands::web_access_pair_cancel,
+        web_access::commands::web_access_open_sessions,
         // Git
     ]
 }

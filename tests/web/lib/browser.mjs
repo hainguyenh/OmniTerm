@@ -87,7 +87,7 @@ function endpointOf(child) {
   })
 }
 
-export async function launchBrowser(executable) {
+export async function launchBrowser(executable, flags = []) {
   const profile = await mkdtemp(join(tmpdir(), 'omniterm-web-browser-'))
   const child = spawn(
     executable,
@@ -103,6 +103,7 @@ export async function launchBrowser(executable) {
       '--disable-component-update',
       // Without WebGL xterm draws its rows as text, which a test can read.
       '--disable-3d-apis',
+      ...flags,
       'about:blank',
     ],
     { stdio: ['ignore', 'ignore', 'pipe'] },

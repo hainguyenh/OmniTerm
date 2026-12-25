@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Connection } from '../../domain'
 import { keySequence, pressTerminalKey, stickyCtrl } from '../../terminal/terminalHandles'
 import { mockOmnitermAPI } from '../../testUtils'
+import { holdSessionFocus, resetQuietSessions } from '../../workbench/sessions/quietSessions'
 import TerminalView from '../TerminalView'
 
 const xterm = vi.hoisted(() => {
@@ -274,5 +275,19 @@ describe('keySequence', () => {
   it('sends arrows as the terminal asked for them', () => {
     expect(keySequence('down', false)).toBe('\x1b[B')
     expect(keySequence('down', true)).toBe('\x1bOB')
+  })
+})
+
+describe('a terminal a browser started', () => {
+  afterEach(resetQuietSessions)
+
+  it('is shown without taking the keyboard from what the user types in', async () => {
+    const field = document.body.appendChild(document.createElement('input'))
+    field.focus()
+    holdSessionFocus('quiet')
+    const { term } = await mount('quiet', { mode: 'attach', active: true })
+    expect(term.focus).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(field)
+    field.remove()
   })
 })

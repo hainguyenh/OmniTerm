@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react'
 
+import { Section } from '../ide/features/settings/components/Form'
+import styles from '../ide/features/settings/pages/OmniTerm.module.css'
 import { Toggle } from '../ide/ui'
 
 import { ShortcutRow, ShortcutsHeader } from './ShortcutRow'
@@ -135,15 +137,13 @@ export const EditorShortcutsSettings: React.FC<EditorShortcutsSettingsProps> = (
   }
 
   const renderGroup = (title: string, keys: ReadonlyArray<keyof EditorShortcutBindings>) => (
-    <section aria-label={title}>
-      <h4 className="mb-1 border-b border-[var(--border)] pb-1 font-semibold text-[var(--fg-strong)]">{title}</h4>
+    <Section title={title}>
       {keys.map(renderShortcutRow)}
-    </section>
+    </Section>
   )
 
   return (
-    <div className="flex flex-col gap-4 p-4">
-      <h3 className="font-semibold text-[var(--fg-strong)]">Editor Shortcuts</h3>
+    <div className={styles.page}>
       <ShortcutsHeader resetTooltip="Reset editor shortcuts to defaults" onReset={handleReset}>
         Configure hotkeys for code folding, search, and navigation in the editor. Switch a hotkey off
         to stop it from firing.

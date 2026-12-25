@@ -190,6 +190,7 @@
   "menu.git": "Git",
   "menu.help": "도움말",
   "menu.mainMenu": "메인 메뉴",
+  "notifications.agentHome": "홈",
   "window.caption.minimize": "최소화",
   "window.caption.maximize": "최대화",
   "window.caption.restore": "이전 크기로 복원",

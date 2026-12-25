@@ -1,19 +1,24 @@
 /** @vitest-environment jsdom */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-
-import { useSettingsPages } from '../../../ide/workbench/contributions'
 
 vi.mock('../../../components/GeneralSettings', () => ({ default: () => <div>general settings</div> }))
 vi.mock('../../../features/web-access/webAccessAPI', async (original) => ({
   ...(await original<typeof import('../../../features/web-access/webAccessAPI')>()),
-  webAccessAPI: { status: () => webStatusOf() },
+  webAccessAPI: {
+    status: () => webStatusOf(),
+    onChanged: (callback: () => void) => {
+      webChanged = callback
+      return () => {}
+    },
+  },
 }))
 vi.mock('../../../shellOptions', () => ({ loadShellOptions: () => Promise.resolve([]) }))
 
 const { BuiltinPluginsPage, TerminalPage } = await import('../OmniTermPages')
 
 const webStatusOf = vi.fn()
+let webChanged = () => {}
 const save = vi.fn(() => Promise.resolve())
 const setEnabled = vi.fn(() => Promise.resolve())
 
@@ -64,35 +69,33 @@ describe('Settings › Plugins › Installed', () => {
 
   describe('Web Access, switched off', () => {
     const PAGE = 'general.webAccess'
-    beforeEach(() => useSettingsPages.setState({ pages: new Map([[PAGE, { id: PAGE, title: 'Web Access' }]]) as never }))
-    afterEach(() => useSettingsPages.setState({ pages: new Map() }))
+    const webSwitch = () => screen.findByRole('switch', { name: 'Enable Web Access' })
 
-    it('leads to its page when it has no sign-in yet, instead of failing to start', async () => {
+    it('cannot be switched on without a sign-in, says why, and can once it is saved', async () => {
       webStatusOf.mockResolvedValue({ configured: false })
       const openPage = vi.fn()
       render(<BuiltinPluginsPage openPage={openPage} />)
-      fireEvent.click(await screen.findByRole('switch', { name: 'Enable Web Access' }))
-      expect(await screen.findByText(/needs a username and password/)).toBeTruthy()
-      fireEvent.click(screen.getByRole('button', { name: 'Set Up' }))
-      await waitFor(() => expect(openPage).toHaveBeenCalledWith(PAGE))
-      expect(setEnabled).not.toHaveBeenCalled()
+      expect(await screen.findByText(/Save a username and password/)).toBeTruthy()
+      expect(await webSwitch()).toBeDisabled()
+      // The others are not held back.
+      expect(screen.getByRole('switch', { name: 'Enable Always awake' })).not.toBeDisabled()
+      fireEvent.click(screen.getByRole('button', { name: 'Configure' }))
+      expect(openPage).toHaveBeenCalledWith(PAGE)
+
+      webStatusOf.mockResolvedValue({ configured: true })
+      await act(async () => webChanged())
+      expect(await webSwitch()).not.toBeDisabled()
+      expect(screen.queryByText(/Save a username and password/)).toBeNull()
     })
 
     it('is switched on once it has a sign-in, and says why when that fails', async () => {
       webStatusOf.mockResolvedValue({ configured: true })
       setEnabled.mockRejectedValueOnce('port 7681 is already in use')
       render(<BuiltinPluginsPage />)
-      fireEvent.click(await screen.findByRole('switch', { name: 'Enable Web Access' }))
+      fireEvent.click(await webSwitch())
       fireEvent.click(await screen.findByRole('button', { name: 'Enable' }))
       expect(await screen.findByText(/port 7681 is already in use/)).toBeTruthy()
       expect(setEnabled).toHaveBeenCalledWith('omniterm.web-access', true)
-    })
-
-    it('offers Configure before it is on', async () => {
-      const openPage = vi.fn()
-      render(<BuiltinPluginsPage openPage={openPage} onlyPluginId="omniterm.web-access" />)
-      fireEvent.click(await screen.findByRole('button', { name: 'Configure' }))
-      expect(openPage).toHaveBeenCalledWith(PAGE)
     })
   })
 })

@@ -37,6 +37,19 @@ describe('footerMeters', () => {
     expect(meters[2].title).toBe('Context window: 72% used')
   })
 
+  it('shows what is left of a quota but still how full the context is, in the chosen colours', () => {
+    const base = state([{ kind: 'session', usedPct: 91 }, { kind: 'weekly', usedPct: 85 }])
+    const config = { ...base.config, display: { ...base.config.display, show: 'remaining' as const, palette: 'muted' as const } }
+    const meters = footerMeters({ ...base, config }, 't1', 72, NOW)
+    expect(meters.map(({ key, pct, tone }) => [key, pct, tone])).toEqual([
+      ['session', 9, 'aq-tone-max'],
+      ['weekly', 15, 'aq-tone-high'],
+      ['context', 72, 'aq-tone-low'],
+    ])
+    expect(meters[0].title).toBe('5-hour quota: 9% left (limit 90% used)')
+    expect(meters[2].title).toBe('Context window: 72% used')
+  })
+
   it('leaves out what is not known and never draws a monthly window', () => {
     expect(footerMeters(state([{ kind: 'monthly', usedPct: 10 }]), 't1', null, NOW)).toEqual([])
     expect(footerMeters(state(null), 't1', null, NOW)).toEqual([])

@@ -6,6 +6,8 @@ import { selectedWorkspaceId, useWorkspaceStore } from '../../platform/workspace
 import { QUICK_START_WIDTH, quickStartProjects } from '../../utils/sessionQuickStart'
 import { useShellPanels } from '../shellPanelsStore'
 
+import { activeTabFolder } from './activeTabFolder'
+
 /** The action of an empty pane's "New session…" button. */
 export const NEW_SESSION_IN_PANE = 'omniterm.newSessionInPane'
 
@@ -14,6 +16,8 @@ interface PaneQuickStartTarget {
   paneId: string
   /** Viewport point of the picker's top-left corner. */
   at: { x: number; y: number }
+  /** Folder of the terminal or chat the pane showed: its project is chosen to begin with. */
+  folder: string | null
 }
 
 interface PaneQuickStartState {
@@ -33,7 +37,7 @@ function anchorOf(paneId: string): { x: number; y: number } {
 /** Opens the session picker (project, then terminal or agent) for the active pane. */
 export function openPaneQuickStart(): void {
   const paneId = useTabs.getState().activePane
-  usePaneQuickStart.setState({ target: { paneId, at: anchorOf(paneId) } })
+  usePaneQuickStart.setState({ target: { paneId, at: anchorOf(paneId), folder: activeTabFolder(paneId) } })
 }
 
 /**

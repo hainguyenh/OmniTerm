@@ -1,7 +1,7 @@
+import { registerSettingsSection } from '../../ide/features/settings/model/sections'
 import { lazyComponent } from '../../ide/ui'
 import { registerSettingsPage } from '../../ide/workbench/contributions'
 import { diag } from '../../diag'
-import { isWebClient, WEB_ACCESS_PAGE_ID } from '../../features/web-access/webAccessAPI'
 
 import { agentSettingsPage, OMNITERM_SETTINGS_PAGES } from './settingsPageIds'
 
@@ -35,7 +35,7 @@ async function featureOn(probe: () => Promise<unknown>): Promise<boolean> {
 /**
  * OmniTerm's own settings pages, each in the group of its feature (`settingsLayout.ts` places the
  * groups): Terminal at the top level; Agents › Agent Sessions, one page per agent, Quota and Always awake (the
- * last three only while their built-in feature is switched on, following the Plugins dialog); Version Control › Git Utilities; Editor › Files &
+ * last three only while their built-in feature is switched on, following the Plugins dialog); Version Control › Git (the Git Utilities section); Terminal › Files &
  * Attachments; System Settings › Backup & Restore; Appearance › Artwork; Keymap; Plugins ›
  * Installed; Updates as the last top-level row.
  */
@@ -58,17 +58,19 @@ export function registerOmniTermSettingsPages(): () => void {
       keywords: ['agents', 'renew', 'refresh', 'restart', 'new conversation', 'clear'],
       component: lazyComponent(() => pages().then((m) => m.AgentSessionsPage)),
     }),
-    registerSettingsPage({
+    // A section of the IDE's Git page, not a page of its own.
+    registerSettingsSection({
       id: ids.gitUtilities,
+      page: 'vcs.git',
       title: 'Git Utilities',
-      order: 8.5,
+      order: 2,
       keywords: ['git', 'activity bar', 'branch indicator', 'footer'],
+      labels: ['Enable Git utilities'],
       component: lazyComponent(() => pages().then((m) => m.GitUtilitiesPage)),
     }),
     registerSettingsPage({
       id: ids.files,
       title: 'Files & Attachments',
-      group: 'Editor',
       order: 28,
       keywords: ['viewer', 'file size', 'excluded file types', 'attachments', 'paste', 'large paste'],
       component: lazyComponent(() => pages().then((m) => m.FilesPage)),
@@ -105,7 +107,8 @@ export function registerOmniTermSettingsPages(): () => void {
       id: ids.nodePlugins,
       title: 'Installed',
       order: 10,
-      keywords: ['plugins', 'omniterm plugins', 'bundled', 'built-in', 'enable', 'disable'],
+      // Web Access has its own window; its card here has the Configure link to it.
+      keywords: ['plugins', 'omniterm plugins', 'bundled', 'built-in', 'enable', 'disable', 'web access', 'browser', 'phone', 'remote'],
       component: lazyComponent(() => pages().then((m) => m.BuiltinPluginsPage)),
     }),
     registerSettingsPage({
@@ -117,17 +120,6 @@ export function registerOmniTermSettingsPages(): () => void {
       component: lazyComponent(() => pages().then((m) => m.AboutPage)),
     }),
   ]
-
-  // Not behind the feature switch: the page sets the username and password the server needs first.
-  if (!isWebClient()) {
-    disposers.push(registerSettingsPage({
-      id: WEB_ACCESS_PAGE_ID,
-      title: 'Web Access',
-      order: 12,
-      keywords: ['web', 'browser', 'phone', 'tablet', 'remote', 'network', 'password', 'https'],
-      component: lazyComponent(() => import('../../features/web-access/WebAccessSettings').then((m) => m.WebAccessSettings)),
-    }))
-  }
 
   let live = true
   const resyncs: Array<() => void> = []

@@ -2,7 +2,7 @@
 
 use crate::LoginTheme;
 
-const STYLE: &str = r#"
+pub(crate) const STYLE: &str = r#"
 :root { color-scheme: light dark; --bg: #f4f5f7; --card: #fff; --text: #1b1d22; --muted: #5a606b; --line: #878d99; --accent: #2457d6; --on-accent: #fff; --error: #a4161a; --radius: 8px; --radius-card: 12px; }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #111317; --card: #1b1e24; --text: #e8eaee; --muted: #9aa1ad; --line: #6b7280; --accent: #7aa2ff; --on-accent: #111317; --error: #ff8a8d; }

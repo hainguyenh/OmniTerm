@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
 
-import { Button } from '../ide/ui'
-
-import { KeycapCombo } from './Keycap'
+import styles from '../ide/features/settings/pages/OmniTerm.module.css'
+import { Button, Kbd } from '../ide/ui'
+import { parseShortcutKeys } from '../utils/shortcutFormatting'
 
 interface ShortcutRowProps {
   label: string
@@ -33,19 +33,23 @@ export function ShortcutRow({
   onRecord,
   children,
 }: ShortcutRowProps) {
-  const dim = dimmed ? 'opacity-50' : ''
+  const dim = dimmed ? styles.dimmed : ''
   return (
-    <div className="flex items-center justify-between gap-3 rounded-[var(--radius-row)] px-2 py-1.5 hover:bg-[var(--bg-hover)]">
-      <div className={`flex min-w-0 flex-col gap-0.5 ${dim}`}>
-        <span className="text-[var(--fg)]">{label}</span>
+    <div className={styles.shortcut}>
+      <div className={`${styles.shortcutText} ${dim}`}>
+        <span>{label}</span>
         {description && (
-          <span className="text-[length:var(--fs-small)] leading-snug text-[var(--fg-subtle)]" data-testid={descriptionTestId}>
+          <span className={styles.note} data-testid={descriptionTestId}>
             {description}
           </span>
         )}
       </div>
-      <div className="flex flex-shrink-0 items-center gap-2">
-        {!recording && binding !== 'None' && <span className={dim}><KeycapCombo shortcut={binding} /></span>}
+      <div className={styles.inline}>
+        {!recording && binding !== 'None' && (
+          <span className={`${styles.keys} ${dim}`}>
+            {parseShortcutKeys(binding).map((key, index) => <Kbd key={index}>{index > 0 ? `+ ${key}` : key}</Kbd>)}
+          </span>
+        )}
         <Button size="small" variant={recording ? 'primary' : 'secondary'} title={recordTooltip} onClick={onRecord}>
           {recording ? 'Recording…' : recordLabel}
         </Button>
@@ -62,8 +66,8 @@ export function ShortcutsHeader({ children, resetTooltip, onReset }: {
   onReset: () => void
 }) {
   return (
-    <div className="flex items-center justify-between gap-3">
-      <p className="text-[length:var(--fs-small)] leading-relaxed text-[var(--fg-subtle)]">{children}</p>
+    <div className={styles.inline}>
+      <p className={`${styles.note} ${styles.grow}`}>{children}</p>
       <Button size="small" icon="revert" title={resetTooltip} onClick={onReset}>Reset</Button>
     </div>
   )

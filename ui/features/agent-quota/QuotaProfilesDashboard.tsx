@@ -15,9 +15,12 @@ import { dashboardRows, fetchAllProfiles, fetchProfileRow, setDashboardOpen, set
 import { AGENT_KINDS, AGENT_LABELS } from './quotaConfig'
 import { formatCountdown, formatReset, windowOf, zoneFor } from './quotaPolicy'
 import { useCoarseNow, useQuota } from './quotaStore'
+import { shownPct, shownWhole, toneColor, usageText } from './quotaView'
 import { Tooltip } from '../../components/Tooltip'
 
 function WindowCell({ label, window, limit, now }: { label: string; window: QuotaWindow | undefined; limit: number; now: number }) {
+  const { show, palette } = useQuota((state) => state.config.display)
+  const limitAt = `${shownPct(limit, show)}%`
   if (!window) {
     return (
       <span className="aq-pd-cell text-theme-dim" aria-label={`${label} —`}>
@@ -25,7 +28,7 @@ function WindowCell({ label, window, limit, now }: { label: string; window: Quot
           <span>{label} —</span>
         </span>
         <span className="aq-pd-bar">
-          <span className="aq-pd-limit" style={{ left: `${limit}%` }} />
+          <span className="aq-pd-limit" style={{ left: limitAt }} />
         </span>
         <span className="aq-pd-reset">&nbsp;</span>
       </span>
@@ -34,14 +37,14 @@ function WindowCell({ label, window, limit, now }: { label: string; window: Quot
   const used = window.resetsAt !== undefined && window.resetsAt <= now ? 0 : window.usedPct
   const reset = formatReset(window.resetsAt, now)
   return (
-    <span className="aq-pd-cell" aria-label={`${label} ${Math.round(used)}% used`}>
+    <span className="aq-pd-cell" aria-label={`${label} ${usageText(used, show)}`}>
       <span className="aq-pd-cell-head">
         <span>{label}</span>
-        <span className="tabular-nums">{Math.round(used)}%</span>
+        <span className="tabular-nums">{shownWhole(used, show)}%</span>
       </span>
       <span className="aq-pd-bar">
-        <span className="aq-pd-fill" style={{ width: `${Math.min(100, used)}%`, background: `var(--aq-${zoneFor(used, limit)})` }} />
-        <span className="aq-pd-limit" style={{ left: `${limit}%` }} />
+        <span className="aq-pd-fill" style={{ width: `${shownPct(used, show)}%`, background: toneColor(zoneFor(used, limit), used, palette) }} />
+        <span className="aq-pd-limit" style={{ left: limitAt }} />
       </span>
       <span className="aq-pd-reset">{reset ? `resets ${reset}` : '\u00A0'}</span>
     </span>

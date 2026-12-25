@@ -12,6 +12,10 @@ use super::*;
 
 #[path = "browser_tests.rs"]
 mod browser;
+#[path = "open_tests.rs"]
+mod open;
+#[path = "pairing_tests.rs"]
+mod pairing_flow;
 #[path = "terminal_tests.rs"]
 mod terminal;
 

@@ -12,7 +12,10 @@ describe('web.css', () => {
   })
 
   it('starts a file below the buttons over its corner, except at a desktop width', () => {
-    const content = "[data-layout]:not([data-layout='desktop']) [data-editor-host] .cm-content"
+    // A tablet leaves the room only while there is a button there: Split Right is on the tab strip.
+    const content =
+      "[data-layout='phone'] [data-editor-host] .cm-content, " +
+      "[data-layout='tablet'] [role='tabpanel']:has([aria-label='Editor actions'] button) [data-editor-host] .cm-content"
     expect(css).toContain(`${content} { padding-top: 32px; }`)
     expect(css.slice(css.indexOf('@media (pointer: coarse)'))).toContain(`${content} { padding-top: 48px; }`)
   })

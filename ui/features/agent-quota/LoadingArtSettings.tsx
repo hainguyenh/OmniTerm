@@ -3,13 +3,15 @@ import type React from 'react'
 import { useRef, useState } from 'react'
 
 import '../../components/customArtPreview.css'
+import { Row, Section } from '../../ide/features/settings/components/Form'
+import styles from '../../ide/features/settings/pages/OmniTerm.module.css'
+import { Button } from '../../ide/ui'
 import { useArtDistanceFactor } from './artDistance'
 import './headerBusyArt.css'
 import { HEADER_LOADING_ART, PACE_SLOTS, resolvePaceArt, usePaceCustomArt } from './headerLoadingArt'
 import type { ArtSize, ArtSpeed, DisplayConfig, PaceTier } from './quotaConfig'
 import { PACE_TIERS } from './quotaConfig'
-import { CompactSwitch, Segmented, SubHeading } from './settingsControls'
-import { Tooltip } from '../../components/Tooltip'
+import { CheckOption, Segmented } from './settingsControls'
 
 /** Tier names and the used ÷ limit range each one covers (quotaPolicy.headerLoadingTier). */
 const TIERS: Record<PaceTier, { label: string; range: string }> = {
@@ -50,63 +52,66 @@ export function LoadingArtSettings({ display, onChange, refreshCustomArt }: {
   const onRefresh = () => { refreshPaceArt(); refreshCustomArt() }
 
   return (
-    <div className="flex flex-col gap-3 text-xs">
-      <CompactSwitch
+    <div className={styles.page}>
+      <CheckOption
         label="Agent loading artwork"
         note={display.customArtSession ? 'animated art while an agent works' : 'off: plain running dots'}
         hint="Shown in a busy agent pane's header. The tier follows how much of the 5h limit is used."
         checked={display.customArtSession}
         onChange={() => onChange({ ...display, customArtSession: !display.customArtSession })}
-        ariaLabel="Show agent loading artwork"
       />
       {display.customArtSession && (
-        <section className="flex flex-col gap-3" aria-label="Custom agent session artwork">
-          <div className="flex flex-col gap-1.5">
-            <SubHeading hint="Upload an image or GIF on any slot to replace that built-in animation; the bin brings the built-in back.">Tiers</SubHeading>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {PACE_TIERS.map((tier) => (
-                <div key={tier} className="rounded-xl border border-theme-border overflow-hidden bg-theme-bg flex flex-col">
-                  <div className="grid grid-cols-2 divide-x divide-theme-border">
-                    <PaceSlotCard tier={tier} mode="light" customUrl={paceArt[tier].light} onRefresh={onRefresh} />
-                    <PaceSlotCard tier={tier} mode="dark" customUrl={paceArt[tier].dark} onRefresh={onRefresh} />
+        <section className={styles.page} aria-label="Custom agent session artwork">
+          <Section title="Tiers">
+            <div className={styles.stack}>
+              <p className={styles.note}>Upload an image or GIF on any slot to replace that built-in animation; the bin brings the built-in back.</p>
+              <div className={styles.tierGrid}>
+                {PACE_TIERS.map((tier) => (
+                  <div key={tier} className={styles.artCard}>
+                    <div className={styles.slots}>
+                      <PaceSlotCard tier={tier} mode="light" customUrl={paceArt[tier].light} onRefresh={onRefresh} />
+                      <PaceSlotCard tier={tier} mode="dark" customUrl={paceArt[tier].dark} onRefresh={onRefresh} />
+                    </div>
+                    <div className={styles.tierCaption}>
+                      <span className={styles.title}>{TIERS[tier].label}</span>
+                      <span className={styles.note}>{TIERS[tier].range}</span>
+                    </div>
                   </div>
-                  <div className="px-2 py-1 border-t border-theme-border flex items-center justify-between gap-1 text-[10px]">
-                    <span className="font-semibold text-theme-fg">{TIERS[tier].label}</span>
-                    <span className="text-theme-dim tabular-nums">{TIERS[tier].range}</span>
+                ))}
+              </div>
+            </div>
+          </Section>
+
+          <Section title="Motion">
+            <Row label="Speed">
+              <Segmented label="Speed" options={SPEEDS} value={speed} onChange={(artSpeed) => onChange({ ...display, artSpeed })} />
+            </Row>
+            <Row label="Size">
+              <Segmented label="Size" options={ART_SIZES} value={size} onChange={(artSize) => onChange({ ...display, artSize })} />
+            </Row>
+          </Section>
+
+          <Section title="Artwork preview">
+            <div className={styles.stack}>
+              <Segmented label="Preview mode" options={MODES} value={previewMode} onChange={setPreviewMode} />
+              <div className={`art-preview-panel ${styles.artStrip}`} data-art-mode={previewMode} aria-label="Loading artwork preview">
+                {PACE_TIERS.map((tier) => (
+                  <div key={tier} className={styles.stripRow}>
+                    <span className={styles.stripLabel}>{TIERS[tier].label}</span>
+                    <span className={styles.stripTrack}>
+                      <ArtPreviewItem
+                        tier={tier}
+                        size={size}
+                        speed={speed}
+                        previewMode={previewMode}
+                        paceArt={paceArt}
+                      />
+                    </span>
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <SubHeading>Motion</SubHeading>
-            <Segmented label="Speed" options={SPEEDS} value={speed} onChange={(artSpeed) => onChange({ ...display, artSpeed })} />
-            <Segmented label="Size" options={ART_SIZES} value={size} onChange={(artSize) => onChange({ ...display, artSize })} />
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <SubHeading>Preview</SubHeading>
-              <Segmented label="" options={MODES} value={previewMode} onChange={setPreviewMode} />
-            </div>
-            <div className="art-preview-panel !block !p-1.5 rounded-lg border border-theme-border" data-art-mode={previewMode} aria-label="Loading artwork preview">
-              {PACE_TIERS.map((tier) => (
-                <div key={tier} className="flex items-center gap-2 h-6">
-                  <span className="w-14 shrink-0 text-[10px] font-semibold">{TIERS[tier].label}</span>
-                  <span className="relative flex-1 self-stretch">
-                    <ArtPreviewItem
-                      tier={tier}
-                      size={size}
-                      speed={speed}
-                      previewMode={previewMode}
-                      paceArt={paceArt}
-                    />
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
+          </Section>
         </section>
       )}
     </div>
@@ -172,36 +177,27 @@ function PaceSlotCard({ tier, mode, customUrl, onRefresh }: {
   }
 
   return (
-    <div className="art-preview-panel !min-h-[4rem] !p-1 flex flex-col justify-between" data-art-mode={mode}>
-      <span className="art-preview-panel__mode text-[8px]">{mode}</span>
-      <div className="art-preview-panel__canvas !h-8 my-1">
-        <img src={customUrl ?? HEADER_LOADING_ART[tier][mode]} alt={alt} className="art-preview-panel__image max-h-7" />
+    <div className={`art-preview-panel ${styles.slotPanel}`} data-art-mode={mode}>
+      <span className="art-preview-panel__mode">{mode}</span>
+      <div className={`art-preview-panel__canvas ${styles.slotCanvas}`}>
+        <img src={customUrl ?? HEADER_LOADING_ART[tier][mode]} alt={alt} className={`art-preview-panel__image ${styles.slotImage}`} />
       </div>
-      <div className="flex items-center justify-center gap-1 w-full pt-1 border-t border-theme-border">
-        <Tooltip content={`Upload ${alt}`} placement="top">
-          <button
-            type="button"
-            aria-label={`Upload ${alt}`}
-            onClick={() => void upload()}
-            disabled={uploading}
-            className="inline-flex items-center gap-1 rounded border border-theme-border px-1 py-0.5 text-[9px] hover:border-theme-accent disabled:opacity-50"
-          >
-            <ImagePlus className="h-2.5 w-2.5" />
-            <span>{uploading ? '…' : customUrl ? 'Replace' : 'Upload'}</span>
-          </button>
-        </Tooltip>
+      <div className={styles.slotActions}>
+        <Button size="small" title={`Upload ${alt}`} aria-label={`Upload ${alt}`} onClick={() => void upload()} disabled={uploading}>
+          <ImagePlus className={styles.icon} aria-hidden="true" />
+          {uploading ? '…' : customUrl ? 'Replace' : 'Upload'}
+        </Button>
         {customUrl && (
-          <Tooltip content={`Remove custom ${alt}`} placement="top">
-            <button
-              type="button"
-              aria-label={`Remove custom ${alt}`}
-              onClick={() => void remove()}
-              disabled={uploading}
-              className="inline-flex items-center rounded border border-theme-border p-0.5 text-theme-dim hover:border-theme-error hover:text-theme-error disabled:opacity-50"
-            >
-              <Trash2 className="h-2.5 w-2.5" />
-            </button>
-          </Tooltip>
+          <Button
+            size="small"
+            variant="ghost"
+            title={`Remove custom ${alt}`}
+            aria-label={`Remove custom ${alt}`}
+            onClick={() => void remove()}
+            disabled={uploading}
+          >
+            <Trash2 className={styles.icon} aria-hidden="true" />
+          </Button>
         )}
       </div>
     </div>

@@ -6,6 +6,9 @@ use tokio::io::duplex;
 #[path = "sharing_tests.rs"]
 mod sharing;
 
+#[path = "queue_tests.rs"]
+mod queue_tests;
+
 #[test]
 fn permission_uses_its_own_command_payload() {
     let command = "python3 -c 'import pathlib\npathlib.Path(\"a.txt\").touch()'";
@@ -352,8 +355,10 @@ impl Handler for FakeAgent {
                 self.update(
                     &session,
                     json!({"sessionUpdate": LIMITS_UPDATE,
-                    "limits": [{"window": "five_hour", "usedPercent": 19.0, "resetsMs": 5000.0}]}),
+                    "limits": [{"window": "five_hour", "usedPercent": 19.0, "resetsMs": 5000.0}],
+                    "credits": {"hasCredits": true, "unlimited": false, "balance": "4"}}),
                 );
+                self.update(&session, json!({"sessionUpdate": crate::ACCOUNT_UPDATE, "resetCredits": 2}));
                 self.update(&session, json!({"sessionUpdate": "session_info_update", "title": "Lexer fix"}));
                 self.say(&session, "Hi");
                 self.update(
@@ -430,7 +435,7 @@ async fn saved_conversation_reads_do_not_start_or_load_the_agent() {
         .await
         .unwrap();
     wait_for(&mgr, &task.id, AgentStatus::NeedsInput).await;
-    assert_eq!(mgr.working_count(), 1, "a turn that waits for an answer is still work");
+    assert_eq!(mgr.working_count(), 0, "a chat that waits for your answer is not working");
     mgr.shutdown();
     let restored_agent = Arc::new(FakeAgent::default());
     let restored = manager(tmp.path(), restored_agent.clone());
@@ -1019,7 +1024,8 @@ async fn a_task_runs_asks_for_permission_and_survives_a_restart() {
             1
         );
         let limits = events.iter().find_map(|e| match e {
-            AgentEvent::Limits { task: id, provider, limits } if id == &task.id => {
+            AgentEvent::Limits { task: id, provider, limits, credits, .. } if id == &task.id => {
+                assert_eq!(credits.as_ref().and_then(|c| c.balance.as_deref()), Some("4"), "credits travel with them");
                 Some((provider.as_str(), limits.clone()))
             }
             _ => None,
@@ -1031,6 +1037,29 @@ async fn a_task_runs_asks_for_permission_and_survives_a_restart() {
                 vec![AgentLimit { window: "five_hour".into(), used_percent: 19.0, resets_ms: Some(5000.0) }]
             )),
             "usage limits belong to the emitting task and provider"
+        );
+        assert!(
+            events.iter().any(|e| matches!(e, AgentEvent::Account { task: id, reset_credits: Some(2), credits: None }
+                if id == &task.id)),
+            "reset credits reach the window"
+        );
+        // A browser that connects now is told the same reading, with the time it was taken.
+        let late = Arc::new(Mutex::new(Vec::<AgentEvent>::new()));
+        let sink = late.clone();
+        mgr.subscribe("late", Arc::new(move |e| sink.lock().push(e)));
+        mgr.unsubscribe("late");
+        let taken = events.iter().rev().find_map(|e| match e {
+            AgentEvent::Limits { limits, reported_ms, .. } => Some((limits.clone(), *reported_ms)),
+            _ => None,
+        });
+        let late = late.lock();
+        assert!(
+            matches!(&late[..], [
+                AgentEvent::Account { task: a, credits: Some(c), reset_credits: Some(2) },
+                AgentEvent::Limits { task: b, provider, limits, reported_ms, .. },
+            ] if a == &task.id && b == &task.id && c.balance.as_deref() == Some("4") && provider == &task.provider
+                && taken == Some((limits.clone(), *reported_ms))),
+            "{late:?}"
         );
         let last_entry = events.iter().rev().find_map(|e| match e {
             AgentEvent::Entry { index, entry, .. } if !matches!(entry, AgentEntry::User { .. }) => {
@@ -1518,7 +1547,6 @@ async fn renamed_titles_survive_updates_forks_and_restart() {
         .unwrap();
     wait_for(&mgr, &task.id, AgentStatus::Ready).await;
     let handle = mgr.task(&task.id).unwrap();
-    assert!(mgr.rename(&task.id, "  ").is_err());
     let initial = handle.state.lock().task.title.clone();
     for title in [initial, "My task".to_owned(), "名".repeat(205)] {
         mgr.rename(&task.id, &title).unwrap();
@@ -1535,6 +1563,57 @@ async fn renamed_titles_survive_updates_forks_and_restart() {
     let handle = restored.task(&task.id).unwrap();
     handle.on_update(None, &json!({"sessionUpdate": "session_info_update", "title": "Resumed title"}));
     assert_eq!(handle.state.lock().task.title, "My task");
+    restored.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_empty_name_gives_the_task_its_own_title_back() {
+    let tmp = tempfile::tempdir().unwrap();
+    let agent = Arc::new(FakeAgent::default());
+    let mgr = manager(tmp.path(), agent.clone());
+    let task = mgr
+        .create(NewAgentTask {
+            project_root: None,
+            prompt: text("again"),
+            provider: "claude".into(),
+            config: Vec::new(),
+            isolation: Isolation::Local,
+            base: None,
+        })
+        .await
+        .unwrap();
+    wait_for(&mgr, &task.id, AgentStatus::Ready).await;
+    let named = |mgr: &AgentManager| {
+        let task = mgr.task(&task.id).unwrap().state.lock().task.clone();
+        (task.title, task.original_title)
+    };
+    let agent_says = |mgr: &AgentManager, title: &str| {
+        let update = json!({"sessionUpdate": "session_info_update", "title": title});
+        mgr.task(&task.id).unwrap().on_update(None, &update);
+    };
+    let initial = named(&mgr).0;
+    mgr.rename(&task.id, " ").unwrap();
+    assert_eq!(named(&mgr), (initial.clone(), None), "nothing to restore");
+
+    mgr.rename(&task.id, "Mine").unwrap();
+    assert_eq!(named(&mgr), ("Mine".into(), Some(initial)));
+    agent_says(&mgr, "Agent title");
+    mgr.rename(&task.id, "Other").unwrap();
+    assert_eq!(named(&mgr), ("Other".into(), Some("Agent title".into())), "the newest title of its own");
+    mgr.shutdown();
+
+    let restored = manager(tmp.path(), agent);
+    assert_eq!(named(&restored), ("Other".into(), Some("Agent title".into())), "the name persists");
+    restored.rename(&task.id, "").unwrap();
+    assert_eq!(named(&restored), ("Agent title".into(), None));
+    agent_says(&restored, "Later title");
+    assert_eq!(named(&restored).0, "Later title", "the agent titles it again");
+
+    // Renamed by a version that kept no original: the first message names it again.
+    restored.rename(&task.id, "Old name").unwrap();
+    restored.task(&task.id).unwrap().state.lock().task.original_title = None;
+    restored.rename(&task.id, "").unwrap();
+    assert_eq!(named(&restored), ("again".into(), None));
     restored.shutdown();
 }
 
@@ -3392,5 +3471,175 @@ async fn work_that_ended_or_lost_its_connection_while_loading_is_not_shown() {
     *agent.works_on_load.lock() = vec![true, false];
     task.ensure_session().await.unwrap();
     assert!(idle());
+    mgr.shutdown();
+}
+
+fn card_status(mgr: &AgentManager, id: &str) -> Option<AgentSubagentStatus> {
+    mgr.entries(id, None).unwrap().into_iter().find_map(|e| match e {
+        AgentEntry::Subagent { status, .. } => Some(status),
+        _ => None,
+    })
+}
+
+/// A ready task whose agent reported a subagent that still runs.
+async fn task_with_running_subagent(mgr: &AgentManager, agent: &FakeAgent) -> String {
+    let task = mgr
+        .create(NewAgentTask {
+            project_root: None,
+            prompt: text("again"),
+            provider: "claude".into(),
+            config: Vec::new(),
+            isolation: Isolation::Local,
+            base: None,
+        })
+        .await
+        .unwrap();
+    wait_for(mgr, &task.id, AgentStatus::Ready).await;
+    agent.update("s1", json!({"sessionUpdate": "subagent_update", "sessionId": "c1", "state": {"state": "running"}}));
+    wait_for_card(mgr, &task.id, AgentSubagentStatus::Running).await;
+    task.id
+}
+
+async fn wait_for_card(mgr: &AgentManager, id: &str, expected: AgentSubagentStatus) {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while card_status(mgr, id) != Some(expected) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("card: {:?}", card_status(mgr, id)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn subagents_settle_when_their_agent_process_goes() {
+    for end in ["exit", "archive"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let agent = Arc::new(FakeAgent::default());
+        let mgr = manager(tmp.path(), agent.clone());
+        let id = task_with_running_subagent(&mgr, &agent).await;
+        match end {
+            "exit" => agent.latest().kill(),
+            _ => mgr.archive(&id).unwrap(),
+        }
+        wait_for_card(&mgr, &id, AgentSubagentStatus::Cancelled).await;
+        mgr.shutdown();
+    }
+}
+
+/// An agent that reports no background tasks (Codex): its running subagents keep it up.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_idle_agent_is_not_stopped_under_a_running_subagent() {
+    let tmp = tempfile::tempdir().unwrap();
+    let agent = Arc::new(FakeAgent::default());
+    let mgr = manager(tmp.path(), agent.clone());
+    mgr.set_idle_release(Duration::from_millis(200));
+    let id = task_with_running_subagent(&mgr, &agent).await;
+    let live = || mgr.task(&id).unwrap().live.lock().as_ref().is_some_and(|l| !l.peer.is_closed());
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert!(live());
+    let done = json!({"state": "idle", "stopReason": "end_turn"});
+    agent.update("s1", json!({"sessionUpdate": "subagent_update", "sessionId": "c1", "state": done}));
+    wait_for_card(&mgr, &id, AgentSubagentStatus::Done).await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert!(!live());
+    mgr.shutdown();
+}
+
+fn record_events(mgr: &AgentManager) -> Arc<Mutex<Vec<AgentEvent>>> {
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    mgr.subscribe("status", Arc::new(move |e| sink.lock().push(e)));
+    events
+}
+
+fn finished(events: &Mutex<Vec<AgentEvent>>) -> usize {
+    events.lock().iter().filter(|e| matches!(e, AgentEvent::TurnCompleted { .. })).count()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_is_working_and_not_finished_until_its_background_work_is_done() {
+    let tmp = tempfile::tempdir().unwrap();
+    let agent = Arc::new(FakeAgent::default());
+    let mgr = manager(tmp.path(), agent.clone());
+    let events = record_events(&mgr);
+    let task = mgr
+        .create(NewAgentTask {
+            project_root: None,
+            prompt: text("background"),
+            provider: "claude".into(),
+            config: Vec::new(),
+            isolation: Isolation::Local,
+            base: None,
+        })
+        .await
+        .unwrap();
+    wait_for(&mgr, &task.id, AgentStatus::Ready).await;
+    assert!(mgr.task(&task.id).unwrap().state.lock().task.working);
+    assert_eq!(mgr.working_count(), 1);
+    assert_eq!(finished(&events), 0, "not finished while a command still runs");
+
+    agent.update("s1", json!({"sessionUpdate": BACKGROUND_TASKS_UPDATE, "tasks": []}));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while finished(&events) == 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("finished once nothing is pending");
+    assert!(!mgr.task(&task.id).unwrap().state.lock().task.working);
+    assert_eq!(mgr.working_count(), 0);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(finished(&events), 1);
+    mgr.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_agent_calls_ambient_is_not_activity() {
+    let tmp = tempfile::tempdir().unwrap();
+    let agent = Arc::new(FakeAgent::default());
+    let mgr = manager(tmp.path(), agent.clone());
+    let task = mgr
+        .create(NewAgentTask {
+            project_root: None,
+            prompt: text("again"),
+            provider: "claude".into(),
+            config: Vec::new(),
+            isolation: Isolation::Local,
+            base: None,
+        })
+        .await
+        .unwrap();
+    wait_for(&mgr, &task.id, AgentStatus::Ready).await;
+    let watcher = json!({"task_id": "w1", "task_type": "monitor", "description": "watch", "ambient": true});
+    agent.update("s1", json!({"sessionUpdate": BACKGROUND_TASKS_UPDATE, "tasks": [watcher]}));
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while mgr.task(&task.id).unwrap().state.lock().task.background.is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("still listed");
+    let shown = mgr.task(&task.id).unwrap().state.lock().task.clone();
+    assert!(shown.background[0].ambient);
+    assert!(!shown.working);
+    assert_eq!(mgr.working_count(), 0);
+    mgr.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_running_subagent_keeps_a_ready_chat_working() {
+    let tmp = tempfile::tempdir().unwrap();
+    let agent = Arc::new(FakeAgent::default());
+    let mgr = manager(tmp.path(), agent.clone());
+    let id = task_with_running_subagent(&mgr, &agent).await;
+    let working = || mgr.task(&id).unwrap().state.lock().task.working;
+    assert!(working());
+    assert_eq!(mgr.working_count(), 1);
+    let done = json!({"state": "idle", "stopReason": "end_turn"});
+    agent.update("s1", json!({"sessionUpdate": "subagent_update", "sessionId": "c1", "state": done}));
+    wait_for_card(&mgr, &id, AgentSubagentStatus::Done).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!working());
+    assert_eq!(mgr.working_count(), 0);
     mgr.shutdown();
 }

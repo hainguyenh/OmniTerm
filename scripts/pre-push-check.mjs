@@ -15,6 +15,8 @@ import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
+import { cleanTargets } from './clean-target.mjs'
+
 const FAST_CHECKS = [
   {
     name: 'JS — TypeScript Check',
@@ -188,6 +190,7 @@ function main() {
     return
   }
   const options = parseArgs(process.argv.slice(2))
+  cleanTargets()
   const result = runChecks(selectChecks(options))
   const output = renderResult(result, options)
   if (result.ok) console.log(output)

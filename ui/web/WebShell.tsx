@@ -1,17 +1,17 @@
 /**
- * The browser's frame. A phone shows one screen at a time with a bar below; a tablet a side panel
- * that folds away and the editor; a desktop both side by side. The editor stays mounted behind the
+ * The browser's frame. A phone shows one screen at a time with a bar below; a tablet or desktop a
+ * rail of icons, a side panel that folds away and the editor. The editor stays mounted behind the
  * other screens, so that terminals and chats keep their place.
  */
-import { lazy, Suspense, useRef, type ComponentType } from 'react'
+import { lazy, Suspense, useRef, type ComponentType, type FocusEvent } from 'react'
 
 import { useTx } from '../ide/platform/i18n'
-import { Icon } from '../ide/ui'
+import { Icon, tooltipAttrs } from '../ide/ui'
 import { EditorArea } from '../ide/workbench/EditorArea'
 import { OverlayHost } from '../ide/workbench/OverlayHost'
 import { ConnectionBanner } from './ConnectionBanner'
 import { useLayoutSize } from './useLayoutSize'
-import { showScreen, useWebState, type WebScreen } from './webState'
+import { isSideScreen, showScreen, useWebState, type SideScreen, type WebScreen } from './webState'
 import { WebSessions } from './WebSessions'
 
 const WebFiles = lazy(() => import('./WebFiles').then((m) => ({ default: m.WebFiles })))
@@ -26,8 +26,21 @@ const SCREENS: { id: WebScreen; label: string; icon: string }[] = [
   { id: 'plugins', label: 'Plugins', icon: 'plugin' },
 ]
 
-/** Which of them a tablet or desktop shows in its side panel. */
-const SIDE: Partial<Record<WebScreen, ComponentType>> = { sessions: WebSessions, files: WebFiles, git: WebGit }
+/** What a tablet or desktop shows in its side panel. */
+const SIDE: Record<SideScreen, ComponentType> = { sessions: WebSessions, files: WebFiles, git: WebGit }
+const SIDE_ID = 'web-side-panel'
+
+/** Names a focused button by its tooltip too, but not after a tap, which would leave it there. */
+const nameOnKeyboardFocus = ({ currentTarget }: FocusEvent) =>
+  currentTarget.toggleAttribute('data-tooltip-focus', currentTarget.matches(':focus-visible'))
+
+/** A rail button shows only its icon: its name is read out, and shown beside it as a tooltip. */
+const iconOnly = (name: string) => ({
+  'aria-label': name,
+  ...tooltipAttrs(name, undefined, true),
+  'data-tooltip-stripe': 'left',
+  onFocus: nameOnKeyboardFocus,
+})
 
 export function WebShell() {
   const tx = useTx()
@@ -37,14 +50,14 @@ export function WebShell() {
   const sidebarOpen = useWebState((state) => state.sidebarOpen)
   const regions = useRef<Partial<Record<WebScreen, HTMLElement | null>>>({})
 
-  const side: WebScreen = SIDE[screen] ? screen : 'sessions'
-  const Side = SIDE[side] ?? WebSessions
+  const side: SideScreen = isSideScreen(screen) ? screen : 'sessions'
+  const Side = SIDE[side]
   const sideShown = phone ? side === screen : sidebarOpen && screen !== 'plugins'
   const workShown = phone ? screen === 'work' : screen !== 'plugins'
 
   const go = (next: WebScreen) => {
-    // The panel already shown folds away (tablet).
-    if (size === 'tablet' && sidebarOpen && next === side && screen !== 'plugins') {
+    // The panel already shown folds away.
+    if (!phone && sideShown && next === side) {
       useWebState.setState({ sidebarOpen: false })
       return
     }
@@ -56,21 +69,28 @@ export function WebShell() {
     })
   }
 
-  const current = (id: WebScreen) => (phone ? screen === id : id === (screen === 'plugins' ? 'plugins' : side))
+  const current = (id: WebScreen) => (phone || screen === 'plugins' ? screen === id : sideShown && id === side)
   const items = phone ? SCREENS : SCREENS.filter((item) => item.id !== 'work')
   const nav = (
     <nav className={phone ? 'web-bottom' : 'web-rail'} aria-label={tx('Screens')}>
-      {items.map((item) => (
-        <button
-          key={item.id}
-          type="button"
-          aria-current={current(item.id) ? 'page' : undefined}
-          onClick={() => go(item.id)}
-        >
-          <Icon name={item.icon} size={20} />
-          <span>{tx(item.label)}</span>
-        </button>
-      ))}
+      {items.map((item) => {
+        const opensPanel = !phone && isSideScreen(item.id)
+        const expanded = sideShown && item.id === side
+        return (
+          <button
+            key={item.id}
+            type="button"
+            aria-current={current(item.id) ? 'page' : undefined}
+            aria-expanded={opensPanel ? expanded : undefined}
+            aria-controls={opensPanel && expanded ? SIDE_ID : undefined}
+            onClick={() => go(item.id)}
+            {...(phone ? {} : iconOnly(tx(item.label)))}
+          >
+            <Icon name={item.icon} size={20} />
+            {phone && <span>{tx(item.label)}</span>}
+          </button>
+        )
+      })}
     </nav>
   )
 
@@ -90,7 +110,7 @@ export function WebShell() {
       <div className="web-body">
         {!phone && nav}
         {sideShown && (
-          <aside {...region(side, 'web-side')}>
+          <aside {...region(side, 'web-side')} id={SIDE_ID}>
             <Suspense fallback={null}><Side /></Suspense>
           </aside>
         )}

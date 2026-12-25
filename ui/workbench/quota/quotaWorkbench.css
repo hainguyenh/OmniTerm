@@ -3,6 +3,13 @@
  * .qs-item, .qs-bar, .qchip, .mini). Values follow design tokens.
  */
 
+@import '../../features/agent-quota/mutedPalette.css';
+
+/* The unused part of a bar or ring: faint, so that every fill colour stands out from it. */
+:root {
+  --omt-q-track: color-mix(in srgb, var(--fg) 14%, transparent);
+}
+
 .omt-q-body {
   display: flex;
   flex-direction: column;
@@ -22,6 +29,19 @@
   font-size: 12px;
 }
 
+.omt-q-sess-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.omt-q-sess-text > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .omt-q-sess b {
   font-weight: 600;
 }
@@ -35,7 +55,10 @@
 }
 
 .omt-q-grp {
-  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
   border: 1px solid var(--border);
   border-radius: 8px;
 }
@@ -49,6 +72,8 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  padding: 4px 8px 2px;
+  white-space: nowrap;
 }
 
 .omt-q-grp-head b {
@@ -67,49 +92,66 @@
   color: var(--success);
 }
 
-.omt-q-prof {
+/* A profile: name and percent, the bar across the full width, then when it resets. */
+.omt-q-row {
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+
+.omt-q-row[aria-current] {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.omt-q-row-head {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 0 2px 10px;
-  font-size: 11.5px;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
 }
 
-.omt-q-prof[data-active] {
-  color: var(--fg-strong);
-}
-
-.omt-q-prof-name {
-  width: 64px;
+.omt-q-row-name {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.omt-q-prof-pct {
-  width: 34px;
-  text-align: right;
-  color: var(--fg-muted);
+.omt-q-row[aria-current] .omt-q-row-name {
+  color: var(--fg-strong);
+  font-weight: 600;
 }
 
-.omt-q-prof-detail {
-  padding-left: 10px;
+.omt-q-row-pct {
+  flex: none;
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.omt-q-row-pct b {
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.omt-q-row-detail {
   font-size: 11px;
   color: var(--fg-subtle);
 }
 
 .omt-q-progress {
-  flex: 1;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--border-strong);
+  height: 5px;
+  margin: 4px 0 3px;
+  border-radius: 3px;
+  background: var(--omt-q-track);
   overflow: hidden;
 }
 
 .omt-q-progress > i {
   display: block;
   height: 100%;
-  background: var(--accent);
+  border-radius: 3px;
   transition: width 0.6s ease;
 }
 
@@ -272,7 +314,7 @@
   overflow: hidden;
 }
 
-.omt-q-prof {
+.omt-q-chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -280,13 +322,13 @@
   white-space: nowrap;
 }
 
-.omt-q-prof + .omt-q-prof::before {
+.omt-q-chip + .omt-q-chip::before {
   content: '|';
   margin: 0 6px 0 2px;
   color: var(--fg-subtle);
 }
 
-.omt-q-prof[data-active] .omt-q-prof-name {
+.omt-q-chip[data-active] .omt-q-chip-name {
   color: var(--fg);
   font-weight: 600;
 }
@@ -297,7 +339,7 @@
   height: 4px;
   overflow: hidden;
   border-radius: 2px;
-  background: var(--border-strong);
+  background: var(--omt-q-track);
 }
 
 .omt-q-mini > i {

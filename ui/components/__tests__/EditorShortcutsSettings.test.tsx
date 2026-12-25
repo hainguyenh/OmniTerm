@@ -36,7 +36,6 @@ describe('EditorShortcutsSettings', () => {
       />,
     )
 
-    expect(screen.getByText('Editor Shortcuts')).toBeInTheDocument()
     expect(screen.getByText('Code Folding')).toBeInTheDocument()
     expect(screen.getByText('Search & Navigation')).toBeInTheDocument()
 

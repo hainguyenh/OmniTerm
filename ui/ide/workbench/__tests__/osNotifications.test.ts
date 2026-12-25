@@ -21,6 +21,7 @@ const plain = { level: "info", title: "Build finished", body: "All good" } as co
 vi.stubGlobal(
   "AudioContext",
   class {
+    state = "running";
     currentTime = 0;
     destination = {};
     createOscillator() {
@@ -46,6 +47,14 @@ it("sends what would be a balloon to the system and only logs it, with one chime
   expect(send.mock.calls).toEqual([["Build finished", "All good"]]);
   expect(items()).toEqual([expect.objectContaining({ title: "Build finished", balloon: false, logged: true })]);
   expect(chime).toHaveBeenCalledTimes(1);
+});
+
+it("shows a silent notice without the chime", async () => {
+  settings({});
+  notify({ ...plain, silent: true });
+  await settled();
+  expect(items()[0]).toMatchObject({ balloon: true });
+  expect(chime).not.toHaveBeenCalled();
 });
 
 it("keeps balloons and sends nothing while the setting is off", async () => {
@@ -110,6 +119,15 @@ it("never puts an agent's task title or error in a system notification", async (
   await settled();
   expect(send.mock.calls).toEqual([["AI agent stopped with an error", "Chat wrapper"]]);
   expect(items()[0]).toMatchObject({ title: "private task title" });
+});
+
+it("sends a finished agent's notice as written: agent, profile and folder name", async () => {
+  notify({
+    level: "info", title: "Claude Code claude-work - web-app", body: "Your agent is ready.",
+    key: "agent:a", group: "tools", verbatim: true,
+  });
+  await settled();
+  expect(send.mock.calls).toEqual([["Claude Code claude-work - web-app", "Your agent is ready."]]);
 });
 
 it("sends translated plain text, the given text of a plugin as written, and no element bodies", () => {

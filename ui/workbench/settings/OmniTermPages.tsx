@@ -6,8 +6,11 @@ import { parseQuotaConfig } from '../../features/agent-quota/quotaConfig'
 import { registerQuotaCommands, updateQuota } from '../../features/agent-quota/quotaStore'
 import AlwaysAwakeModal from '../../features/always-awake/AlwaysAwakeModal'
 import { formatDeadline } from '../../features/always-awake/awakeSchedule'
-import { WEB_ACCESS_FEATURE_ID, WEB_ACCESS_PAGE_ID, webAccessAPI } from '../../features/web-access/webAccessAPI'
+import { useWebAccessBlocked } from '../../features/web-access/useWebAccessBlocked'
+import { isWebClient, WEB_ACCESS_FEATURE_ID, WEB_ACCESS_PAGE_ID } from '../../features/web-access/webAccessAPI'
 import { appLogo } from '../../assets/appLogo'
+import { Row, Section } from '../../ide/features/settings/components/Form'
+import styles from '../../ide/features/settings/pages/OmniTerm.module.css'
 import { Button } from '../../ide/ui'
 import { selectPage } from '../../ide/features/settings/model/staging'
 import { useSettingsPages } from '../../ide/workbench/contributions'
@@ -32,7 +35,7 @@ import { useDialogHost } from './useDialogHost'
 const noop = () => {}
 
 /** One feature's part of the app preferences (the sections of `GeneralSettings`). */
-function GeneralSettingsPage({ sections }: { sections: readonly GeneralSettingsSection[] }) {
+function GeneralSettingsPage({ sections, titledByPage }: { sections: readonly GeneralSettingsSection[]; titledByPage?: boolean }) {
   const { appSettings, setAppSettings } = useAppSettings()
   const { showAlert, host } = useDialogHost()
   if (!appSettings) return null
@@ -45,6 +48,7 @@ function GeneralSettingsPage({ sections }: { sections: readonly GeneralSettingsS
         showAlert={showAlert}
         onCloseSettings={noop}
         sections={sections}
+        titledByPage={titledByPage}
       />
       {host}
     </>
@@ -56,12 +60,12 @@ export function AgentSessionsPage() {
   return <GeneralSettingsPage sections={['agents']} />
 }
 
-/** Settings › Version Control › Git Utilities: the Activity Bar Git button and branch indicator. */
+/** Settings › Version Control › Git › Git Utilities: the Activity Bar Git button and branch indicator. */
 export function GitUtilitiesPage() {
-  return <GeneralSettingsPage sections={['git']} />
+  return <GeneralSettingsPage sections={['git']} titledByPage />
 }
 
-/** Settings › Editor › Files & Attachments: the file viewer's limits and large pastes. */
+/** Settings › Terminal › Files & Attachments: the file viewer's limits and large pastes. */
 export function FilesPage() {
   return <GeneralSettingsPage sections={['files']} />
 }
@@ -112,15 +116,13 @@ export function ArtworkPage() {
   const art = useCustomArt(!!appSettings?.darkMode)
   if (!appSettings) return null
   return (
-    <div className="p-2">
-      <CustomArtSettings
-        idleArtUrlLight={art.idleArtUrlLight}
-        idleArtUrlDark={art.idleArtUrlDark}
-        loadingArtUrlLight={art.loadingArtUrlLight}
-        loadingArtUrlDark={art.loadingArtUrlDark}
-        onArtChanged={() => { art.refreshCustomArt(); notifyCustomArtChanged() }}
-      />
-    </div>
+    <CustomArtSettings
+      idleArtUrlLight={art.idleArtUrlLight}
+      idleArtUrlDark={art.idleArtUrlDark}
+      loadingArtUrlLight={art.loadingArtUrlLight}
+      loadingArtUrlDark={art.loadingArtUrlDark}
+      onArtChanged={() => { art.refreshCustomArt(); notifyCustomArtChanged() }}
+    />
   )
 }
 
@@ -136,12 +138,6 @@ export function EditorShortcutsPage() {
     </>
   )
 }
-
-/** Web Access cannot start without a sign-in. An unreadable status is left to the switch to report. */
-const needsSetup = (pluginId: string): Promise<boolean> =>
-  pluginId === WEB_ACCESS_FEATURE_ID
-    ? webAccessAPI.status().then((status) => !status.configured, () => false)
-    : Promise.resolve(false)
 
 /** The settings page of each bundled plugin that has one (shown as its card's Configure link). */
 const PLUGIN_SETTINGS_PAGES: Readonly<Record<string, string>> = {
@@ -164,9 +160,12 @@ export function BuiltinPluginsPage({
 }) {
   const { showAlert, showConfirm, host } = useDialogHost()
   const pages = useSettingsPages((s) => s.pages)
+  const webAccessBlocked = useWebAccessBlocked()
   const configureAction = (pluginId: string) => {
     const page = PLUGIN_SETTINGS_PAGES[pluginId]
-    return page && pages.has(page) ? () => openPage(page) : undefined
+    // Web Access is not a registered page: the link to it opens its window.
+    const reachable = page === WEB_ACCESS_PAGE_ID ? !isWebClient() : !!page && pages.has(page)
+    return page && reachable ? () => openPage(page) : undefined
   }
   return (
     <>
@@ -174,7 +173,7 @@ export function BuiltinPluginsPage({
         showAlert={showAlert}
         showConfirm={showConfirm}
         configureAction={configureAction}
-        needsSetup={needsSetup}
+        blockedReason={(pluginId) => (pluginId === WEB_ACCESS_FEATURE_ID ? webAccessBlocked : undefined)}
         onlyPluginId={onlyPluginId}
       />
       {host}
@@ -236,16 +235,18 @@ export function AlwaysAwakePage() {
           : 'On, only while terminals or chats are active.'
       : 'Off. The computer may sleep as usual.'
   return (
-    <div className="p-4 flex flex-col gap-3">
-      <p className="text-[11px] text-theme-dim leading-relaxed">
+    <div className={styles.page}>
+      <p className={styles.note}>
         Keeps this computer awake so long-running agent sessions are not interrupted by sleep.
       </p>
-      <div className="flex items-center justify-between gap-3 rounded-xl border border-theme-border/60 bg-theme-bg/30 p-4">
-        <span className="text-xs text-theme-fg">{summary}</span>
-        <Button onClick={() => setEditing(true)}>Configure…</Button>
-      </div>
+      <Section title="Always Awake">
+        <Row label="Status">
+          <span>{summary}</span>
+          <Button size="small" onClick={() => setEditing(true)}>Configure…</Button>
+        </Row>
+      </Section>
       {status.error && (
-        <p className="flex items-center gap-1.5 text-[11px] text-theme-error"><AlertTriangle className="w-3 h-3" />{status.error}</p>
+        <p className={`${styles.inline} ${styles.error}`}><AlertTriangle className={styles.icon} />{status.error}</p>
       )}
       {editing && <AlwaysAwakeModal status={status} onClose={() => setEditing(false)} onSaved={setStatus} />}
     </div>
@@ -264,19 +265,15 @@ export function AboutPage() {
   }, [])
   if (!appSettings) return null
   return (
-    <div className="p-4 flex flex-col gap-4">
-      <div className="flex items-center gap-3.5 p-4 rounded-xl bg-theme-bg/60 border border-theme-border">
-        <div className="w-12 h-12 rounded-xl overflow-hidden shadow-md border border-theme-border/40 flex-shrink-0">
-          <img src={appLogo} alt="OmniTerm" className="w-full h-full object-cover" />
-        </div>
-        <div className="flex flex-col gap-0.5">
-          <div className="flex items-center gap-2">
-            <h2 className="text-sm font-bold text-theme-fg tracking-tight">OmniTerm</h2>
-            <span className="text-[10px] font-mono text-theme-dim bg-theme-bg px-2 py-0.5 rounded-full border border-theme-border">
-              v{updateState?.current ?? '…'}
-            </span>
+    <div className={styles.page}>
+      <div className={styles.inline}>
+        <img src={appLogo} alt="OmniTerm" className={styles.logo} />
+        <div className={styles.fill}>
+          <div className={styles.inline}>
+            <h2 className={styles.title}>OmniTerm</h2>
+            <span className={styles.pill}>v{updateState?.current ?? '…'}</span>
           </div>
-          <p className="text-[11px] text-theme-dim leading-relaxed">
+          <p className={styles.note}>
             A local terminal and project workspace. Nothing leaves this machine unless you connect it somewhere.
           </p>
         </div>

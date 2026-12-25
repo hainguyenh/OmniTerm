@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 
 import { dockShowsFooter } from '../features/agent-quota/quotaDock'
+import { useQuota } from '../features/agent-quota/quotaStore'
+import { shownWhole } from '../features/agent-quota/quotaView'
 import { Icon } from '../ide/ui'
 import { tooltipAttrs } from '../ide/ui/Tooltip'
 
@@ -35,7 +37,7 @@ function useEditorLeft(): number | null {
 
 /**
  * Agent quota in the footer (Display: footer, or right tool window + footer): the quota icon, then
- * each running profile's name with its used percent above a tiny bar: the compact twin of the pane
+ * each running profile's name with its used (or remaining) percent above a tiny bar: the compact twin of the pane
  * strip (which Settings can hide). Agent names and active-profile counts are in the tooltip. Its left edge is aligned with the
  * editor panel's. Click for details.
  */
@@ -43,6 +45,7 @@ export function StatusBarQuotaChips() {
   const dock = useQuotaDock()
   const open = useQuotaPopup((s) => s.open)
   const { profiles, agents } = useFooterQuota()
+  const { show, palette } = useQuota((state) => state.config.display)
   const ref = useRef<HTMLButtonElement>(null)
   const editorLeft = useEditorLeft()
   const [offset, setOffset] = useState(0)
@@ -74,17 +77,20 @@ export function StatusBarQuotaChips() {
     >
       <Icon name={QUOTA_ICON} size={16} />
       <span className="omt-q-profiles">
-        {profiles.map((row) => (
-          <span key={row.key} className="omt-q-prof" data-active={row.active || undefined} data-testid="quota-footer-profile">
-            <span className="omt-q-prof-name">{row.label}</span>
-            <span className="omt-q-meter">
-              <span className="omt-q-meter-pct">{row.pct === null ? '–' : `${row.pct}%`}</span>
-              <span className="omt-q-mini">
-                <i style={{ width: `${row.pct ?? 0}%`, background: usageColor(row.pct) }} />
+        {profiles.map((row) => {
+          const pct = row.pct === null ? null : shownWhole(row.pct, show)
+          return (
+            <span key={row.key} className="omt-q-chip" data-active={row.active || undefined} data-testid="quota-footer-profile">
+              <span className="omt-q-chip-name">{row.label}</span>
+              <span className="omt-q-meter">
+                <span className="omt-q-meter-pct">{pct === null ? '–' : `${pct}%`}</span>
+                <span className="omt-q-mini">
+                  <i style={{ width: `${pct ?? 0}%`, background: usageColor(row.pct, palette) }} />
+                </span>
               </span>
             </span>
-          </span>
-        ))}
+          )
+        })}
       </span>
     </button>
   )

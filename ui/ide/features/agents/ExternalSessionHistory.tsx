@@ -7,7 +7,9 @@ import { Icon, IconButton, SearchField, Spinner, T, copyText, tooltipAttrs } fro
 import { age, providerIcon } from "./model";
 import { folderName, groupByFolder } from "./externalGroups";
 import { SessionFolders } from "./SessionFolders";
-import { importExternalSession } from "./store";
+import { renameUnkept } from "./renameChat";
+import { importExternalSession, importSessionTask } from "./store";
+import { webSupports } from "../../../web/webMode";
 import styles from "./ExternalSessionHistory.module.css";
 
 function sessionKey(session: ExternalSession) {
@@ -54,6 +56,21 @@ export function ExternalSessionHistory() {
     setRequest((current) => ({ ...current, revision: current.revision + 1 }));
   }
 
+  const imported = (session: ExternalSession) =>
+    setSessions((current) => current?.filter((row) => row.provider !== session.provider || row.sessionId !== session.sessionId) ?? null);
+
+  async function renameOne(session: ExternalSession) {
+    setError(null);
+    try {
+      const kept = await renameUnkept(session.title, () =>
+        importSessionTask(session.provider, session.sessionId, session.configDir),
+      );
+      if (kept) imported(session);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : tx("Could not import this session."));
+    }
+  }
+
   async function actOnSession(session: ExternalSession) {
     const key = sessionKey(session);
     setError(null);
@@ -71,7 +88,7 @@ export function ExternalSessionHistory() {
     setImporting(key);
     try {
       await importExternalSession(session.provider, session.sessionId, session.configDir);
-      setSessions((current) => current?.filter((row) => row.provider !== session.provider || row.sessionId !== session.sessionId) ?? null);
+      imported(session);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : tx("Could not import this session."));
     } finally {
@@ -119,6 +136,15 @@ export function ExternalSessionHistory() {
                           {(session.updatedMs ?? 0) > 0 && ` · ${age(session.updatedMs ?? 0)}`}
                         </small>
                       </div>
+                      {!antigravity && webSupports("agent_rename") && (
+                        <IconButton
+                          icon="edit"
+                          title={tx`Rename “${session.title}”…`}
+                          size="small"
+                          disabled={importing !== null}
+                          onClick={() => void renameOne(session)}
+                        />
+                      )}
                       <IconButton
                         icon={copied === key ? "check" : antigravity ? "copy" : "download"}
                         title={copied === key ? "Copied" : antigravity ? (desktop ? "Copy session ID" : "Copy resume command") : "Import into OmniTerm"}

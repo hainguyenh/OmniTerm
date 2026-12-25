@@ -2,10 +2,10 @@
  * @vitest-environment jsdom
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 
 import { useProject } from '../../ide/platform/project'
-import { mockOmnitermAPI } from '../../testUtils'
+import { chooseOption, mockOmnitermAPI } from '../../testUtils'
 import UpdateSettings from '../../components/UpdateSettings'
 import {
   getUpdateSource,
@@ -110,11 +110,12 @@ describe('update source setting', () => {
         handleDownloadInstaller={vi.fn()}
       />,
     )
-    const select = screen.getByLabelText('Update source') as HTMLSelectElement
-    expect(select.value).toBe('github')
+    const select = screen.getByLabelText('Update source')
+    expect(select.textContent).toBe('GitHub Releases')
     // The selector applies the choice at once, then stores the settings the write returns.
-    await act(async () => { fireEvent.change(select, { target: { value: 'cnb' } }) })
-    expect(select.value).toBe('cnb')
+    chooseOption('Update source', 'CNB (Asia)')
+    await act(async () => {})
+    expect(select.textContent).toBe('CNB (Asia)')
     expect(mockSettingsSet).toHaveBeenCalledWith('global', 'general.updateSource', '"cnb"')
     expect(localStorage.getItem(KEY)).toBeNull()
   })

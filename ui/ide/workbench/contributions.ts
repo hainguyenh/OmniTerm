@@ -68,6 +68,8 @@ export interface ToolWindowContribution {
   titleMenu?: (id: string) => { label: string; items: MenuItem[] };
   /** Badge (e.g. problem count) shown on the stripe button. */
   useBadge?: () => number | string | null;
+  /** Window-specific entries at the top of the stripe button's context menu, read as it opens. */
+  stripeMenu?: () => MenuItem[];
   /** Only shown when a project is open (default true). */
   requiresProject?: boolean;
   /**
@@ -679,6 +681,8 @@ export interface NotificationService {
      * silence what the IDE reports on its own, not the answer to a request.
      */
     userInitiated?: boolean;
+    /** Shown without the notification sound: its sender has a sound setting of its own. */
+    silent?: boolean;
   }): void;
   /** Hides the balloon of the notification with `key` (it stays in the log), e.g. once its cause is gone. */
   expire?(key: string): void;

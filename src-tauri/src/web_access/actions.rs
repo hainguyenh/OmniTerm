@@ -4,6 +4,8 @@ use base64::Engine as _;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
+use web_server::Reply;
+
 use super::args;
 
 /// Asks the main window to open a terminal; it applies its own launch rules to the request.
@@ -34,6 +36,35 @@ pub(super) fn launch<R: Runtime>(app: &AppHandle<R>, args: &Value) -> Result<Val
     app.emit_to("main", LAUNCH_EVENT, request)
         .map_err(|error| error.to_string())?;
     Ok(Value::Null)
+}
+
+/// Sent to the main window with `{ "task": id }` when a browser started a chat, so that it opens
+/// a pane for it.
+pub(super) const CHAT_EVENT: &str = "omniterm://web-chat-created";
+
+/// The workbench commands whose answer is a new chat.
+const CHAT_COMMANDS: &[&str] = &[
+    "agent_create",
+    "agent_fork",
+    "agent_import_profile_session",
+    "agent_import_session",
+];
+
+/// Passes a browser's chat command through, announcing the chat it made. A failed one says nothing.
+pub(super) fn announce_chat<R: Runtime>(app: AppHandle<R>, cmd: &str, reply: Reply) -> Reply {
+    if !CHAT_COMMANDS.contains(&cmd) {
+        return reply;
+    }
+    Box::pin(async move {
+        let answer = reply.await;
+        let made = answer.as_ref().ok().and_then(|task| task.get("id"));
+        if let Some(id) = made.and_then(Value::as_str) {
+            if let Err(error) = app.emit_to("main", CHAT_EVENT, json!({ "task": id })) {
+                log::warn!("could not show a browser's chat on the desktop: {error}");
+            }
+        }
+        answer
+    })
 }
 
 fn too_large() -> String {

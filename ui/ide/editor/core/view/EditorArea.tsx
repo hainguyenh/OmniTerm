@@ -61,11 +61,13 @@ import {
 } from "../controller";
 import { useDocMeta } from "../model/document";
 import { activatePane, usePaneActivation } from "./paneActivation";
-import { FloatingEditorActions } from "./EditorActions";
+import { FloatingEditorActions, SplitRightButton } from "./EditorActions";
 import { FloatingZoomControls } from "./EditorZoom";
 import { inputDirty } from "../model/customDocuments";
 import type { LayoutNode, SplitEdge, Tab } from "../model/tabs";
 import { dropZoneAt } from "@/ui/pointerDrag";
+import { usePhoneBrowser } from "../../../../web/useLayoutSize";
+import { isWeb } from "../../../../web/webMode";
 import { IdleCat } from "@/ui/IdleCat";
 import { disambiguateTitles } from "../model/tabTitles";
 import { TextEditorHost } from "./TextEditorHost";
@@ -190,6 +192,8 @@ function PaneView({ paneId }: { paneId: string }) {
   const [dropZone, setDropZone] = useState<DropZone | null>(null);
   const tabPrefs = useEditorPrefs().tabs;
   const distractionFree = useDistractionFree((s) => s.active);
+  // A phone browser shows one pane, so it has no Split Right at all.
+  const phone = usePhoneBrowser();
   const { showExtension, markModified, showCloseButton, showFileIcon, showDirectoryForNonUnique, showFullPathOnHover } =
     tabPrefs;
 
@@ -369,8 +373,10 @@ function PaneView({ paneId }: { paneId: string }) {
     />
   );
   // OmniTerm: the tab row ends with what acts on tabs and the pane (Tab Actions ⋮, the pane's own
-  // buttons); the editor's actions float at its top-right corner (`FloatingEditorActions`).
-  const trailing = <PaneStripActions paneId={paneId} tab={active && !hidden ? active : null} />;
+  // buttons); the editor's actions float at its top-right corner (`FloatingEditorActions`). A
+  // browser ends the row with Split Right too, unless the row is hidden.
+  const splitInStrip = isWeb() && !phone && !hidden;
+  const trailing = <PaneStripActions paneId={paneId} tab={active && !hidden ? active : null} split={splitInStrip} />;
 
   return (
     <section
@@ -418,7 +424,15 @@ function PaneView({ paneId }: { paneId: string }) {
             !kept.includes(active) && <PaneContent paneId={paneId} tab={active} />
           )}
         </EditorHeaderSlotProvider>
-        {active && <FloatingEditorActions paneId={paneId} tab={active} contentRef={contentRef} actionSlotRef={setActionSlot} />}
+        {active && (
+          <FloatingEditorActions
+            paneId={paneId}
+            tab={active}
+            split={!phone && !splitInStrip}
+            contentRef={contentRef}
+            actionSlotRef={setActionSlot}
+          />
+        )}
         {active && <FloatingZoomControls contentRef={contentRef} tabId={active.id} />}
         {dropZone && <div className={clsx(styles.dropZone, styles[`drop-${dropZone}`])} aria-hidden="true" />}
       </div>
@@ -510,7 +524,7 @@ function KindEditor({ tab, shown, kept = false }: { tab: Tab; shown: boolean; ke
  * `editor.pane` slot: maximize the pane, new session in it). Pressing one makes its pane the
  * active one first, so the action runs for this pane.
  */
-function PaneStripActions({ paneId, tab }: { paneId: string; tab: Tab | null }) {
+function PaneStripActions({ paneId, tab, split }: { paneId: string; tab: Tab | null; split: boolean }) {
   return (
     <div
       className={styles.paneStrip}
@@ -520,6 +534,7 @@ function PaneStripActions({ paneId, tab }: { paneId: string; tab: Tab | null }) 
     >
       {tab && <TabActionsMenu paneId={paneId} tab={tab} />}
       <ContributedToolbar slot="editor.pane" />
+      {tab && split && <SplitRightButton paneId={paneId} tab={tab} className={styles.stripSplit} />}
     </div>
   );
 }

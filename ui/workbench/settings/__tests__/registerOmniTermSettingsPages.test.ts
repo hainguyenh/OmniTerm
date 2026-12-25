@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { diag } from '../../../diag'
+import { useSettingsSections } from '../../../ide/features/settings/model/sections'
 import { useSettingsPages } from '../../../ide/workbench/contributions'
 import { registerOmniTermSettingsPages } from '../registerOmniTermSettingsPages'
 import { agentSettingsPage, OMNITERM_SETTINGS_PAGES as IDS } from '../settingsPageIds'
@@ -37,8 +38,11 @@ describe('registerOmniTermSettingsPages', () => {
     expect(pages().get(IDS.terminal)?.title).toBe('Terminal')
     expect(pages().get(IDS.terminal)?.group).toBeUndefined()
     expect(pages().get(IDS.agentSessions)).toMatchObject({ title: 'Agent Sessions', group: 'Agents' })
-    expect(pages().get(IDS.gitUtilities)?.id.startsWith('vcs.')).toBe(true)
-    expect(pages().get(IDS.files)).toMatchObject({ title: 'Files & Attachments', group: 'Editor' })
+    // Git Utilities is a section of Version Control › Git, not a page.
+    expect(pages().has(IDS.gitUtilities)).toBe(false)
+    expect(useSettingsSections.getState().sections.get(IDS.gitUtilities)).toMatchObject({ title: 'Git Utilities', page: 'vcs.git' })
+    expect(pages().get(IDS.files)).toMatchObject({ title: 'Files & Attachments' })
+    expect(pages().get(IDS.files)?.group).toBeUndefined()
     expect(pages().get(IDS.backup)?.id.startsWith('general.')).toBe(true)
     expect(pages().get(IDS.artwork)?.id.startsWith('appearance.')).toBe(true)
     expect(pages().get(IDS.shortcuts)?.id.startsWith('keymap.')).toBe(true)
@@ -52,6 +56,7 @@ describe('registerOmniTermSettingsPages', () => {
     expect(pages().has(IDS.alwaysAwake)).toBe(false)
     stop()
     expect(pages().size).toBe(0)
+    expect(useSettingsSections.getState().sections.size).toBe(0)
   })
 
   it('adds the shared Quota page, one page per agent and Always awake while their features are on', async () => {

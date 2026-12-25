@@ -3,8 +3,8 @@ import type { Action } from "@/platform/actions";
 import { tx } from "@/platform/i18n";
 import type { MenuItem } from "@/ui";
 import { showError, confirmChecked } from "@/workbench/messages";
-import { promptInput } from "@/workbench/inputDialogs";
 import { isBusy } from "./model";
+import { renameChat } from "./renameChat";
 import {
   archiveTask,
   unarchiveTask,
@@ -14,7 +14,6 @@ import {
   loadEntries,
   openTask,
   openTaskInEditorLocation,
-  renameTask,
   setSessionLocation,
   undockTask,
   useAgents,
@@ -149,15 +148,7 @@ export const taskActions: Action[] = [
     hidden: true,
     run: async ({ arg }) => {
       const task = resolveTasks([arg])[0];
-      if (!task) return;
-      const title = await promptInput({
-        title: "Rename Agent Task",
-        label: "Name",
-        initial: task.title,
-        okLabel: "Rename",
-      });
-      if (title !== null)
-        await renameTask(task.id, title).catch((e: unknown) => showError(tx("Couldn't rename the task"), String(e)));
+      if (task) await renameChat(task);
     },
   },
   {

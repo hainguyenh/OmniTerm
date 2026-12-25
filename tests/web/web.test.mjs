@@ -19,10 +19,15 @@ import { chats } from './flows/chat.mjs'
 import { controlsOutsideAgent } from './flows/elsewhere.mjs'
 import { edits, loadsDiskVersion, overwritesDiskVersion } from './flows/files.mjs'
 import { commits, finds } from './flows/git.mjs'
+import { hidesTheSidePanel, splitsFromTheTabStrip } from './flows/layout.mjs'
+import { pairsByQr } from './flows/pair.mjs'
 import { keepsOnePane } from './flows/panes.mjs'
+import { hintsTheArgument, queuesMessages } from './flows/queue.mjs'
 import { switchesPlugins } from './flows/plugins.mjs'
 import { reconnects } from './flows/reconnect.mjs'
+import { keepsFiguresOutOfTheWay, listsRewindPoints, namesTheChat, showsRunDetails } from './flows/screens.mjs'
 import { refusesStrangers, signsIn, signsOut } from './flows/session.mjs'
+import { soundsWhenDone } from './flows/sound.mjs'
 import { terminals } from './flows/terminal.mjs'
 
 const SIZES = [
@@ -75,6 +80,7 @@ for (const size of SIZES) {
     step('serves only the sign-in page without a session', refusesStrangers)
     step('refuses a wrong password and accepts the right one', signsIn)
     step('opens a chat, sends a message and answers the permission', chats)
+    step('plays a sound when an agent finishes, as this browser chose', soundsWhenDone)
     step('shows a terminal replay and types into it byte for byte', terminals)
     step('shows an agent of another terminal, types into it and replies in its chat', controlsOutsideAgent)
     step('opens, edits and saves a file', edits)
@@ -84,8 +90,17 @@ for (const size of SIZES) {
     step('shows a diff and commits', commits)
     step('switches plugins and built-in features', switchesPlugins)
     step('reconnects after the connection drops', reconnects)
+    step('reorders and merges queued messages', queuesMessages)
+    step('hints a command argument without sending it', hintsTheArgument)
+    step('names the chat in its header, tab and list', namesTheChat)
+    step('lists the messages to rewind to', listsRewindPoints)
+    step('shows the details of a background run', showsRunDetails)
+    step('keeps cost, time and quota clear of the text', keepsFiguresOutOfTheWay)
     step('shows one pane on a phone and closes its tabs', keepsOnePane)
+    step('hides the side panel, remembers that and brings it back', hidesTheSidePanel)
+    step('splits a pane from the end of its tab strip', splitsFromTheTabStrip)
     step('signs out to the sign-in page', signsOut)
+    step('signs a device in by QR link once its code is typed on the desktop', pairsByQr)
 
     it('is nowhere wider than the screen', () => assert.equal(list(ctx.sideways), ''))
     it('has touch targets of at least 40px', { skip: !size.touch && 'no touch at this width' }, () =>

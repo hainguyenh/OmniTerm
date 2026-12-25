@@ -8,6 +8,8 @@ import type { useMainLayoutBase } from './useMainLayoutBase'
 import { sessionCloseNeedsConfirm } from '../workbench/sessions/sessionBusy'
 import { closeSessionFromEvent } from '../workbench/sessions/sessionClose'
 import { showSessionTab } from '../workbench/sessions/sessionTabActions'
+import { markQuietSession, takeFailedQuietStarts } from '../workbench/sessions/quietSessions'
+import { reportSessionStartFailure } from './sessionStart'
 import { useSessionRecoveryState } from '../hooks/useSessionRecoveryState'
 
 export function useMainLayoutSessions(base: ReturnType<typeof useMainLayoutBase>) {
@@ -67,14 +69,16 @@ export function useMainLayoutSessions(base: ReturnType<typeof useMainLayoutBase>
           return next;
       });
   };
-  const handleConnect = (conn: Connection) => {
+  /** `background`: someone else asked for it (a browser), so the panes stay as they are. */
+  const handleConnect = (conn: Connection, background = false) => {
       setEphemeralConns(prev => (prev.some(e => e.id === conn.id) ? prev : [...prev, conn]));
       if (conn.type === 'LOCAL') {
           const sessionId = mintSessionId(conn);
           const instanceCount = activeTabs.filter(t => t.connId === conn.id).length;
           const name = instanceCount > 0 ? `${conn.name} (${instanceCount + 1})` : conn.name;
           setActiveTabs(prev => [...prev, { id: sessionId, connId: conn.id, name }]);
-          showTab(sessionId, { autoFillOnly: true, newTab: true });
+          if (background) markQuietSession(sessionId);
+          else showTab(sessionId, { autoFillOnly: true, newTab: true });
           return;
       }
       const alreadyOpen = !!activeTabs.find(t => t.connId === conn.id);
@@ -230,6 +234,13 @@ export function useMainLayoutSessions(base: ReturnType<typeof useMainLayoutBase>
       if (status === 'connected') markRestoreReady(id);
       else if (status === 'error' || status === 'closed') markRestoreFailed(id);
   };
+  // A browser-started session that could not start: no tab is left showing the failure.
+  useEffect(() => {
+      const failed = takeFailedQuietStarts(statuses);
+      if (failed.length === 0) return;
+      closeTabs(failed, true);
+      reportSessionStartFailure(null);
+  }, [statuses]);
   const activeTab = activeTabs.find(t => t.id === activeTabId);
   const activeConn = activeTab && connById(activeTab.connId);
   const activeSshId = activeConn?.type === 'SSH' &&

@@ -1,12 +1,13 @@
 //! What the made-up desktop knows besides files and chats: the project, its settings, the
-//! plugins and built-in features, and one terminal.
+//! plugins and built-in features, and its terminals.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 use web_access::Client;
 
-use super::{failure, report};
+use super::{chat, failure, report};
 
 /// `ide_core::Settings::default()`, as the workbench serializes it.
 const SETTINGS: &str = include_str!("settings.json");
@@ -14,6 +15,8 @@ const SETTINGS: &str = include_str!("settings.json");
 const PROMPT: &str = "demo$ ";
 const REPLAY: &str = "demo$ echo replayed\r\nreplayed\r\ndemo$ ";
 const TERMINAL: &str = "demo-terminal_0a1b2c3d";
+/// A shell with no agent in it, which a browser does not list.
+const PLAIN: &str = "demo-plain_4e5f6a7b";
 
 #[derive(Default)]
 pub(super) struct Host {
@@ -58,6 +61,30 @@ fn language(id: &str, name: &str, extension: &str) -> Value {
         "blockComment": null,
         "indent": null,
     })
+}
+
+/// For the performance test: with `DEMO_OUTPUT_MS` set, an attached terminal keeps printing,
+/// as a working agent's does, until its browser is gone.
+fn print_steadily(client: Client, channel: u32) {
+    let period = std::env::var("DEMO_OUTPUT_MS")
+        .ok()
+        .and_then(|ms| ms.parse().ok());
+    let Some(period) = period.map(Duration::from_millis) else {
+        return;
+    };
+    std::thread::spawn(move || {
+        for line in 1_u64.. {
+            std::thread::sleep(period);
+            let text = format!(
+                "\x1b[32mok\x1b[0m {line} - made-up check of the greeting project\r\n\
+                 \x1b[2m    at src/greet.test.ts:{}\x1b[0m\r\n",
+                line % 900
+            );
+            if !client.bytes(channel, text.into_bytes()) {
+                break;
+            }
+        }
+    });
 }
 
 impl Host {
@@ -131,21 +158,25 @@ impl Host {
         }
     }
 
+    /// The terminals, and the chat, the made-up desktop has open.
     fn sessions(&self) -> Value {
-        let session = |id: String, label: String| {
-            json!({ "id": id, "label": label, "busy": false, "agent": null,
+        let session = |id: String, label: String, agent: Option<&str>| {
+            json!({ "id": id, "label": label, "busy": false, "agent": agent, "open": true,
                     "folder": "C:/demo/demo-project", "cols": null, "rows": null })
         };
         let name = self
             .renamed
             .clone()
             .unwrap_or_else(|| "Demo shell".to_owned());
-        let mut list = vec![session(TERMINAL.to_owned(), name)];
-        list.extend(
-            (1..=self.launched)
-                .map(|n| session(format!("demo-launched-{n}"), format!("Launched shell {n}"))),
-        );
-        Value::Array(list)
+        let mut list = vec![
+            session(TERMINAL.to_owned(), name, Some("codex")),
+            session(PLAIN.to_owned(), "Plain shell".to_owned(), None),
+        ];
+        list.extend((1..=self.launched).map(|n| {
+            let label = format!("Launched shell {n}");
+            session(format!("demo-launched-{n}"), label, None)
+        }));
+        json!({ "sessions": list, "chats": [chat::TASK] })
     }
 
     fn attach(&mut self, client: &Client, args: &Value) -> Result<Value, Value> {
@@ -160,6 +191,7 @@ impl Host {
         );
         client.channel(status, json!({ "kind": "activity", "busy": false }));
         client.bytes(data, REPLAY.as_bytes().to_vec());
+        print_steadily(client.clone(), data);
         Ok(json!({
             "status": "ready", "label": "demo shell", "error": null, "busy": false,
             "generation": 1, "replayAvailable": true, "replayBytes": REPLAY.len(),

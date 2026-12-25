@@ -1,11 +1,14 @@
-/** The browser's home: live chats and terminals in one list, and the way to start either. */
+/**
+ * The browser's home: the agent sessions the desktop has open, chats and terminals in one list, and
+ * the way to start either.
+ */
 import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useMemo, useState } from 'react'
 import { useStore } from 'zustand'
 
 import type { Workspace } from '../domain'
 import { RunningElsewhere } from '../features/outside-agents/RunningElsewhere'
-import { isBusy } from '../ide/features/agents/model'
+import { isWorking } from '../ide/features/agents/model'
 import { openHome, openTask, useAgents } from '../ide/features/agents/store'
 import { executeAction } from '../ide/platform/actions'
 import { useTx } from '../ide/platform/i18n'
@@ -15,14 +18,15 @@ import { notifyTabTitlesChanged } from '../ide/workbench/contributions'
 import { useUnifiedTheme } from '../platform/theme/unifiedTheme'
 import { QUICK_START_AGENTS } from '../utils/sessionQuickStart'
 import { renameSession } from '../workbench/sessions/sessionNames'
+import { toggleAgentSound, useAgentSound } from './agentSound'
 import { SessionRow } from './SessionRow'
 import { useLayoutSize } from './useLayoutSize'
 import { toggleWebTheme } from './webSettings'
 import { showScreen, useWebState } from './webState'
-import { errorText, launchWebTerminal, openWebTerminal, refreshWebSessions, useWebTerminals, type WebSession } from './webTerminals'
+import {
+  errorText, launchWebTerminal, openWebTerminal, refreshWebSessions, SESSION_POLL_MS, useWebTerminals, type WebSession,
+} from './webTerminals'
 import { signOut, webConnection, webSupports } from './webMode'
-
-export const SESSION_POLL_MS = 3000
 
 async function rename({ id, label }: WebSession): Promise<void> {
   if (!(await renameSession(id, label))) return
@@ -145,14 +149,24 @@ export function WebSessions() {
   const connection = useStore(webConnection, (state) => state.state)
   useStore(webConnection, (state) => state.commands)
   const dark = useUnifiedTheme((state) => state.mode === 'dark')
+  const sound = useAgentSound((state) => state.on)
   const tasks = useAgents((state) => state.tasks)
   const chatsError = useAgents((state) => state.error)
   const hasProject = useProject((state) => !!state.project)
   const phone = useLayoutSize() === 'phone'
-  const { sessions, loaded, error } = useWebTerminals()
+  const { sessions, chats: openChats, loaded, error } = useWebTerminals()
   const [starting, setStarting] = useState(false)
-  const chats = [...tasks.values()].filter((task) => task.status !== 'archived')
+  const chats = [...tasks.values()].filter((task) => task.status !== 'archived' && openChats?.includes(task.id))
+  // Plain shells, and sessions the desktop no longer has open, are not listed.
+  const terminals = sessions.filter(
+    (session): session is WebSession & { agent: string } => session.open && !!session.agent,
+  )
   const canChat = hasProject && webSupports('agent_create')
+  const canLaunch = webSupports('web_launch_terminal')
+  const newChat = () => {
+    showScreen('work')
+    openHome()
+  }
 
   // On a phone what starts and switches things is at the bottom, where the thumb is.
   const dock = (
@@ -162,37 +176,49 @@ export function WebSessions() {
         <span className="web-status" data-status={connection === 'open' ? 'done' : 'waiting'} role="status">
           {connection === 'open' ? tx('Connected') : tx('Connecting…')}
         </span>
-        <span className="web-spacer" />
-        {canChat && (
+        <div className="web-tools">
+          {canChat && (
+            <IconButton
+              icon="new-chat"
+              title="New Chat"
+              iconSize={20}
+              className="web-icon web-primary"
+              onClick={newChat}
+            />
+          )}
+          {canLaunch && (
+            <IconButton
+              icon="new-terminal"
+              title="New Terminal"
+              iconSize={20}
+              className="web-icon"
+              aria-expanded={starting}
+              onClick={() => setStarting(!starting)}
+            />
+          )}
           <IconButton
-            icon="new-chat"
-            title="New Chat"
-            iconSize={20}
-            className="web-icon web-primary"
-            onClick={() => {
-              showScreen('work')
-              openHome()
-            }}
-          />
-        )}
-        {webSupports('web_launch_terminal') && (
-          <IconButton
-            icon="new-terminal"
-            title="New Terminal"
+            icon={sound ? 'sound-on' : 'sound-off'}
+            title="Sound When an Agent Finishes"
+            pressed={sound}
             iconSize={20}
             className="web-icon"
-            aria-expanded={starting}
-            onClick={() => setStarting(!starting)}
+            onClick={toggleAgentSound}
           />
-        )}
-        <IconButton
-          icon={dark ? 'sun' : 'moon'}
-          title={dark ? 'Light Theme' : 'Dark Theme'}
-          iconSize={20}
-          className="web-icon"
-          onClick={() => void toggleWebTheme()}
-        />
-        <IconButton icon="sign-out" title="Sign Out" iconSize={20} className="web-icon" onClick={() => void signOut()} />
+          <IconButton
+            icon={dark ? 'sun' : 'moon'}
+            title={dark ? 'Light Theme' : 'Dark Theme'}
+            iconSize={20}
+            className="web-icon"
+            onClick={() => void toggleWebTheme()}
+          />
+          <IconButton
+            icon="sign-out"
+            title="Sign Out"
+            iconSize={20}
+            className="web-icon"
+            onClick={() => void signOut()}
+          />
+        </div>
       </div>
     </div>
   )
@@ -202,7 +228,19 @@ export function WebSessions() {
       {!phone && dock}
       <div className="web-scroll">
         {(error ?? chatsError) && <p role="alert">{error ?? chatsError}</p>}
-        {loaded && chats.length + sessions.length === 0 && <p className="web-empty">{tx('No sessions yet.')}</p>}
+        {loaded && !error && openChats === null && (
+          <p className="web-empty" role="status">{tx('Waiting for OmniTerm on the desktop…')}</p>
+        )}
+        {openChats !== null && chats.length + terminals.length === 0 && (
+          <div className="web-empty">
+            <p>{tx('No agent sessions are open.')}</p>
+            {canChat ? (
+              <button type="button" onClick={newChat}>{tx('New Chat')}</button>
+            ) : canLaunch && (
+              <button type="button" onClick={() => setStarting(true)}>{tx('New Terminal')}</button>
+            )}
+          </div>
+        )}
         {chats.length > 0 && (
           <section aria-label={tx('Chats')}>
             <h2>{tx('Chats')}</h2>
@@ -214,7 +252,7 @@ export function WebSessions() {
                   folder={task.projectRoot ?? task.cwd}
                   detail={task.provider}
                   rename={webSupports('agent_rename') ? () => void executeAction('agents.renameTask', task.id) : undefined}
-                  status={task.status === 'needsInput' ? 'waiting' : isBusy(task.status) ? 'working' : 'done'}
+                  status={task.status === 'needsInput' ? 'waiting' : isWorking(task) ? 'working' : 'done'}
                   open={() => {
                     showScreen('work')
                     openTask(task.id)
@@ -224,16 +262,16 @@ export function WebSessions() {
             </ul>
           </section>
         )}
-        {sessions.length > 0 && (
+        {terminals.length > 0 && (
           <section aria-label={tx('Terminals')}>
             <h2>{tx('Terminals')}</h2>
             <ul>
-              {sessions.map((session) => (
+              {terminals.map((session) => (
                 <SessionRow
                   key={session.id}
                   title={session.label}
                   folder={session.folder}
-                  detail={session.agent ?? tx('Terminal')}
+                  detail={session.agent}
                   rename={webSupports('session_rename') ? () => void rename(session) : undefined}
                   status={session.busy ? 'working' : 'done'}
                   open={() => void openWebTerminal(session)}

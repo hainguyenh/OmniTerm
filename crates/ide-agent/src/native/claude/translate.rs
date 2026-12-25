@@ -4,8 +4,10 @@
 //! Subagents (the Agent tool) become ACP subagent sessions whose id is the id of the
 //! Agent tool use that launched them: their messages carry it as `parent_tool_use_id`.
 
+mod subagents;
+
 use super::tools;
-use crate::{BACKGROUND_TASKS_UPDATE, LIMITS_UPDATE, RETRY_UPDATE, SUGGESTION_UPDATE};
+use crate::{LIMITS_UPDATE, RETRY_UPDATE, SUGGESTION_UPDATE};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -35,6 +37,29 @@ struct Child {
     /// in its tool result.
     background: Option<bool>,
     done: bool,
+    /// The `run_id` of its current run.
+    run: Option<String>,
+    /// The subagent the CLI says launched it: it can outlive the turn even in the foreground.
+    launcher: Option<String>,
+    /// Started again after it finished: no Agent tool result will end this run.
+    resumed: bool,
+    /// Its answer went to the parent.
+    replied: bool,
+}
+
+impl Child {
+    fn new(parent: String, background: Option<bool>) -> Self {
+        Self {
+            parent,
+            last_text: String::new(),
+            background,
+            done: false,
+            run: None,
+            launcher: None,
+            resumed: false,
+            replied: false,
+        }
+    }
 }
 
 pub(super) struct Translator {
@@ -53,6 +78,10 @@ pub(super) struct Translator {
     children: HashMap<String, Child>,
     /// Agent ids (`agent_id`, `task_id`) to the subagent's session id.
     agent_ids: HashMap<String, String>,
+    /// Tool uses that resumed a subagent, to its session id.
+    aliases: HashMap<String, String>,
+    /// The background tasks last reported.
+    background: Vec<Value>,
     /// `TaskCreate` lists: (task id, content, status).
     tasks: Vec<(String, String, String)>,
     /// Context use of the main conversation: tokens in its last request, the model, the
@@ -84,6 +113,8 @@ impl Translator {
             shell_calls: HashMap::new(),
             children: HashMap::new(),
             agent_ids: HashMap::new(),
+            aliases: HashMap::new(),
+            background: Vec::new(),
             tasks: Vec::new(),
             used: None,
             context: super::context::Settings::default(),
@@ -103,7 +134,7 @@ impl Translator {
         match parent {
             None => Some(self.root.clone()),
             Some(p) if self.children.contains_key(p) => Some(p.to_owned()),
-            Some(_) => None,
+            Some(p) => self.aliases.get(p).cloned(),
         }
     }
 
@@ -293,10 +324,7 @@ impl Translator {
             if !fresh {
                 return Vec::new();
             }
-            self.children.insert(
-                id.clone(),
-                Child { parent: session.to_owned(), last_text: String::new(), background: None, done: false },
-            );
+            self.children.insert(id.clone(), Child::new(session.to_owned(), None));
             let s = |k: &str| input.get(k).and_then(Value::as_str);
             let mut announce = json!({
                 "sessionUpdate": "subagent_update", "sessionId": id,
@@ -385,6 +413,9 @@ impl Translator {
             let launched = structured.and_then(|s| s.get("status")).and_then(Value::as_str) == Some("async_launched")
                 || structured.and_then(|s| s.get("isAsync")).and_then(Value::as_bool) == Some(true);
             if launched && !failed {
+                if let Some(child) = self.children.get_mut(&id) {
+                    child.background = Some(true);
+                }
                 return Vec::new();
             }
             // Its report, without what the harness adds for the model.
@@ -436,15 +467,10 @@ impl Translator {
             update: json!({ "sessionUpdate": "subagent_update", "sessionId": id, "state": state }),
         }];
         if !reply.is_empty() && stop != "error" {
-            out.push(Update {
-                session: parent.clone(),
-                update: json!({
-                    "sessionUpdate": "session_message", "messageId": format!("{id}:reply"),
-                    "senderSessionId": id, "recipientSessionId": parent,
-                    "content": [{ "type": "text", "text": reply }],
-                }),
-            });
+            child.replied = true;
+            out.push(reply_message(id, &parent, &reply));
         }
+        out.extend(self.finish_blocking(id, stop));
         out
     }
 
@@ -469,56 +495,19 @@ impl Translator {
                 {
                     self.shell_calls.insert(id.to_owned(), tool_use.clone());
                 }
-                // Streamed task events may precede the completed Agent tool-use block.
-                if self.subagents
-                    && msg.get("task_type").and_then(Value::as_str) == Some("local_agent")
-                    && let Some(task) = task_id
-                    && !self.children.contains_key(&tool_use)
-                {
-                    if tool_use.is_empty() {
-                        tool_use = format!("task:{task}");
-                    }
-                    if tool_use == self.root || self.agent_ids.contains_key(task) {
-                        return Vec::new();
-                    }
-                    let parent = msg.get("parent_tool_use_id").and_then(Value::as_str);
-                    let Some(owner) = self.owner(parent) else { return Vec::new() };
-                    self.children.insert(
-                        tool_use.clone(),
-                        Child {
-                            parent: owner.clone(),
-                            last_text: String::new(),
-                            background: msg.get("is_backgrounded").and_then(Value::as_bool),
-                            done: false,
-                        },
-                    );
-                    self.agent_ids.insert(task.to_owned(), tool_use.clone());
-                    let update = json!({
-                        "sessionUpdate":"subagent_update", "sessionId":tool_use,
-                        "title":msg.get("agent_type").and_then(Value::as_str).unwrap_or("Agent"),
-                        "description":msg.get("description"), "capabilities":{"cancel":{}},
-                        "state":{"state":"running"}
-                    });
-                    return vec![Update { session: owner, update }];
+                if let Some(updates) = self.on_task_started(msg) {
+                    return updates;
                 }
-                if let Some(task) = task_id
-                    && let Some(child) = self.children.get_mut(&tool_use)
+                if !self.children.contains_key(&tool_use)
+                    && let Some(t) = self.tools.get(&tool_use).filter(|t| t.emitted)
                 {
-                    if child.done
-                        || self.agent_ids.get(task).is_some_and(|owner| owner != &tool_use)
-                        || self.agent_ids.iter().any(|(id, owner)| owner == &tool_use && id != task)
-                    {
-                        return Vec::new();
-                    }
-                    child.background = msg.get("is_backgrounded").and_then(Value::as_bool);
-                    self.agent_ids.insert(task.to_owned(), tool_use);
-                } else if let Some(t) = self.tools.get(&tool_use).filter(|t| t.emitted) {
                     let update =
                         json!({ "sessionUpdate": "tool_call_update", "toolCallId": tool_use, "status": "in_progress" });
                     return vec![Update { session: t.session.clone(), update }];
                 }
                 Vec::new()
             }
+            Some("task_updated") => self.on_task_updated(msg),
             // Claude Code retries a failed API request on its own; without this the turn looks stuck.
             Some("api_retry") => {
                 let n = |k: &str| msg.get(k).and_then(Value::as_u64);
@@ -536,43 +525,10 @@ impl Translator {
                     }),
                 }]
             }
-            Some("task_notification") if self.children.get(&tool_use).is_some_and(|c| c.background != Some(false)) => {
-                let stop = match msg.get("status").and_then(Value::as_str) {
-                    Some("failed") => "error",
-                    Some("killed" | "stopped" | "cancelled") => "cancelled",
-                    _ => "end_turn",
-                };
-                let summary = msg.get("summary").and_then(Value::as_str).map(str::to_owned);
-                let last = self.children.get(&tool_use).map(|c| c.last_text.clone()).filter(|t| !t.is_empty());
-                self.finish_child(&tool_use, stop, last.or(summary))
-            }
+            Some("task_notification") => self.on_task_notification(msg),
             // A turn's background tasks (`run_in_background`) outlive it: the task keeps
             // the list and stays up while it isn't empty (see `Task::release_when_idle`).
-            Some("background_tasks_changed") => {
-                let Some(mut tasks) = msg.get("tasks").and_then(Value::as_array).cloned() else { return Vec::new() };
-                for task in &mut tasks {
-                    if task.get("task_type").and_then(Value::as_str) != Some("local_bash") {
-                        continue;
-                    }
-                    let call = task
-                        .get("tool_use_id")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned)
-                        .or_else(|| self.shell_calls.get(task.get("task_id")?.as_str()?).cloned());
-                    if let Some(call) = call {
-                        if let Some(command) =
-                            self.tools.get(&call).and_then(|t| t.input.get("command")).and_then(Value::as_str)
-                        {
-                            task["command"] = json!(command);
-                        }
-                        task["tool_use_id"] = json!(call);
-                    }
-                }
-                vec![Update {
-                    session: self.root.clone(),
-                    update: json!({ "sessionUpdate": BACKGROUND_TASKS_UPDATE, "tasks": tasks }),
-                }]
-            }
+            Some("background_tasks_changed") => self.on_background_tasks(msg),
             _ => Vec::new(),
         }
     }
@@ -810,6 +766,18 @@ impl Translator {
     fn quota_update(&self) -> Update {
         let limits: Vec<_> = self.quota_windows.iter().chain(&self.quota_supplement).collect();
         Update { session: self.root.clone(), update: json!({ "sessionUpdate": LIMITS_UPDATE, "limits": limits }) }
+    }
+}
+
+/// What subagent `id` answered its parent.
+fn reply_message(id: &str, parent: &str, reply: &str) -> Update {
+    Update {
+        session: parent.to_owned(),
+        update: json!({
+            "sessionUpdate": "session_message", "messageId": format!("{id}:reply"),
+            "senderSessionId": id, "recipientSessionId": parent,
+            "content": [{ "type": "text", "text": reply }],
+        }),
     }
 }
 

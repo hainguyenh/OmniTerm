@@ -53,59 +53,6 @@ body,
   min-height: 0;
 }
 
-.web-rail,
-.web-bottom {
-  display: flex;
-  flex: none;
-  background: var(--theme-sidebar-bg);
-}
-
-.web-rail {
-  flex-direction: column;
-  width: 84px;
-  border-right: 1px solid var(--border);
-}
-
-.web-bottom {
-  gap: 4px;
-  padding: 6px 8px 10px;
-  border-top: 1px solid var(--border);
-}
-
-.web-rail button,
-.web-bottom button {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  align-items: center;
-  justify-content: center;
-  min-height: 52px;
-  border: 0;
-  background: none;
-  color: var(--fg-muted);
-  font-size: 12px;
-}
-
-.web-bottom button {
-  flex: 1;
-  min-width: 0;
-}
-
-.web-rail button[aria-current],
-.web-bottom button[aria-current] {
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.web-bottom button[aria-current] {
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-}
-
-.web-rail button[aria-current] {
-  box-shadow: inset 2px 0 var(--accent);
-}
-
 /* A screen takes the focus when it opens, so that the keyboard starts there: no frame around it. */
 .web-side:focus,
 .web-work:focus,
@@ -227,6 +174,13 @@ body,
   align-items: center;
 }
 
+/* The buttons stay in one row: in a narrow panel the status moves above them. */
+.web-tools {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
 .web-spacer {
   flex: 1;
 }
@@ -333,6 +287,9 @@ body,
 .web-empty {
   padding: 12px;
   text-align: center;
+}
+
+:is(p.web-empty, .web-empty p) {
   opacity: 0.7;
 }
 
@@ -495,8 +452,9 @@ body,
 }
 
 /* Below a desktop width the first line of a file reaches under the buttons that float there:
-   it starts below them. */
-[data-layout]:not([data-layout='desktop']) [data-editor-host] .cm-content {
+   it starts below them. A tablet has Split Right on the tab strip, so often none float. */
+[data-layout='phone'] [data-editor-host] .cm-content,
+[data-layout='tablet'] [role='tabpanel']:has([aria-label='Editor actions'] button) [data-editor-host] .cm-content {
   padding-top: 32px;
 }
 
@@ -549,7 +507,8 @@ body,
     min-height: 40px;
   }
 
-  [data-layout]:not([data-layout='desktop']) [data-editor-host] .cm-content {
+  [data-layout='phone'] [data-editor-host] .cm-content,
+  [data-layout='tablet'] [role='tabpanel']:has([aria-label='Editor actions'] button) [data-editor-host] .cm-content {
     padding-top: 48px;
   }
 

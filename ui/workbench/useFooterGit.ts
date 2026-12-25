@@ -19,7 +19,7 @@ export interface FooterGit {
 
 /**
  * The repository the footer's Git widget shows. It follows what the user is looking at: the active
- * editor file, or the folder the active terminal or AI agent works in, which may lie outside the
+ * editor file, or the folder the active chat, terminal or AI agent works in, which may lie outside the
  * project; otherwise the default project's repository.
  */
 export function useFooterGit(): FooterGit | null {

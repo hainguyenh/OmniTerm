@@ -4,6 +4,7 @@ import './agentQuota.css'
 import { footerChips } from './footerChips'
 import { isHeld } from './quotaGuard'
 import { setQuickOpen, useQuota } from './quotaStore'
+import { shownWhole, usageText } from './quotaView'
 import { Tooltip } from '../../components/Tooltip'
 
 /**
@@ -22,13 +23,14 @@ export function QuotaFooterChips() {
     [terminals, profiles, config, guards],
   )
   if (!available || !config.enabled || !config.footer || chips.length === 0) return null
+  const { show } = config.display
 
   return (
     <div className="flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] border-t border-[var(--theme-border)] flex-shrink-0" data-testid="aq-footer-chips">
       {chips.map((chip) => (
         <Tooltip
           key={chip.key}
-          content={`${chip.profileName}${chip.usedPct === null ? ': no reading yet' : `: ${chip.usedPct}% of the session used`}`}
+          content={`${chip.profileName}${chip.usedPct === null ? ': no reading yet' : `: ${usageText(chip.usedPct, show)} (session)`}`}
           placement="top"
         >
           <button
@@ -39,7 +41,7 @@ export function QuotaFooterChips() {
             }`}
           >
             <span className="font-semibold">{chip.tag}</span>
-            <span>{chip.usedPct === null ? '–' : `${chip.usedPct}%`}</span>
+            <span>{chip.usedPct === null ? '–' : `${shownWhole(chip.usedPct, show)}%`}</span>
           </button>
         </Tooltip>
       ))}

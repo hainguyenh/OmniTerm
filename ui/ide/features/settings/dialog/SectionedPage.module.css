@@ -1,0 +1,37 @@
+/* One page, several titled sections; the titles stand above the separators of their sub-sections. */
+.parts {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  min-width: 0;
+}
+.part {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-height: 30px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border-strong);
+}
+/* The part a search went to, tinted as the matching rows are. */
+.header[data-search-target] {
+  background: color-mix(in srgb, var(--warning) 8%, transparent);
+}
+.title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--fg-strong);
+  font-size: 14px;
+  font-weight: 600;
+}
+.part > .note {
+  margin: 0;
+}

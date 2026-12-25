@@ -5,6 +5,7 @@ import { call, commands, onIdeEvent } from "@/platform/ipc";
 import { buildToolRecovery } from "@/platform/buildToolRecovery";
 import { txTemplate } from "@/platform/i18n";
 import { useProject } from "@/platform/project";
+import { playChime } from "./chime";
 import type { NotificationService } from "./contributions";
 import { sendOsNotification, systemNotificationsEnabled } from "./osNotifications";
 
@@ -85,25 +86,6 @@ function groupOf(n: { group?: string; key?: string }): string {
   return "system";
 }
 
-let audio: AudioContext | null = null;
-
-/** Short notification chime ("Play sound"). */
-function playSound() {
-  try {
-    audio ??= new AudioContext();
-    const osc = audio.createOscillator();
-    const gain = audio.createGain();
-    osc.frequency.value = 880;
-    gain.gain.setValueAtTime(0.08, audio.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 0.25);
-    osc.connect(gain).connect(audio.destination);
-    osc.start();
-    osc.stop(audio.currentTime + 0.25);
-  } catch {
-    /* no audio output */
-  }
-}
-
 interface NotificationState {
   items: IdeNotification[];
 }
@@ -157,7 +139,7 @@ export function notify(n: Parameters<NotificationService["notify"]>[0]): number 
     return { items: [item, ...rest].slice(0, MAX_HISTORY) };
   });
   // Also for a system notification, which is sent silent: one sound either way.
-  if (balloon && prefs.sound) playSound();
+  if (balloon && prefs.sound && !n.silent) void playChime();
   if (system) void deliverToSystem(item);
   return id;
 }

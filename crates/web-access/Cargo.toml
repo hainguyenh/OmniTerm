@@ -24,6 +24,8 @@ hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
 log = { version = "0.4", features = ["release_max_level_off"] }
 parking_lot = "0.12"
 percent-encoding = "2"
+# The sign-in QR code, made here; no dependencies of its own.
+qrcodegen = "1.8"
 rcgen = "0.14"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }

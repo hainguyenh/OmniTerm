@@ -1,3 +1,4 @@
+import { setIdeSettingsGroups } from '../../ide/features/settings/model/ideSettings'
 import { setPageLayout, type PlacedPage } from '../../ide/features/settings/model/pages'
 import type { SettingsPageContribution } from '../../ide/workbench/contributions'
 
@@ -73,6 +74,8 @@ const PAGE_LAYOUT: Readonly<Record<string, Placement>> = {
 
   'editor.vim': { parent: 'keymap', order: 30 },
   'tools.sshConfigurations': { parent: OMNITERM_SETTINGS_PAGES.terminal, order: 10 },
+  // The large-paste limits are for terminal users, so not under the Editor.
+  [OMNITERM_SETTINGS_PAGES.files]: { parent: OMNITERM_SETTINGS_PAGES.terminal, order: 20 },
 
   'editor.inlayHints': { parent: 'editor.codeEditing', order: 10 },
   'editor.font': { folders: LOOK, order: 22 },
@@ -85,7 +88,6 @@ const PAGE_LAYOUT: Readonly<Record<string, Placement>> = {
   'editor.liveTemplates': { folders: TEMPLATES, order: 26.5 },
   'editor.files': { folders: FILES, order: 27 },
   'editor.fileEncodings': { folders: FILES, order: 27.3 },
-  [OMNITERM_SETTINGS_PAGES.files]: { folders: FILES, order: 27.6 },
 
   'agents.mcpServer': { folders: MCP },
   'agents.mcpServers': { folders: MCP },
@@ -111,6 +113,9 @@ const PAGE_LAYOUT: Readonly<Record<string, Placement>> = {
 
   'tools.externalTools': { group: RUN, order: 365 },
 }
+
+/** The groups that only matter for working on code, listed only with "Show IDE settings". */
+const IDE_GROUPS: readonly string[] = [EDITOR, CODE, RUN]
 
 /** Pages up to this order stay within their group's slot (base + order / SPREAD < base + 0.1). */
 const SPREAD = 10_000
@@ -146,4 +151,9 @@ export function layoutSettingsPage(page: SettingsPageContribution, ids: Readonly
 /** Arranges the Settings tree by feature for as long as the returned disposer is not called. */
 export function arrangeSettingsByFeature(): () => void {
   return setPageLayout(layoutSettingsPage)
+}
+
+/** Gives the Settings dialog its "Show IDE settings" switch for as long as the returned disposer is not called. */
+export function defineIdeSettingsGroups(): () => void {
+  return setIdeSettingsGroups(IDE_GROUPS)
 }

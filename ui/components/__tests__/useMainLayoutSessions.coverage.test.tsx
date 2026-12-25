@@ -147,6 +147,16 @@ describe('useMainLayoutSessions complete behavior', () => {
     expect(result.current.base.panes[1]).toBe('c')
   })
 
+  it('opens a browser-started session without moving the panes, and closes one that never starts', async () => {
+    const panes = ['a', null, null, null, null, null, null, null]
+    const { result } = renderHook(() => useHarness({ tabs: [{ id: 'a', connId: 'ssh', name: 'A' }], panes }))
+    act(() => result.current.sessions.handleConnect(local, true))
+    expect(result.current.base.activeTabs.map((tab: any) => tab.id)).toEqual(['a', 'local_12345678'])
+    expect(result.current.base.panes).toEqual(panes)
+    act(() => result.current.base.setStatus('local_12345678', 'error'))
+    await waitFor(() => expect(result.current.base.activeTabs.map((tab: any) => tab.id)).toEqual(['a']))
+  })
+
   it('opens repeatable local sessions, single remote sessions, and shell events', async () => {
     const { result, unmount } = renderHook(() => useHarness())
     act(() => result.current.sessions.handleConnect(local))

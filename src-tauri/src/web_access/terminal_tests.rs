@@ -19,7 +19,7 @@ use crate::pty::PtyManager;
 use crate::pty_flow::HIGH_WATER;
 
 /// A local pane's id: the connection's, and eight hex digits.
-const SESSION: &str = "adhoc-test_0a1b2c3d";
+pub(super) const SESSION: &str = "adhoc-test_0a1b2c3d";
 
 fn shell() -> LaunchSpec {
     let (exe, args) = if cfg!(windows) {
@@ -72,8 +72,8 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(&plain).into_owned()
 }
 
-struct Terminals {
-    fixture: Fixture,
+pub(super) struct Terminals {
+    pub(super) fixture: Fixture,
     daemon: SessionDaemonClient,
     /// What the desktop's own stream received.
     desktop: Arc<Mutex<Vec<u8>>>,
@@ -81,7 +81,7 @@ struct Terminals {
 }
 
 impl Terminals {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let fixture = Fixture::serving();
         let state = tempfile::tempdir().expect("daemon folder");
         let folder = state.path().to_path_buf();
@@ -197,14 +197,14 @@ fn a_browser_shares_a_session_and_leaving_changes_nothing_on_the_desktop() {
     block_on(async {
         let mut browser = terminals.fixture.browser().await;
         let list = browser.ok("web_sessions_list", json!({})).await;
-        assert_eq!(list.as_array().map(Vec::len), Some(1));
-        assert_eq!(list[0]["id"], json!(SESSION));
-        assert_eq!(list[0]["label"], json!("Build box"));
-        assert!(list[0]["agent"].is_null() && list[0]["busy"].is_boolean());
+        assert_eq!(list["sessions"].as_array().map(Vec::len), Some(1));
+        assert_eq!(list["sessions"][0]["id"], json!(SESSION));
+        assert_eq!(list["sessions"][0]["label"], json!("Build box"));
+        assert!(list["sessions"][0]["agent"].is_null() && list["sessions"][0]["busy"].is_boolean());
         let named = json!({ "id": SESSION, "name": "My build" });
         browser.ok("session_rename", named).await;
         let list = browser.ok("web_sessions_list", json!({})).await;
-        assert_eq!(list[0]["label"], json!("My build"));
+        assert_eq!(list["sessions"][0]["label"], json!("My build"));
 
         let snapshot = attach(&mut browser, 1, 2).await;
         assert_eq!(snapshot["status"], json!("ready"));
@@ -304,7 +304,7 @@ fn a_session_has_one_size_and_the_others_are_told() {
         let mut watching = terminals.fixture.browser().await;
         let list = asking.ok("web_sessions_list", json!({})).await;
         assert_eq!(
-            (&list[0]["cols"], &list[0]["rows"]),
+            (&list["sessions"][0]["cols"], &list["sessions"][0]["rows"]),
             (&json!(80), &json!(24))
         );
 
@@ -332,7 +332,7 @@ fn a_session_has_one_size_and_the_others_are_told() {
             .await;
         let list = watching.ok("web_sessions_list", json!({})).await;
         assert_eq!(
-            (&list[0]["cols"], &list[0]["rows"]),
+            (&list["sessions"][0]["cols"], &list["sessions"][0]["rows"]),
             (&json!(90), &json!(20))
         );
     });

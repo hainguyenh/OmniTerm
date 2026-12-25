@@ -41,7 +41,7 @@ describe('CustomArtSettings complete behavior', () => {
     await waitFor(() => expect(x.props.onArtChanged).toHaveBeenCalledTimes(1))
 
     for (const label of ['Idle (Dark)', 'Loading (Light)', 'Loading (Dark)']) {
-      const card = screen.getByText(label).closest('.rounded-lg') as HTMLElement
+      const card = screen.getByText(label).closest('[data-testid="art-card"]') as HTMLElement
       fireEvent.click(card.querySelector('button') as HTMLButtonElement)
     }
     await waitFor(() => expect(window.omnitermAPI.customArt.upload).toHaveBeenCalledTimes(4))

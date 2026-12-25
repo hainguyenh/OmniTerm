@@ -103,61 +103,55 @@ it("keeps Resume and Retry task-scoped, respecting active holds and archived tas
   expect(screen.queryByRole("button", { name: /^(Suspend|Resume|Retry)$/ })).toBeNull();
 });
 
+const donut = () => screen.getByRole("button", { name: /usage limits/i });
+const noDonut = () => expect(screen.queryByRole("button", { name: /usage limits/i })).toBeNull();
+
 it("shows actual 5h and 7d reports, distinguishes missing data from 0%, and respects Usage limits", () => {
   setTask({});
   render(<SessionEditor input={input} />);
-  expect(screen.getByText("5h —")).toHaveAttribute("data-tooltip", expect.stringMatching(/unavailable/i));
-  expect(screen.getByText("7d —")).toBeVisible();
+  expect(donut()).toHaveTextContent("—/—");
+  expect(donut()).toHaveAttribute("data-tooltip", expect.stringMatching(/unavailable/i));
   setTask({ provider: "codex" }, [
     { window: "five_hour", usedPercent: 0, resetsMs: null },
     { window: "seven_day", usedPercent: 94, resetsMs: Date.now() + 120_000 },
   ]);
-  expect(screen.getByText("5h 0%")).toBeVisible();
-  expect(screen.getByText("7d 94%")).toHaveAttribute("data-tooltip", expect.stringContaining("resets in"));
+  expect(donut()).toHaveTextContent("0%/94%");
+  expect(donut()).toHaveAttribute("data-tooltip", expect.stringContaining("resets in"));
   setTask({}, [
     { window: "five_hour", usedPercent: Number.NaN, resetsMs: null },
     { window: "seven_day", usedPercent: 19, resetsMs: null },
   ]);
-  expect(screen.getByText("5h —")).toBeVisible();
-  expect(screen.getByText("7d 19%")).toBeVisible();
+  expect(donut()).toHaveTextContent("—/19%");
   act(() => useProject.setState({ settings: { agents: { showUsageLimits: false } } as typeof initialProject.settings }));
-  expect(screen.queryByText(/^(5h|7d) /)).toBeNull();
+  noDonut();
 });
 
 it("opens themed quota details on hover and keyboard focus without a native title", async () => {
   vi.useFakeTimers();
   setTask({}, [{ window: "five_hour", usedPercent: 42, resetsMs: Date.now() + 120_000 }]);
   render(<><SessionEditor input={input} /><TooltipHost /></>);
-  const five = screen.getByRole("img", { name: /42% used/ });
-  const week = screen.getByRole("img", { name: /7d limit unavailable/ });
+  const quota = donut();
   const away = screen.getByRole("group", { name: "Session controls" });
-  for (const limit of [five, week]) {
-    expect(limit).not.toHaveAttribute("title");
-    expect(limit.tabIndex).toBe(0);
-  }
-  fireEvent.pointerOver(five);
+  expect(quota).not.toHaveAttribute("title");
+  expect(quota.tabIndex).toBe(0);
+  fireEvent.pointerOver(quota);
   await act(async () => vi.advanceTimersByTime(TOOLTIP_DELAY));
-  expect(screen.getByRole("tooltip")).toHaveTextContent(/42% used.*resets in/);
-  fireEvent.pointerOut(five, { relatedTarget: away });
+  expect(screen.getByRole("tooltip")).toHaveTextContent(/42% used.*resets in.*Weekly limit: unavailable/);
+  fireEvent.pointerOut(quota, { relatedTarget: away });
   expect(screen.queryByRole("tooltip")).toBeNull();
-  await act(async () => week.focus());
-  expect(screen.getByRole("tooltip")).toHaveTextContent(/7d limit unavailable/);
-  fireEvent.keyDown(week, { key: "Escape" });
-  expect(week).toHaveFocus();
-  expect(screen.queryByRole("tooltip")).toBeNull();
-  await act(async () => five.focus());
+  await act(async () => quota.focus());
   expect(screen.getByRole("tooltip")).toHaveTextContent(/42% used/);
-  await act(async () => five.blur());
+  await act(async () => quota.blur());
   expect(screen.queryByRole("tooltip")).toBeNull();
 });
 
 it("never renames unrelated quota windows or invents unsupported ones", () => {
   setTask({ provider: "codex" }, [{ window: "primary (60 min)", usedPercent: 46, resetsMs: null }]);
   render(<SessionEditor input={input} />);
-  expect(screen.getByText("primary (60 min) 46%")).toBeVisible();
-  expect(screen.queryByText(/^(5h|7d) /)).toBeNull();
+  expect(donut()).toHaveTextContent("primary (60 min) 46%");
+  expect(donut()).not.toHaveTextContent("—");
   setTask({ provider: "agy" });
-  expect(screen.queryByText(/^(5h|7d) /)).toBeNull();
+  noDonut();
 });
 
 it("keeps another Claude task's limits out of this conversation and drops expired readings", () => {
@@ -168,10 +162,9 @@ it("keeps another Claude task's limits out of this conversation and drops expire
     limits: new Map(state.limits).set(other.id, [{ window: "five_hour", usedPercent: 61, resetsMs: null }]),
   })));
   const { rerender } = render(<SessionEditor input={input} />);
-  expect(screen.getByText("5h —")).toBeVisible();
-  expect(screen.queryByText("5h 61%")).toBeNull();
+  expect(donut()).toHaveTextContent("—/—");
   rerender(<SessionEditor input={{ ...input, key: other.id, data: { task: other.id } }} />);
-  expect(screen.getByText("5h 61%")).toBeVisible();
+  expect(donut()).toHaveTextContent("61%/—");
 });
 
 it("only offers active-turn steering for providers that support the queued content", async () => {
@@ -363,7 +356,9 @@ it("starts a new session with this chat's agent, project and profile, right besi
   render(<SessionEditor input={input} />);
   const header = screen.getByRole("group", { name: "Session controls" });
   const create = within(header).getByRole("button", { name: "New Session" });
-  expect(within(header).getByRole("button", { name: "Suspend" }).nextElementSibling).toBe(create);
+  const rename = within(header).getByRole("button", { name: "Rename" });
+  expect(within(header).getByRole("button", { name: "Suspend" }).nextElementSibling).toBe(rename);
+  expect(rename.nextElementSibling).toBe(create);
   fireEvent.click(create);
   expect(openHome).toHaveBeenCalledExactlyOnceWith(undefined, {
     provider: "claude",

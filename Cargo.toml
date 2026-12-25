@@ -12,6 +12,14 @@ members = [
     "src-tauri",
 ]
 
+# Debug info dominates target/. Workspace crates keep line tables, so panics and backtraces still
+# name file and line; dependencies are built without any. `test` inherits both. Release is untouched.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # Shared by the IDE module crates (crates/ide-*). OmniTerm's own crates keep their own metadata.
 [workspace.package]
 version = "0.2.0"

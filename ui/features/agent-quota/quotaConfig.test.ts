@@ -44,6 +44,12 @@ describe('parseQuotaConfig', () => {
     expect(Object.keys(parseQuotaConfig({ agents: { antigravity: { enabled: true } } }).agents)).toEqual(['claude', 'codex', 'agy'])
   })
 
+  it('reads how quota is shown, and falls back to used in the zone colours', () => {
+    expect(parseQuotaConfig({ display: { size: 'thick' } }).display).toMatchObject({ show: 'used', palette: 'colorful' })
+    expect(parseQuotaConfig({ display: { show: 'remaining', palette: 'muted' } }).display).toMatchObject({ show: 'remaining', palette: 'muted' })
+    expect(parseQuotaConfig({ display: { show: 'left', palette: 7 } }).display).toMatchObject({ show: 'used', palette: 'colorful' })
+  })
+
   it('defaults to thin quota lines with the loading artwork on', () => {
     expect(DEFAULT_QUOTA_CONFIG.display).toMatchObject({ size: 'thin', customArtSession: true, animations: true, revision: DISPLAY_REVISION })
   })

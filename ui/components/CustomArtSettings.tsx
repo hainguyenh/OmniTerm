@@ -1,7 +1,9 @@
 import React, { useState } from 'react'
-import { ImagePlus, RotateCcw, Info, Save } from 'lucide-react'
+import { ImagePlus, RotateCcw, Save } from 'lucide-react'
 import { DefaultIdleArt, DefaultLoadingArt } from '../assets/defaultArt'
-import { Tooltip } from './Tooltip'
+import { Section } from '../ide/features/settings/components/Form'
+import styles from '../ide/features/settings/pages/OmniTerm.module.css'
+import { Button, IconButton } from '../ide/ui'
 import './customArtPreview.css'
 
 /**
@@ -71,107 +73,97 @@ const CustomArtSettings: React.FC<CustomArtSettingsProps> = ({
   const hasPendingChanges = pendingSlots.size > 0
 
   return (
-    <div className="p-4 flex flex-col gap-3">
-      <div className="flex items-center justify-between">
-        <div>
-          <h3 className="text-xs font-bold text-theme-fg uppercase tracking-wider">Custom Pane Art</h3>
-          <p className="text-[11px] text-theme-dim leading-relaxed mt-0.5">
-            Upload custom images or GIFs for idle and connecting panes in Light and Dark modes (max 2 MB). Busy agent session art is configured in Agent Quota.
-          </p>
-        </div>
+    <div className={styles.page}>
+      <Section title="Custom Pane Art">
+        <div className={styles.stack}>
+          <div className={styles.inline}>
+            <p className={`${styles.note} ${styles.grow}`}>
+              Upload custom images or GIFs for idle and connecting panes in Light and Dark modes (max 2 MB). Busy agent session art is configured in Agent Quota.
+            </p>
+            {/* Info button with its explanation, on hover or on a tap */}
+            <span className={styles.popupAnchor}>
+              <IconButton
+                icon="info"
+                title="Upload custom images (max 2 MB) for idle and loading panes"
+                aria-label="Pane Art info"
+                onMouseEnter={() => setShowTooltip(true)}
+                onMouseLeave={() => setShowTooltip(false)}
+                onClick={(e) => { e.stopPropagation(); setShowTooltip(v => !v) }}
+              />
+              {showTooltip && (
+                <div className={`${styles.popup} ${styles.popupEnd}`}>
+                  Upload custom images or GIFs to replace the default idle and loading pane art. Light and Dark mode each have separate slots. Max file size: 2 MB.
+                </div>
+              )}
+            </span>
+          </div>
 
-        {/* Info icon with tooltip */}
-        <div className="relative">
-          <Tooltip content="Upload custom images (max 2 MB) for idle and loading panes" placement="bottom">
-            <button
-              type="button"
-              className="p-1 text-theme-dim hover:text-theme-accent transition-colors bg-transparent border-none cursor-help rounded-lg hover:bg-theme-hover"
-              onMouseEnter={() => setShowTooltip(true)}
-              onMouseLeave={() => setShowTooltip(false)}
-              onClick={(e) => { e.stopPropagation(); setShowTooltip(v => !v) }}
-              aria-label="Pane Art info"
-            >
-              <Info className="w-3.5 h-3.5" />
-            </button>
-          </Tooltip>
-          {showTooltip && (
-            <div className="absolute right-0 top-full mt-1 z-50 w-56 px-2.5 py-2 rounded-lg bg-[var(--theme-popup-bg)] border border-theme-border shadow-xl text-[10px] text-theme-fg leading-relaxed pointer-events-none">
-              Upload custom images or GIFs to replace the default idle and loading pane art. Light and Dark mode each have separate slots. Max file size: 2 MB.
+          <div className={styles.artGrid}>
+            <ArtCard
+              label="Idle (Light)"
+              description="Empty panes in Light theme"
+              mode="light"
+              customUrl={idleArtUrlLight}
+              defaultPreview={<DefaultIdleArt dark={false} />}
+              uploading={uploading === 'idle-light'}
+              isPending={pendingSlots.has('idle-light')}
+              onUpload={() => handleUpload('idle-light')}
+              onRemove={() => handleRemove('idle-light')}
+            />
+
+            <ArtCard
+              label="Idle (Dark)"
+              description="Empty panes in Dark theme"
+              mode="dark"
+              customUrl={idleArtUrlDark}
+              defaultPreview={<DefaultIdleArt dark={true} />}
+              uploading={uploading === 'idle-dark'}
+              isPending={pendingSlots.has('idle-dark')}
+              onUpload={() => handleUpload('idle-dark')}
+              onRemove={() => handleRemove('idle-dark')}
+            />
+
+            <ArtCard
+              label="Loading (Light)"
+              description="Connecting in Light theme"
+              mode="light"
+              customUrl={loadingArtUrlLight}
+              defaultPreview={<DefaultLoadingArt dark={false} />}
+              uploading={uploading === 'loading-light'}
+              isPending={pendingSlots.has('loading-light')}
+              onUpload={() => handleUpload('loading-light')}
+              onRemove={() => handleRemove('loading-light')}
+            />
+
+            <ArtCard
+              label="Loading (Dark)"
+              description="Connecting in Dark theme"
+              mode="dark"
+              customUrl={loadingArtUrlDark}
+              defaultPreview={<DefaultLoadingArt dark={true} />}
+              uploading={uploading === 'loading-dark'}
+              isPending={pendingSlots.has('loading-dark')}
+              onUpload={() => handleUpload('loading-dark')}
+              onRemove={() => handleRemove('loading-dark')}
+            />
+          </div>
+
+          {/* Save button — shown when there are pending uploads to confirm */}
+          {(hasPendingChanges || hasAnyCustom) && (
+            <div className={styles.inline}>
+              <Button
+                variant={hasPendingChanges ? 'primary' : 'secondary'}
+                title="Apply and save custom artwork changes"
+                onClick={handleSave}
+                disabled={!hasPendingChanges}
+              >
+                <Save className={styles.icon} aria-hidden="true" />
+                {hasPendingChanges ? `Save Changes (${pendingSlots.size})` : 'All Saved'}
+              </Button>
             </div>
           )}
         </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3 border-t border-theme-border pt-3">
-        <ArtCard
-          label="Idle (Light)"
-          description="Empty panes in Light theme"
-          mode="light"
-          customUrl={idleArtUrlLight}
-          defaultPreview={<DefaultIdleArt dark={false} />}
-          uploading={uploading === 'idle-light'}
-          isPending={pendingSlots.has('idle-light')}
-          onUpload={() => handleUpload('idle-light')}
-          onRemove={() => handleRemove('idle-light')}
-        />
-
-        <ArtCard
-          label="Idle (Dark)"
-          description="Empty panes in Dark theme"
-          mode="dark"
-          customUrl={idleArtUrlDark}
-          defaultPreview={<DefaultIdleArt dark={true} />}
-          uploading={uploading === 'idle-dark'}
-          isPending={pendingSlots.has('idle-dark')}
-          onUpload={() => handleUpload('idle-dark')}
-          onRemove={() => handleRemove('idle-dark')}
-        />
-
-        <ArtCard
-          label="Loading (Light)"
-          description="Connecting in Light theme"
-          mode="light"
-          customUrl={loadingArtUrlLight}
-          defaultPreview={<DefaultLoadingArt dark={false} />}
-          uploading={uploading === 'loading-light'}
-          isPending={pendingSlots.has('loading-light')}
-          onUpload={() => handleUpload('loading-light')}
-          onRemove={() => handleRemove('loading-light')}
-        />
-
-        <ArtCard
-          label="Loading (Dark)"
-          description="Connecting in Dark theme"
-          mode="dark"
-          customUrl={loadingArtUrlDark}
-          defaultPreview={<DefaultLoadingArt dark={true} />}
-          uploading={uploading === 'loading-dark'}
-          isPending={pendingSlots.has('loading-dark')}
-          onUpload={() => handleUpload('loading-dark')}
-          onRemove={() => handleRemove('loading-dark')}
-        />
-      </div>
-
-      {/* Save button — shown when there are pending uploads to confirm */}
-      {(hasPendingChanges || hasAnyCustom) && (
-        <div className="mt-1 flex items-center gap-2">
-          <Tooltip content="Apply and save custom artwork changes" placement="top">
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={!hasPendingChanges}
-              className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-[11px] font-bold rounded-lg border transition-colors ${
-                hasPendingChanges
-                  ? 'bg-theme-accent text-theme-accent-fg border-theme-accent hover:opacity-90'
-                  : 'bg-theme-bg text-theme-dim border-theme-border cursor-default opacity-50'
-              }`}
-            >
-              <Save className="w-3 h-3" />
-              {hasPendingChanges ? `Save Changes (${pendingSlots.size})` : 'All Saved'}
-            </button>
-          </Tooltip>
-        </div>
-      )}
+      </Section>
     </div>
   )
 }
@@ -191,11 +183,7 @@ interface ArtCardProps {
 const ArtCard: React.FC<ArtCardProps> = ({
   label, description, mode, customUrl, defaultPreview, uploading, isPending, onUpload, onRemove,
 }) => (
-  <div className={`rounded-lg border overflow-hidden transition-colors ${
-    isPending
-      ? 'border-theme-accent/50 bg-[var(--theme-popup-bg)]'
-      : 'border-theme-border bg-[var(--theme-popup-bg)]'
-  }`}>
+  <div className={isPending ? styles.artCardPending : styles.artCard} data-testid="art-card">
     {/* Preview area */}
     <div className="art-preview-panel aspect-square" data-art-mode={mode}>
       <span className="art-preview-panel__mode">{mode} mode</span>
@@ -203,7 +191,7 @@ const ArtCard: React.FC<ArtCardProps> = ({
         <img
           src={customUrl}
           alt={label}
-          className="art-preview-panel__image rounded"
+          className="art-preview-panel__image"
         />
       ) : (
         <div className="art-preview-panel__canvas">
@@ -217,32 +205,24 @@ const ArtCard: React.FC<ArtCardProps> = ({
     </div>
 
     {/* Controls */}
-    <div className="p-2 border-t border-theme-border">
-      <p className="text-[10px] font-bold text-theme-fg mb-0.5">{label}</p>
-      <p className="text-[9px] text-theme-dim mb-2">{description}</p>
-      <div className="flex gap-1.5">
-        <Tooltip content={`Select custom image for ${label}`} placement="bottom">
-          <button
-            type="button"
-            onClick={onUpload}
-            disabled={uploading}
-            className="flex-1 flex items-center justify-center gap-1 px-2 py-1 text-[10px] font-medium rounded border border-theme-border text-theme-fg hover:text-theme-accent hover:border-theme-accent transition-colors disabled:opacity-40"
-          >
-            <ImagePlus className="w-3 h-3" />
-            {uploading ? 'Uploading…' : 'Upload'}
-          </button>
-        </Tooltip>
+    <div className={styles.artFooter}>
+      <p className={styles.title}>{label}</p>
+      <p className={styles.note}>{description}</p>
+      <div className={styles.inline}>
+        <Button size="small" title={`Select custom image for ${label}`} onClick={onUpload} disabled={uploading}>
+          <ImagePlus className={styles.icon} aria-hidden="true" />
+          {uploading ? 'Uploading…' : 'Upload'}
+        </Button>
         {customUrl && (
-          <Tooltip content={`Reset ${label} to default artwork`} placement="bottom">
-            <button
-              type="button"
-              onClick={onRemove}
-              aria-label={`Reset ${label} to default artwork`}
-              className="flex items-center justify-center gap-1 px-2 py-1 text-[10px] font-medium rounded border border-theme-border text-theme-dim hover:text-red-400 hover:border-red-400/50 transition-colors"
-            >
-              <RotateCcw className="w-3 h-3" />
-            </button>
-          </Tooltip>
+          <Button
+            size="small"
+            variant="ghost"
+            title={`Reset ${label} to default artwork`}
+            aria-label={`Reset ${label} to default artwork`}
+            onClick={onRemove}
+          >
+            <RotateCcw className={styles.icon} aria-hidden="true" />
+          </Button>
         )}
       </div>
     </div>

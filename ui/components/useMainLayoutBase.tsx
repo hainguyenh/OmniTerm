@@ -20,13 +20,13 @@ export function useMainLayoutBase({
   onZoomReset, resolveAppearance, onActiveTerminalChange, onFontSizeChange, onThemeApply,
   onSettingsReload, chromeHidden = false,
 }: MainLayoutProps) {
-  const handleConnectRef = useRef<(connection: Connection) => void>(() => undefined)
+  const handleConnectRef = useRef<(connection: Connection, background?: boolean) => void>(() => undefined)
   const appSettingsRef = useRef(appSettings)
   appSettingsRef.current = appSettings
   const shellOptionsRef = useRef<ShellOption[]>([])
   const workspaceCatalog = useWorkspaceCatalog()
   const { selectedWorkspaceId } = workspaceCatalog
-  const requestNewSession = useCallback((requestedShell?: string, requestedWorkspaceId?: string | null, requestedCwd?: string | null, requestedCommand?: string | null) => {
+  const requestNewSession = useCallback((requestedShell?: string, requestedWorkspaceId?: string | null, requestedCwd?: string | null, requestedCommand?: string | null, background?: boolean) => {
       const shell = requestedShell ?? pickShell(shellOptionsRef.current, appSettingsRef.current.defaultShell);
       // An explicit cwd comes from a live pane and is already the exact launch target. Do not
       // reinterpret it through workspace/default history or mutate the user's last workspace.
@@ -37,7 +37,8 @@ export function useMainLayoutBase({
           const owner = decodeWorkspaceSelection(requestedWorkspaceId ?? null)?.workspaceId
               ?? workspaceHolding(workspaceCatalog.workspaces, selectedWorkspaceId, requestedCwd)
           void openNewSession(shell, (conn) => {
-              handleConnectRef.current(owner ? { ...(conn as Connection), workspaceId: owner } : conn as Connection)
+              const opened = owner ? { ...(conn as Connection), workspaceId: owner } : conn as Connection
+              handleConnectRef.current(opened, background)
           }, owner ?? null, null, requestedCwd ?? null, requestedCommand ?? null).catch((err: unknown) => {
               diag.error('[MainLayout] could not open a new session', err)
               reportSessionStartFailure(err)

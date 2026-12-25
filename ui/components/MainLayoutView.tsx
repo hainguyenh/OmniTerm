@@ -42,7 +42,7 @@ export default function MainLayoutView({ model }: { model: MainLayoutModel }) {
     sessionCwds: model.sessionCwds ?? {},
     activeTabId,
     onShowTab: showSessionTab,
-    onStart: (project, command) => requestNewSession(undefined, project?.workspaceId || model.selectedWorkspaceId, project?.cwd ?? null, command),
+    onStart: (project, command, options) => requestNewSession(undefined, project?.workspaceId || model.selectedWorkspaceId, project?.cwd ?? null, command, options?.background),
     onResume: (session, command) => {
       consumeForResume(session)
       resumeWhereItRan(session.tabId)

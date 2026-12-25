@@ -1,20 +1,20 @@
 import type { AgentKind } from './usage/types'
 import type { QuotaConfig } from './quotaConfig'
 
+import { Row, Section, Select } from '../../ide/features/settings/components/Form'
+import styles from '../../ide/features/settings/pages/OmniTerm.module.css'
+import { Checkbox } from '../../ide/ui'
 import { confirmDisableSuspend } from './dangerConfirm'
 import { AGENT_KINDS, AGENT_LABELS } from './quotaConfig'
 import { QuotaMasterSwitch } from './QuotaMasterSwitch'
 import { placementOf, withPlacement, type QuotaPlacement } from './quotaPlacement'
 
-const PLACEMENTS: ReadonlyArray<{ id: QuotaPlacement; label: string }> = [
-  { id: 'activity', label: 'Activity bar icon (quick settings)' },
-  { id: 'footer', label: 'Footer status line (one chip per agent profile)' },
-  { id: 'both', label: 'Activity bar icon + footer' },
-  { id: 'hidden', label: 'Hidden' },
+const PLACEMENTS: ReadonlyArray<{ value: QuotaPlacement; label: string }> = [
+  { value: 'activity', label: 'Activity bar icon (quick settings)' },
+  { value: 'footer', label: 'Footer status line (one chip per agent profile)' },
+  { value: 'both', label: 'Activity bar icon + footer' },
+  { value: 'hidden', label: 'Hidden' },
 ]
-
-const SELECT = 'w-full rounded-md border border-theme-border bg-theme-bg px-2 py-1 text-xs text-theme-fg'
-const CHECK = 'flex items-center gap-1.5 text-xs text-theme-fg'
 
 interface QuotaSummaryFormProps {
   draft: QuotaConfig
@@ -41,60 +41,47 @@ export function QuotaSummaryForm({ draft, onChange, onEnabledChange }: QuotaSumm
   }
 
   return (
-    <div className="grid grid-cols-[150px_1fr] items-center gap-x-3 gap-y-2 px-1 text-xs text-theme-fg">
-      <span>Agent quota</span>
-      <span className="flex items-center gap-3">
+    <Section title="Monitoring">
+      <Row label="Agent quota" hint="Quota lines for AI agents in each terminal, and limit guards">
         <QuotaMasterSwitch enabled={draft.enabled} onChange={onEnabledChange} />
-        <span className="text-theme-dim">Quota lines for AI agents in each terminal, and limit guards</span>
-      </span>
-      <span>Display</span>
-      <select
-        aria-label="Agent quota display"
-        className={SELECT}
-        value={placementOf(draft)}
-        onChange={(e) => onChange(withPlacement(draft, e.target.value as QuotaPlacement))}
-      >
-        {PLACEMENTS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-      </select>
-      <span>Animations</span>
-      <label className={CHECK}>
-        <input
-          type="checkbox"
-          checked={draft.display.animations}
-          onChange={() => onChange({ ...draft, display: { ...draft.display, animations: !draft.display.animations } })}
+      </Row>
+      <Row label="Display">
+        <Select
+          aria-label="Agent quota display"
+          value={placementOf(draft)}
+          options={PLACEMENTS}
+          onChange={(placement) => onChange(withPlacement(draft, placement))}
         />
-        Show animations (bar shimmer, pulse near the limit)
-      </label>
-      <span>Providers</span>
-      <div className="flex flex-wrap gap-3">
+      </Row>
+      <Row label="Animations">
+        <Checkbox
+          checked={draft.display.animations}
+          onChange={(animations) => onChange({ ...draft, display: { ...draft.display, animations } })}
+          label="Show animations (bar shimmer, pulse near the limit)"
+        />
+      </Row>
+      <Row label="Providers">
         {AGENT_KINDS.map((agent) => (
-          <label key={agent} className={CHECK}>
-            <input
-              type="checkbox"
-              checked={draft.agents[agent].enabled}
-              onChange={() => onChange(setAgent(agent, { enabled: !draft.agents[agent].enabled }))}
-            />
-            {AGENT_LABELS[agent]}
-          </label>
+          <Checkbox
+            key={agent}
+            checked={draft.agents[agent].enabled}
+            onChange={(enabled) => onChange(setAgent(agent, { enabled }))}
+            label={AGENT_LABELS[agent]}
+          />
         ))}
-      </div>
-      <span>At the limit</span>
-      <label className={CHECK}>
-        <input
-          type="checkbox"
+      </Row>
+      <Row label="At the limit">
+        <Checkbox
           disabled={monitored.length === 0}
           checked={allGuarded}
-          ref={(el) => { if (el) el.indeterminate = guarded.length > 0 && !allGuarded }}
+          indeterminate={guarded.length > 0 && !allGuarded}
           onChange={() => setSuspend(!allGuarded)}
+          label="Suspend the agent at its limit (wake-up per agent below)"
         />
-        Suspend the agent at its limit (wake-up per agent below)
-      </label>
-      <span>Status</span>
-      <span>
-        {draft.enabled
-          ? <span className="rounded-lg bg-theme-success/20 px-1.5 text-[10.5px] text-theme-success">Running</span>
-          : <span className="rounded-lg bg-theme-border/40 px-1.5 text-[10.5px] text-theme-dim">Off</span>}
-      </span>
-    </div>
+      </Row>
+      <Row label="Status">
+        <span className={draft.enabled ? styles.pillOk : styles.pill}>{draft.enabled ? 'Running' : 'Off'}</span>
+      </Row>
+    </Section>
   )
 }

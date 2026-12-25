@@ -1,0 +1,65 @@
+/* Moving between screens: a rail of icons beside the panel, or a labelled bar under a phone. */
+.web-rail,
+.web-bottom {
+  display: flex;
+  flex: none;
+  background: var(--theme-sidebar-bg);
+}
+
+.web-rail {
+  flex-direction: column;
+  width: 52px;
+  border-right: 1px solid var(--border);
+}
+
+.web-bottom {
+  gap: 4px;
+  padding: 6px 8px 10px;
+  border-top: 1px solid var(--border);
+}
+
+.web-rail button,
+.web-bottom button {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: none;
+  color: var(--fg-muted);
+}
+
+.web-rail button {
+  flex: none;
+  min-height: 48px;
+}
+
+.web-bottom button {
+  flex: 1;
+  min-width: 0;
+  min-height: 52px;
+  font-size: 12px;
+}
+
+.web-rail button[aria-current],
+.web-bottom button[aria-current] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.web-bottom button[aria-current] {
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.web-rail button[aria-current] {
+  box-shadow: inset 2px 0 var(--accent);
+}
+
+/* An icon alone is a small mark to aim a finger at: the rail keeps more than the least size. */
+@media (pointer: coarse) {
+  :root .web-rail button {
+    min-height: 48px;
+  }
+}

@@ -200,6 +200,10 @@ export const commands = {
 	agentPrompt: (task: string, prompt: AgentPrompt, now: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("agent_prompt", { task, prompt, now })),
 	/**  Drops a queued message and returns it (to edit it). */
 	agentUnqueue: (task: string, queued: string) => typedError<AgentQueued, IdeError>(__TAURI_INVOKE("agent_unqueue", { task, queued })),
+	/**  Puts a queued message just before the queued message `before`, or last. */
+	agentMoveQueued: (task: string, queued: string, before: string | null) => typedError<null, IdeError>(__TAURI_INVOKE("agent_move_queued", { task, queued, before })),
+	/**  Joins a queued message to `into`, the one right before it, on a new line. */
+	agentMergeQueued: (task: string, queued: string, into: string) => typedError<null, IdeError>(__TAURI_INVOKE("agent_merge_queued", { task, queued, into })),
 	/**  Steer a queued message into the current turn without an interrupt. */
 	agentSendQueuedNow: (task: string, queued: string) => typedError<null, IdeError>(__TAURI_INVOKE("agent_send_queued_now", { task, queued })),
 	/**  Suspend or resume a session’s owned processes and queued prompts. */
@@ -1632,7 +1636,10 @@ export type ActiveTheme = {
 };
 
 /**  A task the agent runs in the background while the conversation goes on. */
-export type AgentBackgroundTask = {
+export type AgentBackgroundTask = AgentBackgroundTask_Serialize | AgentBackgroundTask_Deserialize;
+
+/**  A task the agent runs in the background while the conversation goes on. */
+export type AgentBackgroundTask_Deserialize = {
 	id: string,
 	/**  What it is, as the agent names it (`local_bash`, `local_agent`, `monitor`…). */
 	kind: string,
@@ -1642,6 +1649,23 @@ export type AgentBackgroundTask = {
 	output?: string | null,
 	/**  When the client first saw it (ms since the epoch). */
 	startedMs: number | null,
+	/**  Housekeeping the agent says is not activity, such as a live-update watcher. */
+	ambient?: boolean,
+};
+
+/**  A task the agent runs in the background while the conversation goes on. */
+export type AgentBackgroundTask_Serialize = {
+	id: string,
+	/**  What it is, as the agent names it (`local_bash`, `local_agent`, `monitor`…). */
+	kind: string,
+	description: string,
+	toolUseId: string | null,
+	command: string | null,
+	output: string | null,
+	/**  When the client first saw it (ms since the epoch). */
+	startedMs: number | null,
+	/**  Housekeeping the agent says is not activity, such as a live-update watcher. */
+	ambient?: boolean,
 };
 
 /**
@@ -1773,6 +1797,14 @@ export type AgentCost = {
 	currency: string,
 };
 
+/**  The extra usage credits of an agent's account, as the agent reports them. */
+export type AgentCredits = {
+	hasCredits: boolean,
+	unlimited: boolean,
+	/**  The remaining balance in the agent's own wording, if it said. */
+	balance: string | null,
+};
+
 /**  One item of a task's conversation. */
 export type AgentEntry = { type: "user"; text: string; 
 /**  Names of the files and images sent with it. */
@@ -1825,42 +1857,62 @@ export type AgentEvent = AgentEvent_Serialize | AgentEvent_Deserialize;
 /**  Streamed to the window that subscribed (`AgentManager::subscribe`). */
 export type AgentEvent_Deserialize = 
 /**  A task was created or its metadata changed. */
-({ type: "task"; task: AgentTask_Deserialize }) & { entry?: never; from?: never; id?: never; index?: never; length?: never; limits?: never; provider?: never; subagent?: never; text?: never } | ({ type: "removed"; id: string }) & { entry?: never; from?: never; index?: never; length?: never; limits?: never; provider?: never; subagent?: never; task?: never; text?: never } | 
+({ type: "task"; task: AgentTask_Deserialize }) & { credits?: never; entry?: never; from?: never; id?: never; index?: never; length?: never; limits?: never; provider?: never; reportedMs?: never; resetCredits?: never; subagent?: never; text?: never } | ({ type: "removed"; id: string }) & { credits?: never; entry?: never; from?: never; index?: never; length?: never; limits?: never; provider?: never; reportedMs?: never; resetCredits?: never; subagent?: never; task?: never; text?: never } | 
 /**  The task's conversation was cut to its first `length` entries (turns rolled back). */
-({ type: "truncated"; task: string; length: number }) & { entry?: never; from?: never; id?: never; index?: never; limits?: never; provider?: never; subagent?: never; text?: never } | 
+({ type: "truncated"; task: string; length: number }) & { credits?: never; entry?: never; from?: never; id?: never; index?: never; limits?: never; provider?: never; reportedMs?: never; resetCredits?: never; subagent?: never; text?: never } | 
 /**  Entry `index` of `task` (of its subagent `subagent`) was added or replaced. */
-({ type: "entry"; task: string; subagent: string | null; index: number; entry: AgentEntry }) & { from?: never; id?: never; length?: never; limits?: never; provider?: never; text?: never } | 
+({ type: "entry"; task: string; subagent: string | null; index: number; entry: AgentEntry }) & { credits?: never; from?: never; id?: never; length?: never; limits?: never; provider?: never; reportedMs?: never; resetCredits?: never; text?: never } | 
 /**
  *  Text was appended to entry `index` (an agent message or a thought): it read the first
  *  `from` UTF-16 units of its text when the previous event for it was sent.
  */
-({ type: "append"; task: string; subagent: string | null; index: number; from: number; text: string }) & { entry?: never; id?: never; length?: never; limits?: never; provider?: never } | 
+({ type: "append"; task: string; subagent: string | null; index: number; from: number; text: string }) & { credits?: never; entry?: never; id?: never; length?: never; limits?: never; provider?: never; reportedMs?: never; resetCredits?: never } | 
 /**  Account limits from this task's session. Other tasks can use another profile. */
-({ type: "limits"; task: string; provider: string; limits: AgentLimit[] }) & { entry?: never; from?: never; id?: never; index?: never; length?: never; subagent?: never; text?: never } | 
+({ type: "limits"; task: string; provider: string; limits: AgentLimit[]; 
+/**  `None`: this reading did not report them. */
+credits: AgentCredits | null; 
+/**  When the agent reported it: a later subscriber gets the last reading again. */
+reportedMs: number | null }) & { entry?: never; from?: never; id?: never; index?: never; length?: never; resetCredits?: never; subagent?: never; text?: never } | 
+/**  What this task's agent says of its account besides the windows. */
+({ type: "account"; task: string; 
+/**  `None`: not reported. */
+credits: AgentCredits | null; 
+/**  Reset credits left to spend; `None`: not reported. */
+resetCredits: number | null }) & { entry?: never; from?: never; id?: never; index?: never; length?: never; limits?: never; provider?: never; reportedMs?: never; subagent?: never; text?: never } | 
 /**  A successful final turn, never an idle snapshot, cancellation or rejection. */
-({ type: "turnCompleted"; task: string }) & { entry?: never; from?: never; id?: never; index?: never; length?: never; limits?: never; provider?: never; subagent?: never; text?: never } | 
+({ type: "turnCompleted"; task: string }) & { credits?: never; entry?: never; from?: never; id?: never; index?: never; length?: never; limits?: never; provider?: never; reportedMs?: never; resetCredits?: never; subagent?: never; text?: never } | 
 /**  The installed or configured agent providers changed. */
-({ type: "providers" }) & { entry?: never; from?: never; id?: never; index?: never; length?: never; limits?: never; provider?: never; subagent?: never; task?: never; text?: never };
+({ type: "providers" }) & { credits?: never; entry?: never; from?: never; id?: never; index?: never; length?: never; limits?: never; provider?: never; reportedMs?: never; resetCredits?: never; subagent?: never; task?: never; text?: never };
 
 /**  Streamed to the window that subscribed (`AgentManager::subscribe`). */
 export type AgentEvent_Serialize = 
 /**  A task was created or its metadata changed. */
-({ type: "task"; task: AgentTask_Serialize }) & { entry?: never; from?: never; id?: never; index?: never; length?: never; limits?: never; provider?: never; subagent?: never; text?: never } | ({ type: "removed"; id: string }) & { entry?: never; from?: never; index?: never; length?: never; limits?: never; provider?: never; subagent?: never; task?: never; text?: never } | 
+({ type: "task"; task: AgentTask_Serialize }) & { credits?: never; entry?: never; from?: never; id?: never; index?: never; length?: never; limits?: never; provider?: never; reportedMs?: never; resetCredits?: never; subagent?: never; text?: never } | ({ type: "removed"; id: string }) & { credits?: never; entry?: never; from?: never; index?: never; length?: never; limits?: never; provider?: never; reportedMs?: never; resetCredits?: never; subagent?: never; task?: never; text?: never } | 
 /**  The task's conversation was cut to its first `length` entries (turns rolled back). */
-({ type: "truncated"; task: string; length: number }) & { entry?: never; from?: never; id?: never; index?: never; limits?: never; provider?: never; subagent?: never; text?: never } | 
+({ type: "truncated"; task: string; length: number }) & { credits?: never; entry?: never; from?: never; id?: never; index?: never; limits?: never; provider?: never; reportedMs?: never; resetCredits?: never; subagent?: never; text?: never } | 
 /**  Entry `index` of `task` (of its subagent `subagent`) was added or replaced. */
-({ type: "entry"; task: string; subagent: string | null; index: number; entry: AgentEntry }) & { from?: never; id?: never; length?: never; limits?: never; provider?: never; text?: never } | 
+({ type: "entry"; task: string; subagent: string | null; index: number; entry: AgentEntry }) & { credits?: never; from?: never; id?: never; length?: never; limits?: never; provider?: never; reportedMs?: never; resetCredits?: never; text?: never } | 
 /**
  *  Text was appended to entry `index` (an agent message or a thought): it read the first
  *  `from` UTF-16 units of its text when the previous event for it was sent.
  */
-({ type: "append"; task: string; subagent: string | null; index: number; from: number; text: string }) & { entry?: never; id?: never; length?: never; limits?: never; provider?: never } | 
+({ type: "append"; task: string; subagent: string | null; index: number; from: number; text: string }) & { credits?: never; entry?: never; id?: never; length?: never; limits?: never; provider?: never; reportedMs?: never; resetCredits?: never } | 
 /**  Account limits from this task's session. Other tasks can use another profile. */
-({ type: "limits"; task: string; provider: string; limits: AgentLimit[] }) & { entry?: never; from?: never; id?: never; index?: never; length?: never; subagent?: never; text?: never } | 
+({ type: "limits"; task: string; provider: string; limits: AgentLimit[]; 
+/**  `None`: this reading did not report them. */
+credits: AgentCredits | null; 
+/**  When the agent reported it: a later subscriber gets the last reading again. */
+reportedMs: number | null }) & { entry?: never; from?: never; id?: never; index?: never; length?: never; resetCredits?: never; subagent?: never; text?: never } | 
+/**  What this task's agent says of its account besides the windows. */
+({ type: "account"; task: string; 
+/**  `None`: not reported. */
+credits: AgentCredits | null; 
+/**  Reset credits left to spend; `None`: not reported. */
+resetCredits: number | null }) & { entry?: never; from?: never; id?: never; index?: never; length?: never; limits?: never; provider?: never; reportedMs?: never; subagent?: never; text?: never } | 
 /**  A successful final turn, never an idle snapshot, cancellation or rejection. */
-({ type: "turnCompleted"; task: string }) & { entry?: never; from?: never; id?: never; index?: never; length?: never; limits?: never; provider?: never; subagent?: never; text?: never } | 
+({ type: "turnCompleted"; task: string }) & { credits?: never; entry?: never; from?: never; id?: never; index?: never; length?: never; limits?: never; provider?: never; reportedMs?: never; resetCredits?: never; subagent?: never; text?: never } | 
 /**  The installed or configured agent providers changed. */
-({ type: "providers" }) & { entry?: never; from?: never; id?: never; index?: never; length?: never; limits?: never; provider?: never; subagent?: never; task?: never; text?: never };
+({ type: "providers" }) & { credits?: never; entry?: never; from?: never; id?: never; index?: never; length?: never; limits?: never; provider?: never; reportedMs?: never; resetCredits?: never; subagent?: never; task?: never; text?: never };
 
 export type AgentImage = {
 	mimeType: string,
@@ -2153,6 +2205,8 @@ export type AgentTask_Deserialize = {
 	projectRoot?: IpcPath | null,
 	id: string,
 	title: string,
+	/**  The title the task has of its own, kept while a name the user gave replaces it. */
+	originalTitle?: string | null,
 	/**  [`AgentProvider::id`]. */
 	provider: string,
 	/**  Named configuration, null for a known default, or absent when account identity is unknown. */
@@ -2206,9 +2260,14 @@ export type AgentTask_Deserialize = {
 	 */
 	retry?: AgentRetry | null,
 	/**  What the agent runs in the background (shells, subagents, monitors), oldest first. */
-	background?: AgentBackgroundTask[],
+	background?: AgentBackgroundTask_Deserialize[],
 	/**  The agent's guess at the user's next message after its last turn; live only, never saved. */
 	suggestion?: string | null,
+	/**
+	 *  The chat is at work: in a turn or work of its own, or with sub-agents or background
+	 *  commands still to report. Not while it waits for the user or is suspended. Live only.
+	 */
+	working?: boolean,
 };
 
 export type AgentTask_Serialize = {
@@ -2216,6 +2275,8 @@ export type AgentTask_Serialize = {
 	projectRoot: IpcPath | null,
 	id: string,
 	title: string,
+	/**  The title the task has of its own, kept while a name the user gave replaces it. */
+	originalTitle?: string | null,
 	/**  [`AgentProvider::id`]. */
 	provider: string,
 	/**  Named configuration, null for a known default, or absent when account identity is unknown. */
@@ -2269,9 +2330,14 @@ export type AgentTask_Serialize = {
 	 */
 	retry: AgentRetry | null,
 	/**  What the agent runs in the background (shells, subagents, monitors), oldest first. */
-	background: AgentBackgroundTask[],
+	background: AgentBackgroundTask_Serialize[],
 	/**  The agent's guess at the user's next message after its last turn; live only, never saved. */
 	suggestion?: string | null,
+	/**
+	 *  The chat is at work: in a turn or work of its own, or with sub-agents or background
+	 *  commands still to report. Not while it waits for the user or is suspended. Live only.
+	 */
+	working?: boolean,
 };
 
 export type AgentToolDiff = {

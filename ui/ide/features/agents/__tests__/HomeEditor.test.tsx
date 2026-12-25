@@ -85,7 +85,7 @@ beforeEach(() => {
 
 /** Session buttons, without folder headers or delete buttons. */
 const sessionRows = () => within(screen.getByRole("tabpanel")).getAllByRole("button")
-  .filter((button) => !button.hasAttribute("aria-expanded") && !/^Delete /.test(button.getAttribute("aria-label") ?? ""));
+  .filter((button) => !button.hasAttribute("aria-expanded") && !/^(Delete|Rename) /.test(button.getAttribute("aria-label") ?? ""));
 const queryByTooltip = (text: string) =>
   Array.from(document.querySelectorAll<HTMLElement>("[data-tooltip]")).find(
     (el) => el.getAttribute("data-tooltip") === text,
@@ -254,19 +254,18 @@ it("restores the selected worktree base per folder without carrying it into a di
   expect(useAgents.getState().draft).toMatchObject({ projectRoot: "/a/app", isolation: "worktree", base: "feature" });
 });
 
-it("wires the draft's account to the two Home quota rings without using other profiles", async () => {
+it("wires the draft's account to the Home quota donut without using other profiles", async () => {
   useAgents.setState({ limitReported: new Map([["new", Date.now()], ["private", Date.now()]]), limits: new Map([
     ["new", [{ window: "five_hour", usedPercent: 23, resetsMs: null }]],
     ["private", [{ window: "seven_day", usedPercent: 77, resetsMs: null }]],
   ]) });
   render(<HomeEditor />);
-  await screen.findByText("5H");
-  expect(screen.getByText("7D")).toBeVisible();
-  expect(await screen.findByText("23%")).toBeVisible();
-  expect(screen.queryByText("77%")).toBeNull();
+  expect(await screen.findByRole("button", { name: /usage limits/i })).toBeVisible();
+  expect(await screen.findByText("23%/—")).toBeVisible();
+  expect(screen.queryByText(/77%/)).toBeNull();
   act(() => useAgents.setState((s) => ({ draft: { ...s.draft, profileId: "work", profileBindingKey: "work-1" } })));
-  expect(screen.getByText("77%")).toBeVisible();
-  expect(screen.queryByText("23%")).toBeNull();
+  expect(screen.getByText("—/77%")).toBeVisible();
+  expect(screen.queryByText(/23%/)).toBeNull();
 });
 
 it("does not reuse old history or quota after an alias rebind, even before the user switches", async () => {
@@ -277,14 +276,14 @@ it("does not reuse old history or quota after an alias rebind, even before the u
   }));
   const { rerender } = render(<HomeEditor />);
   expect(await findByTooltip("Other profile")).toBeVisible();
-  expect(screen.getByText("33%")).toBeVisible();
+  expect(screen.getByText("33%/—")).toBeVisible();
   expect(screen.getByRole("button", { name: "Chat profile" })).toHaveTextContent("Work");
 
   profiles.mockReturnValue([{ agent: "claude", profileId: "work", profileBindingKey: "work-2", displayName: "Work" }]);
   rerender(<HomeEditor />);
   expect(screen.getByRole("button", { name: "Chat profile" })).toHaveTextContent("Unavailable profile");
   expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
-  expect(screen.queryByText("33%")).toBeNull();
+  expect(screen.queryByText(/33%/)).toBeNull();
   expect(queryByTooltip("Other profile")).toBeNull();
   expect(create).not.toHaveBeenCalled();
   expect(useAgents.getState().composers.get(HOME)?.text).toBe("Draft");
@@ -296,7 +295,7 @@ it("does not reuse old history or quota after an alias rebind, even before the u
   fireEvent.keyDown(profileList, { key: "Enter" });
   await waitFor(() => expect(screen.getByRole("button", { name: "Chat profile" })).toHaveTextContent("Work"));
   expect(useAgents.getState().draft.profileBindingKey).toBe("work-2");
-  expect(screen.queryByText("33%")).toBeNull();
+  expect(screen.queryByText(/33%/)).toBeNull();
   expect(queryByTooltip("Other profile")).toBeNull();
   create.mockReturnValueOnce(task("fresh", "Draft", "/a/app", 800, { profileId: "work", profileBindingKey: "work-2" }));
   fireEvent.click(screen.getByRole("button", { name: "Start" }));
@@ -521,19 +520,19 @@ it("hides default quota during a same-command provider account refresh", async (
     limitReported: new Map([["new", Date.now()]]),
   });
   render(<HomeEditor />);
-  expect(await screen.findByText("31%")).toBeVisible();
+  expect(await screen.findByText("31%/—")).toBeVisible();
 
   let finishRefresh: (result: typeof previous) => void = () => {};
   agentProviders.mockReturnValueOnce(new Promise((resolve) => { finishRefresh = resolve; }));
   agentProbe.mockImplementation((provider: string) => ({ provider, defaultProfileVerified: false }));
   fireEvent(window, new Event("focus"));
-  expect(screen.queryByText("31%")).toBeNull();
+  expect(screen.queryByText(/31%/)).toBeNull();
   const replacement = previous.map((profile: { id: string }) =>
     profile.id === "claude" ? { ...profile, env: { CLAUDE_CONFIG_DIR: "/fixture/other" } } : profile);
   await act(async () => finishRefresh(replacement));
   await waitFor(() => expect(useAgents.getState().providers).toBe(replacement));
   await waitFor(() => expect(agentProbe.mock.calls.length).toBeGreaterThan(1));
-  expect(screen.queryByText("31%")).toBeNull();
+  expect(screen.queryByText(/31%/)).toBeNull();
   expect(create).not.toHaveBeenCalled();
 });
 

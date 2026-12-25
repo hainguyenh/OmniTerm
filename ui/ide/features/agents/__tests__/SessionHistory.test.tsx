@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { AgentTask, ExternalSession } from "@/bindings";
 import { SessionHistory } from "../SessionHistory";
 
-const { list, importProfile, openTask, executeAction, confirm, deleteSession, deleteTask, state } = vi.hoisted(() => ({
+const { list, importProfile, openTask, executeAction, confirm, deleteSession, deleteTask, state, importTask, renameTask, promptInput } = vi.hoisted(() => ({
+  importTask: vi.fn(),
+  renameTask: vi.fn(),
+  promptInput: vi.fn(),
   executeAction: vi.fn(),
   confirm: vi.fn(),
   deleteSession: vi.fn(),
@@ -29,13 +32,16 @@ vi.mock("@/platform/actions", async (original) => ({
   ...(await original<typeof import("@/platform/actions")>()),
   executeAction,
 }));
-vi.mock("@/workbench/messages", () => ({ confirm }));
+vi.mock("@/workbench/messages", () => ({ confirm, showError: vi.fn() }));
+vi.mock("@/workbench/inputDialogs", () => ({ promptInput }));
 vi.mock("../store", () => ({
   deleteProfileSession: deleteSession,
   deleteTask,
   useAgents: (select: (s: typeof state) => unknown) => select(state),
   openTask,
   importProfileSession: importProfile,
+  importProfileSessionTask: importTask,
+  renameTask,
 }));
 
 const ROOT = "D:\\work\\app";
@@ -186,4 +192,41 @@ it("deletes a folder's tasks and terminal transcripts after one confirmation", a
   expect(confirm).toHaveBeenCalledOnce();
   expect(deleteTask).toHaveBeenCalledWith("a", false);
   expect(executeAction).not.toHaveBeenCalled();
+});
+
+it("renames a previous chat from its row, without opening it", async () => {
+  list.mockResolvedValue([]);
+  state.tasks = new Map([["t1", {
+    id: "t1", title: "Old chat", provider: "claude", cwd: ROOT, projectRoot: ROOT,
+    profileId: "claude-hai", profileBindingKey: "proof", updatedMs: 1, createdMs: 1,
+  } as unknown as AgentTask]]);
+  render(<SessionHistory root={ROOT} members={[ROOT]} profileBindingKey="proof" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Rename “Old chat”…" }));
+  expect(executeAction).toHaveBeenCalledWith("agents.renameTask", "t1");
+  expect(openTask).not.toHaveBeenCalled();
+});
+
+it("keeps a terminal session under the name given to it", async () => {
+  list.mockResolvedValue([session("Fix login", ROOT)]);
+  promptInput.mockResolvedValue("Login work");
+  importTask.mockResolvedValue({ id: "t9" });
+  renameTask.mockResolvedValue(null);
+  render(<SessionHistory root={ROOT} members={[ROOT]} profileBindingKey="proof" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Rename “Fix login”…" }));
+  await waitFor(() => expect(renameTask).toHaveBeenCalledWith("t9", "Login work"));
+  expect(importTask).toHaveBeenCalledWith("claude", "Fix login-id", "claude-hai", "proof");
+  expect(importProfile).not.toHaveBeenCalled();
+  await waitFor(() => expect(screen.queryByText("Fix login")).toBeNull());
+});
+
+it.each([null, "", "Fix login"])("leaves a terminal session alone when the answer is %o", async (answer) => {
+  list.mockResolvedValue([session("Fix login", ROOT)]);
+  promptInput.mockResolvedValue(answer);
+  render(<SessionHistory root={ROOT} members={[ROOT]} profileBindingKey="proof" />);
+  const rename = await screen.findByRole("button", { name: "Rename “Fix login”…" });
+  await act(async () => {
+    fireEvent.click(rename);
+  });
+  expect(importTask).not.toHaveBeenCalled();
+  expect(screen.getByText("Fix login")).toBeInTheDocument();
 });

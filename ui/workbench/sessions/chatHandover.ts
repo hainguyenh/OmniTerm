@@ -4,6 +4,7 @@
  * before the chat task takes the session, and the chat's process is stopped before the CLI
  * resumes it. A side mid-turn is never stopped silently: the caller gets `busy` and asks the user.
  */
+import { isWorking } from '../../ide/features/agents/model'
 import { archiveTask, closeTaskTab, importSessionTask, openTaskTab, unarchiveTask, useAgents } from '../../ide/features/agents/store'
 import { getPanePresence } from '../../utils/agentPresenceStore'
 import { formatAgentResumeCommand } from '../../utils/agentRegistry'
@@ -153,7 +154,8 @@ async function runSwitchToTerminal(tabId: string): Promise<HandoverResult> {
   const link = chatViewLink(tabId)
   if (!link) return { ok: false, reason: 'no-session' }
   const task = useAgents.getState().tasks.get(link.taskId)
-  if (task && CHAT_BUSY.has(task.status)) return { ok: false, reason: 'busy' }
+  // Archiving would also stop the subagents and commands the chat still waits for.
+  if (task && (CHAT_BUSY.has(task.status) || isWorking(task))) return { ok: false, reason: 'busy' }
   try {
     // Archiving stops the chat's process; the task stays, to be reused by the next hand-over.
     if (task && task.status !== 'archived') await archiveTask(link.taskId)

@@ -1,0 +1,41 @@
+/*
+ * The "Muted" quota colours (see quotaView.ts): white-grey under 80% used, dark orange under 90%,
+ * dark red from there. A light theme takes a darker grey, which stays visible on its light track.
+ */
+:root {
+  --aq-muted-low: #c9ccd1;
+  --aq-muted-high: #c8600a;
+  --aq-muted-max: #b3201f;
+}
+
+:root[data-theme='light'] {
+  --aq-muted-low: #6f747c;
+}
+
+.aq-tone-low {
+  --aq-zone: var(--aq-muted-low);
+}
+
+.aq-tone-high {
+  --aq-zone: var(--aq-muted-high);
+}
+
+.aq-tone-max {
+  --aq-zone: var(--aq-muted-max);
+}
+
+/* The warning animations mix the zone colours; within a muted line they keep to its one colour. */
+.aq-tone-low,
+.aq-tone-high,
+.aq-tone-max {
+  --aq-warm: var(--aq-zone);
+  --aq-hot: var(--aq-zone);
+  --aq-critical: var(--aq-zone);
+  --aq-over: var(--aq-zone);
+}
+
+/* White on light grey is hard to read, so the number inside a grey fill takes the pane's colour. */
+.aq-tone-low .aq-used-value:not(.aq-used-value-outside) {
+  color: var(--theme-bg);
+  text-shadow: none;
+}
