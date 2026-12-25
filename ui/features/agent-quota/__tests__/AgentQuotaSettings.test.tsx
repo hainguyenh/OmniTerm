@@ -102,6 +102,22 @@ describe('AgentQuotaSettings', () => {
     expect(screen.getByRole('region', { name: 'Claude Code quota settings' })).toBeInTheDocument()
   })
 
+  it('previews and saves showing what remains in the muted colours', () => {
+    seed()
+    const save = liveSave()
+    render(<AgentQuotaSettings />)
+    openGroup('Quota lines')
+    const lines = () => within(screen.getByLabelText('Preview')).getAllByTestId('aq-line-session')
+    expect(lines()[4]).toHaveTextContent('85%')
+    fireEvent.click(within(screen.getByRole('group', { name: 'Show quota as' })).getByRole('button', { name: 'remaining' }))
+    fireEvent.click(within(screen.getByRole('group', { name: 'Colors' })).getByRole('button', { name: 'muted' }))
+    expect(lines().map((line) => line.querySelector('.aq-used-value')?.textContent)).toEqual(['70%', '45%', '32%', '24%', '15%', '5%'])
+    expect(lines().map((line) => line.className.match(/aq-tone-(\w+)/)?.[1])).toEqual(['low', 'low', 'low', 'low', 'high', 'max'])
+    expect(save).not.toHaveBeenCalled()
+    apply()
+    expect(getQuotaState().config.display).toMatchObject({ show: 'remaining', palette: 'muted' })
+  })
+
   it('Reset discards the draft back to the committed config', () => {
     seed()
     liveSave()

@@ -370,11 +370,21 @@ function SessionHeader({
   const tx = useTx();
   const project = useProject((s) => s.project);
   const projectName = taskFolderName(task, project);
-  const where = task.isolation === "worktree" ? branchLabel(task.branch) : null;
+  const worktree = task.isolation === "worktree";
+  const place = worktree ? tx("Worktree") : tx("Local checkout");
+  const provider = providerName(task.provider);
   // A named profile's id is its name; the default profile has none.
   const profile = task.provider === "claude" ? task.profileId : null;
   const words = useStatusWords(task);
   const pickedModel = task.status !== "archived" && task.config.some((o) => o.category === "model");
+  const details = [
+    profile,
+    // The composer's model picker shows the model when the agent offers one.
+    pickedModel ? null : task.model,
+    projectName,
+    worktree ? branchLabel(task.branch) : head,
+    words,
+  ].filter(Boolean);
   return (
     <div
       className={clsx(styles.statusBar, styles.headerRow)}
@@ -387,23 +397,16 @@ function SessionHeader({
       }}
     >
       <ActivityDot task={task} />
-      <Icon name={providerIcon(task.provider)} size={13} className={styles.providerIcon} />
+      <span className={styles.headerIcon} {...tooltipAttrs(provider, undefined, true)}>
+        <Icon name={providerIcon(task.provider)} size={13} label={provider} />
+      </span>
       <span className={styles.statusText} {...tooltipAttrs(task.cwd, undefined, true)}>
         {/* Only a name the user gave: the tab and the lists already show the chat's own title. */}
-        {task.originalTitle ? <span className={styles.chatName}>{task.title} · </span> : null}
-        {providerName(task.provider)}
-        {profile ? ` (${profile})` : ""}
-        {/* The composer's model picker shows the model when the agent offers one. */}
-        {task.model && !pickedModel ? ` · ${task.model}` : ""}
-        {projectName ? ` · ${projectName}` : ""}
-        {" · "}
-        {where ?? (
-          <>
-            <T>Local checkout</T>
-            {head ? ` · ${head}` : ""}
-          </>
-        )}
-        {words && ` · ${words}`}
+        {task.originalTitle ? <span className={styles.chatName}>{task.title}</span> : null}
+        <span className={styles.placeIcon} {...tooltipAttrs(place, undefined, true)}>
+          <Icon name={worktree ? "worktree" : "computer"} size={13} label={place} />
+        </span>
+        {details.join(" · ")}
       </span>
       <div className={styles.headerButtons}>
         {task.status !== "archived" && (

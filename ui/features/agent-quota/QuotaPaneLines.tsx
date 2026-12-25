@@ -10,6 +10,7 @@ import { profileOverrideOf } from './profileGuardrails'
 import { wakeConfigWithEnabled } from './quotaConfig'
 import { isHeld } from './quotaGuard'
 import { isWeeklyVisible } from './quotaPolicy'
+import { usageText } from './quotaView'
 import { clearManualPause, configFor, quotaCommands, setEditing, setProfileOverride, setReviewSession, useCoarseNow, useQuota } from './quotaStore'
 import { UsageReadCallout } from './UsageReadCallout'
 import { AGENT_PROBES } from './usageProbeCore'
@@ -149,8 +150,9 @@ export function QuotaPaneLines({ sessionId }: { sessionId: string }) {
             now={now}
             onLimitChange={setLimit(window.kind)}
             size={display.size}
+            view={display}
             tooltipSuffix={window.kind === 'session' && weeklyHidden && weeklyWindow
-              ? `Weekly: ${Math.round(weeklyWindow.usedPct)}% used (hidden)`
+              ? `Weekly: ${usageText(weeklyWindow.usedPct, display.show)} (hidden)`
               : undefined}
           />
         ))}

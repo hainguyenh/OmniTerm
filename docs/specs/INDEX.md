@@ -8,7 +8,7 @@ OmniTerm is a desktop terminal, connection manager and IDE. This map covers the 
 - [Queued messages, argument hints, rename and rewind in chats](features/agent-chat.md) – Reorder or merge waiting messages, fill skill argument hints, rename a chat, search the rewind list, open run details and check smooth streaming in long chats.
 - [Agent completion and input alerts](features/agent-notifications.md) – Choose which chat and terminal events should get your attention, in the app or as system notifications.
 - [Chat attachments and path links](workflows/chat-paths.md) – Find files with `@`, reveal folders in Explorer and open a transcript path in an editor.
-- [Context budget, quota readings and suspension](features/session-usage.md) – Find effective Claude context, 5H and 7D indicators, compaction and dispatch holds in native events and the wrapper.
+- [Context budget, quota readings and suspension](features/session-usage.md) – Find effective Claude context, 5H and 7D indicators, used/remaining quota display, muted quota colors, narrow Agent quota panel rows, compaction and dispatch holds in native events and the wrapper.
 - [Child conversations, run details and MCP](features/children-mcp.md) – Compare session and global MCP servers, inspect tool output and identify live child controls.
 - [Confirming a stop or interrupt](workflows/process-confirmation.md) – Trace Yes/No decisions through terminal input, tab actions and wrapper operations.
 
@@ -18,7 +18,7 @@ OmniTerm is a desktop terminal, connection manager and IDE. This map covers the 
 - [Index exclusions and scan cancellation](features/indexing.md) – Start in projectIndexing and ide-index for the build template, search masks or Stop Scan.
 - [Settings window: IDE settings, Git page, scopes and layout](features/settings-window.md) – Hide IDE groups by default, read the six-part Version Control › Git page, and find scope, Reset and narrow-layout rules.
 - [Git projects in the Commit panel](features/commit-projects.md) – Find repository selection, clean rows and commit targeting in the IDE VCS picker.
-- [Project, appearance and Always Awake controls](features/workbench-controls.md) – Find the TLR paper treatment, titlebar controls, theme menu and Always Awake dialog sizing.
+- [Project, appearance and Always Awake controls](features/workbench-controls.md) – Find the TLR paper treatment, titlebar controls, active chat Git context in the status/title bar, theme menu and Always Awake dialog sizing.
 - [Freeze report](features/freeze-report.md) – Find freezes over 200 ms, the slow window, Find Action commands and the recorder in `ui/ide/features/perf`.
 
 ## Browser access
@@ -81,5 +81,7 @@ The checks below link behavior to regression suites, not to a claim of full line
 | Version, NSIS icon and build format selection | `version:validate`, `app-assets.test.mjs`, `manual-build-workflow.test.mjs` | Inspect the packaged app, installer and uninstaller on Windows. |
 | Freezes recorded privately and capped | `freezes.test.ts`, `freezeFeature.test.ts` | Use a build for a day, then run **Copy Freeze Report**. |
 | Only the streaming reply renders again; animations use transforms | `streamedReplies.test.tsx`, `editorZoomWatch.test.tsx`, `quotaStyles.test.ts` | `node tests/perf/chat-stream.mjs` |
+| Quota as used or remaining, muted palette and narrow Agent quota panel | `quotaView.test.ts`, `QuotaPanel.test.tsx`, `QuotaPaneLines.test.tsx`, `QuotaProfilesDashboard.test.tsx`, `QuotaStripVertical.test.tsx` | Toggle **Show quota as** and **Colors** in Agent Quota settings. |
+| Status and title bar branch follows the focused chat | `activeGitContext.test.tsx`, `StatusBarWidgets.test.tsx` | Focus chats in different repos or worktrees within one workspace. |
 
 The verification commit records the Git baseline at inspection. Source fingerprints also cover the local changes reviewed on that baseline. A new repository-wide inventory should cover the rest of the app before treating this scoped map as a complete baseline.

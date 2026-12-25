@@ -8,6 +8,7 @@
 
 /* The animations of the critical zones, kept beside this file. */
 @import './zoneAnimations.css';
+@import './mutedPalette.css';
 
 :root {
   --aq-calm: var(--theme-success, #9ece6a);

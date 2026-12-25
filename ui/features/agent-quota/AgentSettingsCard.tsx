@@ -3,6 +3,7 @@ import { useId, useState } from 'react'
 
 import type { AgentKind, QuotaWindow, WindowKind } from './usage/types'
 import type { AgentConfig, WakeMode } from './quotaConfig'
+import type { QuotaView } from './quotaView'
 
 import { Row, Section, Select } from '../../ide/features/settings/components/Form'
 import styles from '../../ide/features/settings/pages/OmniTerm.module.css'
@@ -32,6 +33,8 @@ const PREVIEW_USED: Record<WindowKind, number> = { session: 62, weekly: 48, mont
 interface AgentSettingsCardProps {
   agent: AgentKind
   config: AgentConfig
+  /** How the limits preview draws quota. */
+  view: QuotaView
   onChange: (next: AgentConfig) => void
   defaultExpanded?: boolean
 }
@@ -52,7 +55,7 @@ function agentSummary(config: AgentConfig): string {
  * artwork (Loading artwork group), so there is no separate header icon to pick here. Edits go to the
  * parent's draft.
  */
-export function AgentSettingsCard({ agent, config, onChange, defaultExpanded = false }: AgentSettingsCardProps) {
+export function AgentSettingsCard({ agent, config, view, onChange, defaultExpanded = false }: AgentSettingsCardProps) {
   const [expanded, setExpanded] = useState(defaultExpanded)
   const id = useId()
   const now = useCoarseNow()
@@ -115,7 +118,7 @@ export function AgentSettingsCard({ agent, config, onChange, defaultExpanded = f
               <div className="aq-lines">
                 {WINDOW_KINDS.map((kind) => {
                   const window: QuotaWindow = { kind, label: 'Preview', usedPct: PREVIEW_USED[kind] }
-                  return <QuotaLine key={kind} window={window} limit={config.limits[kind]} animations={false} showReset={false} now={now} />
+                  return <QuotaLine key={kind} window={window} limit={config.limits[kind]} animations={false} showReset={false} now={now} view={view} />
                 })}
               </div>
             </div>

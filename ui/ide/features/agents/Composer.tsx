@@ -678,8 +678,8 @@ export function Composer(props: ComposerProps) {
       <div ref={statsRef} className={styles.stats} data-stats="">{props.stats}</div>
       <div className={styles.bar} onClick={(e) => e.stopPropagation()}>
         <div className={styles.toolbar}>{props.toolbar}</div>
-        {props.meters}
         <div className={styles.actions}>
+          {props.meters}
           <IconButton
             icon="at"
             title="Reference a File (@)"

@@ -4,14 +4,17 @@ import type { QuotaState } from './quotaStore'
 
 import { formatReset, zoneFor } from './quotaPolicy'
 import { configFor } from './quotaStore'
+import { limitText, shownWhole, toneClass, usageText, type QuotaShow } from './quotaView'
 
 /** One bar of a pane footer: a quota window, or how full the conversation's context is. */
 export interface FooterMeter {
   key: 'session' | 'weekly' | 'context'
   label: string
-  /** 0–100, rounded. */
+  /** 0–100, rounded: used, or what is left of a quota when the user chose that. */
   pct: number
   zone: Zone
+  /** The class that colours it. */
+  tone: string
   title: string
 }
 
@@ -20,12 +23,10 @@ const WINDOW_METERS: ReadonlyArray<{ kind: 'session' | 'weekly'; label: string; 
   { kind: 'weekly', label: '7D', name: 'Weekly quota' },
 ]
 
-const clampPct = (value: number) => Math.round(Math.min(100, Math.max(0, value)))
-
-function windowTitle(name: string, window: QuotaWindow, limit: number, now: number): string {
+function windowTitle(name: string, window: QuotaWindow, limit: number, now: number, show: QuotaShow): string {
   const when = formatReset(window.resetsAt, now)
   const reset = when ? `, resets ${when}` : ''
-  return `${name}: ${clampPct(window.usedPct)}% used (limit ${limit}%)${reset}`
+  return `${name}: ${usageText(window.usedPct, show)} (${limitText(limit, show)})${reset}`
 }
 
 /**
@@ -40,6 +41,7 @@ export function footerMeters(
   now: number,
 ): FooterMeter[] {
   const meters: FooterMeter[] = []
+  const { show, palette } = state.config.display
   const terminal = state.config.enabled ? state.terminals[sessionId] : undefined
   const reading = terminal ? state.profiles[terminal.profileKey]?.lastGood : undefined
   if (terminal && reading) {
@@ -48,12 +50,22 @@ export function footerMeters(
       const window = reading.windows.find((item) => item.kind === kind)
       if (!window) continue
       const limit = config.limits[kind]
-      meters.push({ key: kind, label, pct: clampPct(window.usedPct), zone: zoneFor(window.usedPct, limit), title: windowTitle(name, window, limit, now) })
+      const zone = zoneFor(window.usedPct, limit)
+      meters.push({
+        key: kind,
+        label,
+        pct: shownWhole(window.usedPct, show),
+        zone,
+        tone: toneClass(zone, window.usedPct, palette),
+        title: windowTitle(name, window, limit, now, show),
+      })
     }
   }
   if (contextPct !== null) {
-    const pct = clampPct(contextPct)
-    meters.push({ key: 'context', label: 'ctx', pct, zone: zoneFor(pct, 100), title: `Context window: ${pct}% used` })
+    // How full the context is, not a quota: always the used share.
+    const pct = shownWhole(contextPct, 'used')
+    const zone = zoneFor(pct, 100)
+    meters.push({ key: 'context', label: 'ctx', pct, zone, tone: toneClass(zone, pct, palette), title: `Context window: ${pct}% used` })
   }
   return meters
 }

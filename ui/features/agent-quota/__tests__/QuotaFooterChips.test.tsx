@@ -41,6 +41,12 @@ describe('QuotaFooterChips', () => {
     expect(getQuotaState().quickOpen).toBe(true)
   })
 
+  it('shows what is left when the user chose that', () => {
+    seed({ config: { ...footerOn, display: { ...footerOn.display, show: 'remaining' } } })
+    render(<QuotaFooterChips />)
+    expect(screen.getByRole('button', { name: /Cl/ }).textContent).toContain('60%')
+  })
+
   it('renders nothing when the footer mode is off, the plugin is absent or the plugin is disabled', () => {
     seed({ config: DEFAULT_QUOTA_CONFIG })
     const first = render(<QuotaFooterChips />)

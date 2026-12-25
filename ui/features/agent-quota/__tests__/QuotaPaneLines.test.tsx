@@ -43,6 +43,26 @@ describe('QuotaLine', () => {
     expect(lineTooltip({ ...window, resetsAt: undefined, breakdown: undefined }, 80, NOW)).toBe('Current session: 72% used · limit 80%')
   })
 
+  it('drains towards a mirrored limit marker when it shows what remains', () => {
+    const onLimitChange = vi.fn()
+    render(<QuotaLine window={window} limit={80} animations showReset now={NOW} onLimitChange={onLimitChange} view={{ show: 'remaining', palette: 'muted' }} />)
+    const line = screen.getByTestId('aq-line-session')
+    expect(line.querySelector('.aq-used-value')).toHaveTextContent('28%')
+    expect(line.querySelector('.aq-fill')).toHaveStyle({ width: '28%' })
+    expect(line.querySelector('.aq-marker')).toHaveStyle({ left: '20%' })
+    expect(line.querySelector('.aq-danger-value')).toBeNull()
+    // The colour follows plain usage; the warning still follows the limit.
+    expect(line).toHaveClass('aq-tone-low', 'aq-anim-burning')
+    const slider = screen.getByRole('slider')
+    expect(slider).toHaveAttribute('aria-valuenow', '20')
+    expect(slider).toHaveAttribute('aria-valuetext', '80% used')
+    // Right moves the marker right: more is kept back, so the used limit drops.
+    fireEvent.keyDown(slider, { key: 'ArrowRight' })
+    expect(onLimitChange).toHaveBeenLastCalledWith(79)
+    fireEvent.keyDown(slider, { key: 'ArrowLeft', shiftKey: true })
+    expect(onLimitChange).toHaveBeenLastCalledWith(85)
+  })
+
   it('moves a danger zone of 5% or less out of the track, after it', () => {
     const { rerender } = render(<QuotaLine window={{ ...window, kind: 'weekly', usedPct: 40 }} limit={95} animations showReset now={NOW} />)
     const line = screen.getByTestId('aq-line-weekly')
@@ -200,6 +220,18 @@ describe('QuotaPaneLines', () => {
     render(<QuotaPaneLines sessionId="s1" />)
     expect(screen.queryByTestId('aq-line-weekly')).toBeNull()
     expect(screen.getByTestId('aq-line-session').getAttribute('data-tooltip')).toContain('Weekly: 10% used (hidden)')
+  })
+
+  it('draws its lines as the display settings say, the hidden weekly one included', () => {
+    seed({
+      config: { ...DEFAULT_QUOTA_CONFIG, display: { ...DEFAULT_QUOTA_CONFIG.display, show: 'remaining', palette: 'muted' } },
+      profiles: [profile(reading(85, 10))],
+    })
+    render(<QuotaPaneLines sessionId="s1" />)
+    const line = screen.getByTestId('aq-line-session')
+    expect(line.querySelector('.aq-used-value')).toHaveTextContent('15%')
+    expect(line).toHaveClass('aq-tone-high')
+    expect(line.dataset.tooltip).toContain('Weekly: 90% left (hidden)')
   })
 
   it('shows the weekly window once the auto-hide setting is off', () => {

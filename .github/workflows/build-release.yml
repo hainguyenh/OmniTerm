@@ -360,7 +360,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo build --release -p ide-host --bin omniterm-plugin
-          tool="$PWD/target/release/omniterm-plugin"
+          tool="$(realpath target/release/omniterm-plugin)"
           mkdir -p artifacts/plugins
           cd artifacts/plugins
           for staged in ../../src-tauri/builtin-plugins/*/; do

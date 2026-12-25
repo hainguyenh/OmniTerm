@@ -47,9 +47,11 @@ afterEach(() => {
 });
 
 describe("the Claude profile", () => {
-  it("is named next to the agent when it isn't the default one", () => {
+  it("is named when it isn't the default one; the logo alone names the agent", () => {
     show({ profileId: "claude-work", profileBindingKey: "k" });
-    expect(header()).toHaveTextContent("Claude Code (claude-work)");
+    expect(header()).toHaveTextContent("claude-work · ");
+    expect(header()).not.toHaveTextContent("Claude Code");
+    expect(within(header()).getByRole("img", { name: "Claude Code" }).parentElement).toHaveAttribute("data-tooltip", "Claude Code");
   });
 
   it.each([
@@ -58,7 +60,20 @@ describe("the Claude profile", () => {
     ["another agent", { provider: "codex", profileId: "work" }],
   ])("is not named for %s", (_, patch) => {
     show(patch);
-    expect(header().textContent).not.toContain("(");
+    expect(header().textContent).not.toMatch(/work|null|undefined/);
+  });
+});
+
+describe("where the chat works", () => {
+  it.each([
+    ["a local checkout", { isolation: "local", branch: null }, "Local checkout"],
+    ["a worktree", {}, "Worktree"],
+  ])("is an icon right after the name for %s, not words", (_, patch, label) => {
+    show({ title: "Lexer work", originalTitle: "Fix the lexer", ...patch } as Partial<AgentTask>);
+    const mark = within(header()).getByRole("img", { name: label }).parentElement!;
+    expect(mark).toHaveAttribute("data-tooltip", label);
+    expect(mark.previousElementSibling).toHaveTextContent(/^Lexer work$/);
+    expect(header()).not.toHaveTextContent(label);
   });
 });
 

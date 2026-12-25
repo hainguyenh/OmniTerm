@@ -10,6 +10,7 @@ import { agentIconName, glyphForAgent, type AgentBrand } from './agentBrand'
 
 import { clampLimit, WINDOW_LABELS } from './quotaConfig'
 import { animationFor, formatReset, lineTooltip, trackLabels, zoneFor } from './quotaPolicy'
+import { DEFAULT_QUOTA_VIEW, shownPct, toneClass, type QuotaView } from './quotaView'
 
 export type { AgentBrand } from './agentBrand'
 
@@ -31,6 +32,8 @@ interface QuotaLineProps {
   size?: LineSize
   /** Appended to the computed tooltip — e.g. noting a sibling window that's hidden right now. */
   tooltipSuffix?: string
+  /** Used or remaining, and in which colours. */
+  view?: QuotaView
 }
 
 /**
@@ -39,19 +42,24 @@ interface QuotaLineProps {
  * background — the marker is the boundary. The fill's colour is the zone of used ÷ limit, so moving
  * the limit re-colours it immediately. The used % is centred in the fill and the danger zone's size
  * centred in the danger zone — or, when the zone is too narrow for it, just after the track. The limit marker is a slider: drag it, or focus it and use the arrow
- * keys (Shift for steps of 5).
+ * keys (Shift for steps of 5). Showing what remains, the fill and the marker are mirrored: the fill
+ * drains left towards the marker.
  */
-export function QuotaLine({ window, limit, animations, showReset, now, onLimitChange, size = 'normal', tooltipSuffix }: QuotaLineProps) {
+export function QuotaLine({ window, limit, animations, showReset, now, onLimitChange, size = 'normal', tooltipSuffix, view = DEFAULT_QUOTA_VIEW }: QuotaLineProps) {
   const trackRef = useRef<HTMLDivElement>(null)
   const zone = zoneFor(window.usedPct, limit)
   const animation = animationFor(zone, animations)
   const label = WINDOW_LABELS[window.kind]
-  const labels = trackLabels(window.usedPct, limit)
+  const labels = trackLabels(window.usedPct, limit, view.show)
+  const mirrored = view.show === 'remaining'
+  const marker = shownPct(limit, view.show)
+  const tooltip = lineTooltip(window, limit, now, view.show)
 
   const limitAt = (clientX: number) => {
     const rect = trackRef.current?.getBoundingClientRect()
     if (!rect || rect.width <= 0) return limit
-    return clampLimit(((clientX - rect.left) / rect.width) * 100)
+    const at = ((clientX - rect.left) / rect.width) * 100
+    return clampLimit(mirrored ? 100 - at : at)
   }
 
   const onPointerDown = (event: React.PointerEvent<HTMLButtonElement>) => {
@@ -65,7 +73,7 @@ export function QuotaLine({ window, limit, animations, showReset, now, onLimitCh
   }
   const onKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
     if (!onLimitChange) return
-    const step = event.shiftKey ? 5 : 1
+    const step = (event.shiftKey ? 5 : 1) * (mirrored ? -1 : 1)
     if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') onLimitChange(clampLimit(limit - step))
     else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') onLimitChange(clampLimit(limit + step))
     else return
@@ -74,8 +82,8 @@ export function QuotaLine({ window, limit, animations, showReset, now, onLimitCh
 
   return (
     <div
-      className={`aq-line aq-zone-${zone} aq-anim-${animation}`}
-      {...tooltipAttrs(tooltipSuffix ? `${lineTooltip(window, limit, now)}\n${tooltipSuffix}` : lineTooltip(window, limit, now), undefined, true)}
+      className={`aq-line ${toneClass(zone, window.usedPct, view.palette)} aq-anim-${animation}`}
+      {...tooltipAttrs(tooltipSuffix ? `${tooltip}\n${tooltipSuffix}` : tooltip, undefined, true)}
       data-testid={`aq-line-${window.kind}`}
       data-zone={zone}
       data-animation={animation}
@@ -98,17 +106,18 @@ export function QuotaLine({ window, limit, animations, showReset, now, onLimitCh
             {labels.danger.text}
           </span>
         )}
-        <span className="aq-marker" style={{ left: `${limit}%` }} />
+        <span className="aq-marker" style={{ left: `${marker}%` }} />
         {onLimitChange && (
           <button
             type="button"
             role="slider"
             aria-label={`${label.long} limit`}
-            aria-valuemin={5}
-            aria-valuemax={100}
-            aria-valuenow={limit}
+            aria-valuemin={mirrored ? 0 : 5}
+            aria-valuemax={mirrored ? 95 : 100}
+            aria-valuenow={marker}
+            aria-valuetext={mirrored ? `${limit}% used` : undefined}
             className="aq-marker-handle"
-            style={{ left: `${limit}%` }}
+            style={{ left: `${marker}%` }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onKeyDown={onKeyDown}

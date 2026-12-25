@@ -8,12 +8,12 @@ summary: "Select project references with @ and navigate a chat reply without ope
 tags: ["chat", "attachments", "files", "explorer", "worktree"]
 source_paths: ["crates/ide-agent/src/lib.rs", "crates/ide-app/src/commands/fs.rs", "crates/ide-app/src/commands/mod.rs", "crates/ide-app/src/commands/nav.rs", "crates/ide-host/src/ops/agent.rs", "crates/ide-host/src/ops/fs.rs", "crates/ide-host/src/ops/fs/agent_path.rs", "crates/ide-host/src/ops/nav.rs", "crates/ide-host/src/rpc.rs", "crates/ide-host/tests/trust.rs", "crates/ide-plugin/src/lib.rs", "crates/ide-plugin/src/sandbox.rs", "crates/ide-search/src/ignored.rs", "crates/ide-search/src/lib.rs", "crates/ide-search/src/mask.rs", "crates/ide-search/src/references.rs", "src-tauri/src/web_access/actions.rs", "ui/ide/bindings.ts", "ui/ide/features/agents/Composer.module.css", "ui/ide/features/agents/Composer.tsx", "ui/ide/features/agents/HomeEditor.tsx", "ui/ide/features/agents/Markdown.tsx", "ui/ide/features/agents/Session.module.css", "ui/ide/features/agents/SessionEditor.tsx", "ui/ide/features/agents/TranscriptNavigation.tsx", "ui/ide/features/agents/__tests__/composerReferences.test.tsx", "ui/ide/features/agents/__tests__/transcriptNavigation.test.tsx", "ui/ide/features/agents/__tests__/transcriptPaths.test.ts", "ui/ide/features/agents/browserFiles.ts", "ui/ide/features/agents/composerModel.ts", "ui/ide/features/agents/conversation.ts", "ui/ide/features/agents/transcriptPaths.ts", "ui/ide/features/agents/useFileReferences.ts"]
 related_specs: ["workflow.agent-start", "feature.indexing"]
-last_doc_update_at: "2026-12-22T21:28:44Z"
-last_verified_at: "2026-12-24T11:52:01Z"
-last_verified_code_commit: "c2cf028"
+last_doc_update_at: "2026-12-24T20:44:20Z"
+last_verified_at: "2026-12-24T20:44:20Z"
+last_verified_code_commit: "9772a52"
 last_source_change_commit: "08f95f32a3597eec985682575a2052cf2497181b"
 last_source_change_at: "2026-12-24T18:44:19+07:00"
-source_fingerprint: "sha256:53afe54075d51ee30573c0a9e74a19c2f3ffeb9a91f3d5184637242a6968837a"
+source_fingerprint: "sha256:f874701b023a7688af213f91e6a75d756eb485cde13b258b32064329ef3e618a"
 ---
 
 # Chat attachments and path links

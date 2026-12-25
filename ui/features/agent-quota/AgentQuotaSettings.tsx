@@ -118,7 +118,7 @@ export default function AgentQuotaSettings({ refreshCustomArt = () => {}, scope 
       {oneAgent && (draft.enabled
         ? (
           <>
-            <AgentSettingsCard agent={oneAgent} config={draft.agents[oneAgent]} defaultExpanded onChange={(next) => saveAgent(oneAgent, next)} />
+            <AgentSettingsCard agent={oneAgent} config={draft.agents[oneAgent]} view={draft.display} defaultExpanded onChange={(next) => saveAgent(oneAgent, next)} />
             {oneAgent === 'claude' && <ClaudeBridgeSettings />}
           </>
         )
@@ -141,6 +141,7 @@ export default function AgentQuotaSettings({ refreshCustomArt = () => {}, scope 
                 key={agent}
                 agent={agent}
                 config={draft.agents[agent]}
+                view={draft.display}
                 defaultExpanded={agent === 'claude'}
                 onChange={(next) => saveAgent(agent, next)}
               />

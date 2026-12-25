@@ -11,6 +11,8 @@
 - **Clear All Notifications**: Right-click the **Notifications** button in the tool-window strip to clear the list and the balloons.
 - **Freeze report**: OmniTerm notes on this computer when its window stops responding for more than 200 ms and which part of the app was busy. Open Find Action and choose **Copy Freeze Report** or **Clear Freeze Report**. It never holds chat or terminal text, and nothing is sent.
 - **Plugin packages**: Each release page now offers the official plugins as separate downloads. Install one from **Settings → Plugins** with **Install Plugin from Package File…**.
+- **Quota as used or remaining**: Agent Quota can show how much is used or how much is left, in the lines above terminals, the **Agent quota** panel, the tab strip rings and the status bar. Choose it under **Quota lines** in the Agent Quota settings. Limits still count used quota.
+- **Muted quota colors**: A second color set for quota shows white-grey under 80% used, dark orange from 80% and dark red from 90%.
 
 ### Changed
 - **Web Access window**: Web Access has its own window, opened from the **Web Access** button in the status bar, the button on the right sidebar, or an old link to its former Settings page. The window is compact, with icon-only QR code and Copy buttons for each address.
@@ -21,16 +23,20 @@
 - **Chat cost and time**: The session cost and the time spent on the task now sit at the top right inside the chat box, and step aside when your text reaches them. The **Session cost** and **Time spent on the task** settings turn them on or off.
 - **Usage limits in chat**: With **Show usage limits** on, one small ring for the 5-hour and 7-day limits replaces the separate ones. Click it to see every limit with its reset time. The context window details show them too, also on a phone.
 - **Run details**: The details of a background run now show how long it has been running, and its command and output have copy buttons.
-- **Chat header**: A Claude chat with a profile shows the profile in brackets. A name you give a chat stays, also as its tab title, and the agent's own titles no longer replace it. An empty name restores the original title.
+- **Chat header**: The agent's logo stands in for its name, and an icon after the chat's name shows whether it works in the local checkout or a worktree. A Claude chat with a profile shows the profile. A name you give a chat stays, also as its tab title, and the agent's own titles no longer replace it. An empty name restores the original title.
 - **Agent notices**: A notice names the agent, its Claude profile when that is not the default, and the folder it works in.
 - **Git settings**: The six version control pages are now one **Git** page. Old links and searches still open it.
 - **Show IDE settings**: The Editor, Code and Run groups are now hidden until you turn on this switch below the settings list. Their values are kept, and search still finds them.
 - **Settings look**: Settings pages use the app's theme colours, so the Accent setting applies. Each page has one shared layout, and its **Reset** button appears only when it has unsaved changes.
 - **Development copy**: Running the development copy from VS Code uses port 5183 and no longer stops other projects' dev servers, so it can run beside an installed OmniTerm.
+- **Agent quota panel**: Each profile has its name and percentage on one line with a full-width bar below, so long names fit in a narrow panel.
 
 ### Fixed
 - **Working state**: A chat stays working while sub-agents or background tools run, and its finished notice waits until they end.
 - **Long chats**: While an agent writes, only the reply being written is drawn again, so a long chat stays smooth. The moving header picture, usage lines and progress bar use less processor time.
+- **Chat box on a phone**: The context and usage buttons sit beside the **@** button instead of on a row of their own.
+- **Branch in the status and title bar**: In a workspace with several projects, both now follow the focused chat, as they already did for files and terminals.
+- **Agent quota panel**: The usage bars are visible again, and an active chat is named by its title instead of a long id.
 
 ## [v0.2.2] — 2026-12-23
 

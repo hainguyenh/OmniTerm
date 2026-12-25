@@ -40,7 +40,9 @@
   width: auto;
 }
 
-.providerIcon {
+.headerIcon {
+  display: inline-flex;
+  flex: none;
   color: var(--fg-muted);
 }
 
@@ -58,7 +60,14 @@
   font-size: var(--fs-small);
 }
 .chatName {
+  margin-right: 6px;
   color: var(--fg);
+}
+/* Where the chat works, between its name and the details. */
+.placeIcon {
+  display: inline-flex;
+  margin-right: 6px;
+  vertical-align: -2px;
 }
 .statusText {
   flex: 1 1 0;
@@ -949,11 +958,10 @@
   text-decoration: underline;
 }
 
-/* Keep the indicators reachable when the composer wraps. */
+/* The first of the composer's buttons, so the figures stay beside them at every width. */
 .meters {
   flex: 0 1 auto;
   min-width: 0;
-  margin-left: auto;
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
@@ -966,13 +974,6 @@
 }
 .meters:empty {
   display: none;
-}
-@container agent-composer (max-width: 600px) {
-  .meters {
-    flex: 1 0 100%;
-    order: 1;
-    justify-content: flex-end;
-  }
 }
 /* A phone browser has no room to say that a reading is missing. */
 :global([data-layout="phone"]) .meter[data-unread],

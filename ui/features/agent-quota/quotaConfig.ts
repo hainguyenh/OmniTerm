@@ -4,6 +4,7 @@ import type { ProfileGuardrails } from './profileGuardrails'
 import { bool, MAX_LIMIT, MIN_LIMIT, num, oneOf, record, TIME } from './configParse'
 import { parseProfileGuardrails } from './profileGuardrails'
 import { parseQuotaDock, type QuotaDock } from './quotaDock'
+import { DEFAULT_QUOTA_VIEW, QUOTA_PALETTES, QUOTA_SHOWS, type QuotaView } from './quotaView'
 
 /**
  * Agent Quota settings: one object under `settings.agentQuota`, validated here because the
@@ -74,7 +75,7 @@ export interface PaceConfig {
   glyphs: Record<PaceTier, PaceGlyph>
 }
 
-export interface DisplayConfig {
+export interface DisplayConfig extends QuotaView {
   size: LineSize
   lines: Record<WindowKind, boolean>
   icons: IconConfig
@@ -161,6 +162,7 @@ export const DEFAULT_QUOTA_CONFIG: QuotaConfig = {
   footer: false,
   dock: 'right',
   display: {
+    ...DEFAULT_QUOTA_VIEW,
     size: 'thin',
     lines: { session: true, weekly: true, monthly: true },
     icons: { agent: true, overrideBadge: true, resetCountdown: true, wakeButton: true, suspendState: true },
@@ -251,6 +253,8 @@ export function parseQuotaConfig(value: unknown): QuotaConfig {
     footer: bool(source.footer, base.footer),
     dock: parseQuotaDock(source.dock, source.footer),
     display: {
+      show: oneOf(display.show, QUOTA_SHOWS, base.display.show),
+      palette: oneOf(display.palette, QUOTA_PALETTES, base.display.palette),
       size: outdated && size === 'normal' ? base.display.size : size,
       lines: {
         session: bool(lines.session, base.display.lines.session),

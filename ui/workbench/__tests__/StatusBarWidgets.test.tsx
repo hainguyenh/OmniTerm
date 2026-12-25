@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const executedActions: string[] = []
@@ -87,6 +87,9 @@ describe('StatusBarWidgets', () => {
     }))
     render(<StatusBarQuotaChips />)
     expect(screen.getByTestId('status-bar-quota-chips').textContent).toContain('42%')
+    act(() => updateQuota((s) => ({ ...s, config: { ...s.config, display: { ...s.config.display, show: 'remaining' } } })))
+    expect(screen.getByTestId('status-bar-quota-chips').textContent).toContain('58%')
+    act(() => updateQuota(() => initialQuotaState()))
   })
 
   it('shows only running profiles with their percent, the one nearest its 5h limit first', () => {

@@ -114,9 +114,12 @@
 }
 .actions {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 4px;
+  min-width: 0;
   margin-left: auto;
 }
 /* The attach and reference buttons match the send button beside them: same box, same frame. */
@@ -384,10 +387,7 @@
     margin-left: auto;
   }
   .actions {
-    width: auto;
-    flex: none;
     margin-left: 0;
-    justify-content: flex-end;
   }
   .actions .spacer {
     display: none;

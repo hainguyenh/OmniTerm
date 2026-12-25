@@ -1,6 +1,8 @@
 import type { QuotaSnapshot, QuotaWindow, WindowKind } from './usage/types'
 import type { AgentConfig, DisplayConfig, PaceTier } from './quotaConfig'
 
+import { limitText, shownPct, shownWhole, usageText, type QuotaShow } from './quotaView'
+
 /**
  * Zones are fractions of the *limit*, not of 100%: with the limit at 80%, 64% used is already
  * "hot". That way the colours and animations say "how close am I to where I said stop", which is
@@ -42,24 +44,30 @@ const MIN_INSIDE_PCT = 12
 /** A danger zone this narrow has no room for its number, so the number sits after the track instead. */
 const MAX_DANGER_OUTSIDE_PCT = 5
 
+/** Closer to the limit marker than this, a number would be struck through by it. */
+const MARKER_GAP_PCT = 5
+
 export interface TrackLabels {
-  /** The used number: centred in the fill, or just after it when the fill is too short. */
+  /** The used (or remaining) number: centred in the fill, or just after it when the fill is too short. */
   used: { text: string; at: number; fill: number; inside: boolean }
-  /** The danger zone's size: centred in it, or after the track when too narrow; null at 100% limit. */
+  /** The danger zone's size: centred in it, or after the track when too narrow; null at 100% limit and while the bar shows what remains. */
   danger: { text: string; at: number; inside: boolean } | null
 }
 
 /**
  * Where a quota track draws its numbers, all as % of the track width. The track is
  * `[ used | remaining safe | danger zone ]`, with the danger zone running from the limit to 100%.
+ * Showing what remains mirrors it: the fill drains towards the danger zone at the left end, which
+ * then lies under the fill, so its size is left out.
  */
-export function trackLabels(usedPct: number, limit: number): TrackLabels {
-  const fill = Math.min(100, Math.max(0, usedPct))
+export function trackLabels(usedPct: number, limit: number, show: QuotaShow = 'used'): TrackLabels {
+  const fill = shownPct(usedPct, show)
+  if (show === 'remaining') return { used: remainingLabel(usedPct, fill, 100 - limit), danger: null }
   const inside = fill >= MIN_INSIDE_PCT
   const dangerWidth = Math.max(0, 100 - limit)
   const dangerInside = dangerWidth > MAX_DANGER_OUTSIDE_PCT
   return {
-    used: { text: `${Math.round(fill)}%`, at: inside ? fill / 2 : fill, fill, inside },
+    used: { text: `${shownWhole(usedPct, show)}%`, at: inside ? fill / 2 : fill, fill, inside },
     danger: dangerWidth > 0
       ? {
         text: `${Math.round(dangerWidth)}%`,
@@ -68,6 +76,15 @@ export function trackLabels(usedPct: number, limit: number): TrackLabels {
       }
       : null,
   }
+}
+
+/** The remaining number, moved clear of the limit marker, which stands inside a nearly empty fill. */
+function remainingLabel(usedPct: number, fill: number, marker: number): TrackLabels['used'] {
+  const text = `${shownWhole(usedPct, 'remaining')}%`
+  const inside = fill >= MIN_INSIDE_PCT && Math.abs(fill / 2 - marker) >= MARKER_GAP_PCT
+  if (inside) return { text, at: fill / 2, fill, inside }
+  const blocked = marker >= fill && marker - fill < 2 * MARKER_GAP_PCT
+  return { text, at: blocked ? marker : fill, fill, inside }
 }
 
 /** Readings older than this are not trusted to suspend anything. */
@@ -110,13 +127,13 @@ export function pressure(snapshot: QuotaSnapshot | undefined, config: AgentConfi
 }
 
 /** A line's hover text: reading, limit, friendly reset plus its absolute time, and any breakdown. */
-export function lineTooltip(window: QuotaWindow, limit: number, now: number): string {
+export function lineTooltip(window: QuotaWindow, limit: number, now: number, show: QuotaShow = 'used'): string {
   const reset = formatReset(window.resetsAt, now)
-  const parts = [`${window.label}: ${Math.round(window.usedPct)}% used`, `limit ${limit}%`]
+  const parts = [`${window.label}: ${usageText(window.usedPct, show)}`, limitText(limit, show)]
   if (reset && window.resetsAt !== undefined) {
     parts.push(`resets ${reset} (${formatResetAbsolute(window.resetsAt)})`)
   }
-  const breakdown = window.breakdown?.map((entry) => `${entry.label}: ${Math.round(entry.usedPct)}%`) ?? []
+  const breakdown = window.breakdown?.map((entry) => `${entry.label}: ${shownWhole(entry.usedPct, show)}%`) ?? []
   return [parts.join(' · '), ...breakdown].join('\n')
 }
 

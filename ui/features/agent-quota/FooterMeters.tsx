@@ -4,7 +4,11 @@ import './agentQuota.css'
 import './footerMeters.css'
 import { footerMeters, footerRisk } from './footerMeterModel'
 import { useCoarseNow, useQuota } from './quotaStore'
+import { toneClass } from './quotaView'
 import { tooltipAttrs } from '../../ide/ui/Tooltip'
+
+/** The risk badge has no reading of its own: it takes the colour of a quota that is getting low. */
+const RISK_PCT = 80
 
 /**
  * The left of an agent pane's footer: the profile's 5-hour and weekly quota and the conversation's
@@ -33,12 +37,12 @@ export function FooterMeters({ sessionId, contextPct, title, fallback = null }: 
   return (
     <span className="aq-meters" {...tooltipAttrs(title, undefined, true)} data-testid="agent-footer-meters">
       {risk && (
-        <span className="aq-risk aq-zone-hot" {...tooltipAttrs(risk.title, undefined, true)} data-testid="agent-footer-risk">{risk.text}</span>
+        <span className={`aq-risk ${toneClass('hot', RISK_PCT, config.display.palette)}`} {...tooltipAttrs(risk.title, undefined, true)} data-testid="agent-footer-risk">{risk.text}</span>
       )}
       {meters.map((meter) => (
         <span
           key={meter.key}
-          className={`aq-meter aq-zone-${meter.zone}`}
+          className={`aq-meter ${meter.tone}`}
           {...tooltipAttrs(meter.title, undefined, true)}
           data-testid={`agent-footer-meter-${meter.key}`}
           data-zone={meter.zone}

@@ -44,8 +44,9 @@ export async function namesTheChat(ctx) {
   const { page, demo } = ctx
   demo.send({ scene: { status: 'running' } })
   await openChat(ctx)
-  await page.waitFor(`${headerText}.includes('Claude Code (work)')`, 'the profile name')
+  await page.waitFor(`/\\bwork\\b/.test(${headerText})`, 'the profile name')
   assert.doesNotMatch(await page.evaluate(headerText), /\b(Running|Ready)\b/, 'the dot says it')
+  assert.doesNotMatch(await page.evaluate(headerText), /Claude Code|Local checkout/, 'the icons say it')
   assert.equal(await page.evaluate(`${HEADER}.querySelector('[data-activity-mark]').getAttribute('aria-label')`), 'Running')
   await themes(ctx, async (theme) => {
     await measure(ctx, `header-${theme}`)
@@ -148,6 +149,15 @@ const FIGURES = `(() => {
     fromRight: box.right - at.right, fromTop: at.top - box.top, inside: at.left >= box.left }
 })()`
 
+/** The context and usage buttons against the @ button, in the row under the message. */
+const METERS = `(() => {
+  const at = (label) => document.querySelector('button[aria-label^="' + label + '"]').getBoundingClientRect()
+  const [context, quota, mention] = [at('Context window:'), at('Usage limits.'), at('Reference a File')]
+  const middle = (box) => box.top + box.height / 2
+  return { offLine: Math.max(...[context, quota].map((box) => Math.abs(middle(box) - middle(mention)))),
+    inOrder: context.right <= quota.left + 1 && quota.right <= mention.left + 1, gap: mention.left - quota.right }
+})()`
+
 export async function keepsFiguresOutOfTheWay(ctx) {
   const { page, demo } = ctx
   demo.send({ scene: { status: 'ready' } })
@@ -161,6 +171,9 @@ export async function keepsFiguresOutOfTheWay(ctx) {
   await themes(ctx, async (theme) => {
     await measure(ctx, `figures-${theme}`)
   })
+  // Regression: a narrow message box put them on a row of their own.
+  const meters = await page.evaluate(METERS)
+  assert.ok(meters.offLine < 4 && meters.inOrder && meters.gap < 16, `left of the @ button: ${JSON.stringify(meters)}`)
 
   // Typed word by word until the text reaches them: never over a glyph on the way.
   await page.press(INPUT)

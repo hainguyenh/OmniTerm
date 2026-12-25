@@ -9,11 +9,11 @@ tags: ["actions", "version", "installer"]
 source_paths: [".github/workflows/build-release.yml", ".github/workflows/manual-build.yml", ".github/workflows/test-gate.yml", "Cargo.lock", "Cargo.toml", "assets/OmniTerm-Logo-Original.png", "crates/app-core/Cargo.toml", "crates/app-protocol/Cargo.toml", "crates/ide-agent/Cargo.toml", "crates/ide-app/src/commands/app.rs", "crates/ide-app/src/commands/window.rs", "crates/ide-core/Cargo.toml", "package.json", "scripts/ReleasePackaging.ps1", "scripts/__tests__/app-assets.test.mjs", "scripts/__tests__/clean-target-fixtures.mjs", "scripts/__tests__/clean-target-sweep.test.mjs", "scripts/__tests__/clean-target-use.test.mjs", "scripts/__tests__/clean-target.test.mjs", "scripts/__tests__/manual-build-workflow.test.mjs", "scripts/__tests__/nsis-finish.test.mjs", "scripts/__tests__/release-gate.test.mjs", "scripts/clean-target-scan.mjs", "scripts/clean-target-use.mjs", "scripts/clean-target.mjs", "scripts/generate-app-assets.mjs", "scripts/pre-push-check.mjs", "scripts/release-gate.mjs", "scripts/release-notes.mjs", "scripts/__tests__/release-notes.test.mjs", "scripts/run-rust-coverage.mjs", "scripts/sync-tauri-version.mjs", "src-tauri/Cargo.toml", "src-tauri/tauri.conf.json", "src-tauri/windows/installer-hooks.nsh", "scripts/free-dev-port.mjs", "src-tauri/tauri.dev.conf.json", "vite.config.ts", ".vscode/launch.json", "scripts/__tests__/dev-instance-config.test.mjs", "scripts/__tests__/free-dev-port.test.mjs"]
 related_specs: ["feature.workbench-controls"]
 last_doc_update_at: "2026-12-24T20:05:26Z"
-last_verified_at: "2026-12-24T20:05:26Z"
-last_verified_code_commit: "44e096f"
-last_source_change_commit: "5c8e5b5335c1fd3c63c6d38d2aa2795d17b2918c"
-last_source_change_at: "2026-12-24T20:13:19+07:00"
-source_fingerprint: "sha256:68ed4d3080669a216b1395f23855563d6449675b4932209a55e6da09d0492e9d"
+last_verified_at: "2026-12-24T20:44:20Z"
+last_verified_code_commit: "9772a52"
+last_source_change_commit: "9772a524de9cd5490cf91549c9e11a4bf3961251"
+last_source_change_at: "2026-12-25T03:11:12+07:00"
+source_fingerprint: "sha256:97742649be0c3df4e0dbc5a3263d500efa2aa93ddb7d9548ac5636b8b8026f48"
 ---
 
 # Manual desktop packages and version checks

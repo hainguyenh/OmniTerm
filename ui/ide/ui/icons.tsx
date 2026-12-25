@@ -366,6 +366,7 @@ const ICONS = {
   export: "omniterm/general/export",
   web: "omniterm/general/web",
   "remote-desktop": "omniterm/general/remoteDesktop",
+  computer: "omniterm/general/computer",
   "qr-code": "omniterm/general/qrCode",
   "new-chat": "omniterm/general/newChat",
   "new-terminal": "omniterm/general/newTerminal",

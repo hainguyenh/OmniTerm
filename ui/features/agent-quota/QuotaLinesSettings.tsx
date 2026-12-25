@@ -6,6 +6,7 @@ import styles from '../../ide/features/settings/pages/OmniTerm.module.css'
 import { Checkbox, Input } from '../../ide/ui'
 import { QuotaLine } from './QuotaLine'
 import { WINDOW_KINDS, WINDOW_LABELS } from './quotaConfig'
+import type { QuotaPalette, QuotaShow } from './quotaView'
 import { CheckOption, Segmented } from './settingsControls'
 
 const SIZES: ReadonlyArray<{ value: LineSize; text: string }> = [
@@ -13,6 +14,18 @@ const SIZES: ReadonlyArray<{ value: LineSize; text: string }> = [
   { value: 'normal', text: 'normal' },
   { value: 'thick', text: 'thick' },
 ]
+const SHOWS: ReadonlyArray<{ value: QuotaShow; text: string }> = [
+  { value: 'used', text: 'used' },
+  { value: 'remaining', text: 'remaining' },
+]
+const PALETTES: ReadonlyArray<{ value: QuotaPalette; text: string }> = [
+  { value: 'colorful', text: 'colorful' },
+  { value: 'muted', text: 'muted' },
+]
+const PALETTE_NOTES: Record<QuotaPalette, string> = {
+  colorful: 'green to red, by how close usage is to your limit',
+  muted: 'grey, dark orange from 80% used, dark red from 90%',
+}
 const ICONS: Array<{ key: keyof IconConfig; label: string }> = [
   { key: 'agent', label: 'Agent icon' },
   { key: 'overrideBadge', label: 'Custom / global badge' },
@@ -24,7 +37,7 @@ const ICONS: Array<{ key: keyof IconConfig; label: string }> = [
 const PREVIEW = [30, 55, 68, 76, 85, 95].map((usedPct): QuotaWindow => ({ kind: 'session', label: 'Preview', usedPct }))
 
 /**
- * The "Quota lines" group: how each terminal's quota strip looks — size, which windows, which
+ * The "Quota lines" group: how quota looks — used or remaining, colours, size, which windows, which
  * icons, the warning animations, weekly auto-hide and the pace glyph — above a live preview of the
  * draft.
  */
@@ -37,6 +50,13 @@ export function QuotaLinesSettings({ display, onChange, now }: {
   return (
     <section className={styles.page} aria-label="Quota line display">
       <Section title="Look">
+        <Row label="Show quota as">
+          <Segmented label="Show quota as" options={SHOWS} value={display.show} onChange={(show) => onChange({ ...display, show })} />
+        </Row>
+        <Row label="Colors">
+          <Segmented label="Colors" options={PALETTES} value={display.palette} onChange={(palette) => onChange({ ...display, palette })} />
+          <span className={styles.note}>{PALETTE_NOTES[display.palette]}</span>
+        </Row>
         <Row label="Size">
           <Segmented label="Size" options={SIZES} value={display.size} onChange={(size) => onChange({ ...display, size })} />
         </Row>
@@ -110,7 +130,7 @@ export function QuotaLinesSettings({ display, onChange, now }: {
       <div className={`aq-strip aq-size-${display.size} ${styles.preview}`} aria-label="Preview">
         <div className="aq-lines">
           {PREVIEW.map((window) => (
-            <QuotaLine key={window.usedPct} window={window} limit={90} animations={display.animations} showReset={false} now={now} />
+            <QuotaLine key={window.usedPct} window={window} limit={90} animations={display.animations} showReset={false} now={now} view={display} />
           ))}
         </div>
       </div>
